@@ -1,0 +1,34 @@
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import { cloudflare } from "@cloudflare/vite-plugin";
+import { viteStaticCopy } from "vite-plugin-static-copy";
+
+export default defineConfig({
+  plugins: [
+    react(),
+    tailwindcss(),
+    cloudflare(),
+    // foliate-js loads these at runtime relative to its chunk URL (/assets/...), Vite can't see them.
+    // `stripBase` flattens the source path so files land at /assets/vendor/pdfjs/<file>.
+    viteStaticCopy({
+      targets: [
+        {
+          src: [
+            "vendor/foliate-js/vendor/pdfjs/pdf.worker.mjs",
+            "vendor/foliate-js/vendor/pdfjs/text_layer_builder.css",
+            "vendor/foliate-js/vendor/pdfjs/annotation_layer_builder.css",
+          ],
+          dest: "assets/vendor/pdfjs",
+          rename: { stripBase: true },
+        },
+        // fonts + character maps: needed by PDFs that don't embed their fonts (and CJK text)
+        { src: "vendor/foliate-js/vendor/pdfjs/cmaps/*", dest: "assets/vendor/pdfjs/cmaps", rename: { stripBase: true } },
+        { src: "vendor/foliate-js/vendor/pdfjs/standard_fonts/*", dest: "assets/vendor/pdfjs/standard_fonts", rename: { stripBase: true } },
+      ],
+    }),
+  ],
+  build: { target: "esnext" }, // foliate-js uses top-level await
+  esbuild: { target: "esnext" },
+  optimizeDeps: { esbuildOptions: { target: "esnext" } },
+});

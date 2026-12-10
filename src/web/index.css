@@ -1,0 +1,73 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---- design tokens: warm "paper" light theme + dark ---- */
+:root {
+  --c-page: #f4f1ea;
+  --c-surface: #ffffff;
+  --c-sunken: #ece7db;
+  --c-ink: #382110;
+  --c-muted: #6f6254;
+  --c-line: #ddd6c8;
+  --c-accent: #3f9a67;
+  --c-accent-hover: #34805a;
+  --c-link: #00635d;
+  color-scheme: light;
+}
+.dark {
+  --c-page: #16130f;
+  --c-surface: #211d17;
+  --c-sunken: #2c271f;
+  --c-ink: #ece2d0;
+  --c-muted: #a59a88;
+  --c-line: #3b352b;
+  --c-accent: #3f9a67;
+  --c-accent-hover: #4aae77;
+  --c-link: #5cc2b8;
+  color-scheme: dark;
+}
+@theme inline {
+  --color-page: var(--c-page);
+  --color-surface: var(--c-surface);
+  --color-sunken: var(--c-sunken);
+  --color-ink: var(--c-ink);
+  --color-muted: var(--c-muted);
+  --color-line: var(--c-line);
+  --color-accent: var(--c-accent);
+  --color-accent-hover: var(--c-accent-hover);
+  --color-link: var(--c-link);
+  --font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+}
+
+html, body, #root { height: 100%; }
+body { background: var(--c-page); color: var(--c-ink); -webkit-tap-highlight-color: transparent; }
+a { color: inherit; }
+
+.input { @apply w-full rounded-md border border-line bg-surface px-3 py-2 text-ink outline-none placeholder:text-muted focus:border-link; }
+.btn { @apply inline-flex items-center justify-center rounded-md bg-accent px-4 py-2 font-medium text-white transition hover:bg-accent-hover disabled:opacity-50; }
+.btn-ghost { @apply inline-flex items-center justify-center rounded-md border border-line bg-surface px-3 py-2 text-ink transition hover:bg-sunken disabled:opacity-50; }
+.card { @apply rounded-lg border border-line bg-surface; }
+.link { @apply text-link hover:underline; }
+
+/* sideways-scrolling rows (list chips, "Currently reading"): keep swipe/scroll, hide the bar */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* ---- data-viz roles (validated palette; dark steps are the same hues re-stepped for the dark surface) ---- */
+.viz {
+  --viz-1: #257de0;        /* categorical slot 1 (blue)   */
+  --viz-2: #f47230;        /* slot 2 (orange)             */
+  --viz-3: #00b894;        /* slot 3 (aqua)               */
+  --viz-4: #f2a600;        /* slot 4 (yellow)             */
+  --viz-free: color-mix(in srgb, var(--c-ink) 10%, var(--c-surface)); /* unused space: a quiet neutral */
+  --viz-muted: #b9b3a6;    /* de-emphasis / "others"      */
+  --viz-good: #0aac23;     /* status colours are fixed in both modes; always paired with an icon + label */
+  --viz-warning: #fbb315;
+  --viz-critical: #dc3c3d;
+}
+.dark .viz { --viz-1: #338ced; --viz-2: #e76624; --viz-3: #00a888; --viz-4: #d28e05; --viz-muted: #5d564a; }
+/* donut slices: lift on hover and keyboard focus (the 2px gaps between slices come from the dash maths, not strokes) */
+.donut-seg { cursor: pointer; transition: stroke-width .15s ease; outline: none; }
+.donut-seg:hover, .donut-seg:focus-visible { stroke-width: calc(var(--t) + 6px); }
+/* forced-colors / high-contrast: colour can't carry identity, so give the segments an outline */
+@media (forced-colors: active) { .donut-seg { stroke: CanvasText; stroke-width: 2px; fill: none; } }

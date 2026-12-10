@@ -1,0 +1,126 @@
+import { Hono } from "hono";
+import type { AppEnv } from "../env";
+import { hashPassword } from "../auth/password";
+import { now } from "../auth/session";
+import { requireAdmin, requireReady } from "../auth/middleware";
+import { MIN_PASSWORD } from "./auth";
+
+export const admin = new Hono<AppEnv>();
+admin.use("*", requireReady, requireAdmin);
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+admin.get("/users", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, email, name, role, premium, can_upload, disabled, must_change_password, created_at,
+            (SELECT COUNT(*) FROM books WHERE uploaded_by = users.id AND status = 'ready') AS uploads
+       FROM users ORDER BY created_at`,
+  ).all();
+  return c.json({
+    users: results.map((u: any) => ({ ...u, premium: !!u.premium, can_upload: !!u.can_upload, disabled: !!u.disabled, must_change_password: !!u.must_change_password })),
+  });
+});
+
+admin.post("/users", async (c) => {
+  const b = await c.req.json<{ email?: string; name?: string; role?: string; tempPassword?: string }>().catch(() => ({}) as any);
+  const email = String(b.email ?? "").trim().toLowerCase();
+  const role = b.role === "admin" ? "admin" : "member";
+  const temp = String(b.tempPassword ?? "");
+  if (!EMAIL_RE.test(email)) return c.json({ error: "Invalid email" }, 400);
+  if (temp.length < MIN_PASSWORD) return c.json({ error: `Temporary password must be at least ${MIN_PASSWORD} characters` }, 400);
+  const exists = await c.env.DB.prepare("SELECT 1 FROM users WHERE email = ?").bind(email).first();
+  if (exists) return c.json({ error: "A user with this email already exists" }, 409);
+  const id = crypto.randomUUID();
+  const t = now();
+  await c.env.DB.prepare(
+    "INSERT INTO users (id, email, name, password_hash, role, must_change_password, created_at, updated_at) VALUES (?,?,?,?,?,1,?,?)",
+  ).bind(id, email, b.name?.trim() || null, await hashPassword(temp), role, t, t).run();
+  return c.json({ id }, 201);
+});
+
+admin.patch("/users/:id", async (c) => {
+  const id = c.req.param("id");
+  const me = c.get("user");
+  const b = await c.req.json<{ name?: string; role?: string; disabled?: boolean; premium?: boolean; canUpload?: boolean }>().catch(() => ({}) as any);
+  if (id === me.id && (b.disabled || (b.role && b.role !== "admin"))) {
+    return c.json({ error: "You cannot disable or demote yourself" }, 400);
+  }
+  const sets: string[] = [];
+  const vals: unknown[] = [];
+  if (typeof b.name === "string") { sets.push("name = ?"); vals.push(b.name.trim() || null); }
+  if (b.role === "admin" || b.role === "member") { sets.push("role = ?"); vals.push(b.role); }
+  if (typeof b.disabled === "boolean") { sets.push("disabled = ?"); vals.push(b.disabled ? 1 : 0); }
+  if (typeof b.canUpload === "boolean") { sets.push("can_upload = ?"); vals.push(b.canUpload ? 1 : 0); }
+  if (typeof b.premium === "boolean") { sets.push("premium = ?"); vals.push(b.premium ? 1 : 0); }
+  if (!sets.length) return c.json({ error: "Nothing to update" }, 400);
+  sets.push("updated_at = ?"); vals.push(now());
+  const res = await c.env.DB.prepare(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
+  if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
+  if (b.disabled) await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
+  return c.json({ ok: true });
+});
+
+admin.post("/users/:id/reset-password", async (c) => {
+  const id = c.req.param("id");
+  const b = await c.req.json<{ tempPassword?: string }>().catch(() => ({}) as any);
+  const temp = String(b.tempPassword ?? "");
+  if (temp.length < MIN_PASSWORD) return c.json({ error: `Temporary password must be at least ${MIN_PASSWORD} characters` }, 400);
+  const res = await c.env.DB.prepare(
+    "UPDATE users SET password_hash = ?, must_change_password = 1, updated_at = ? WHERE id = ?",
+  ).bind(await hashPassword(temp), now(), id).run();
+  if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
+  await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
+  return c.json({ ok: true });
+});
+
+// ---- storage usage (admin dashboard) ----
+const GB = 1024 ** 3, MB = 1024 ** 2;
+let storageCache: { at: number; data: unknown } | null = null; // R2 listing is metered, so reuse a recent answer
+const CACHE_MS = 60_000;
+
+admin.get("/storage", async (c) => {
+  if (!c.req.query("refresh") && storageCache && Date.now() - storageCache.at < CACHE_MS) return c.json(storageCache.data);
+
+  // Real usage, straight from the bucket: everything stored, split by kind.
+  const parts = { books: { bytes: 0, count: 0 }, covers: { bytes: 0, count: 0 }, other: { bytes: 0, count: 0 } };
+  let cursor: string | undefined;
+  for (let page = 0; page < 100; page++) { // 100 x 1000 objects is far beyond a personal library
+    const res = await c.env.BUCKET.list({ cursor, limit: 1000 });
+    for (const o of res.objects) {
+      const kind = o.key.startsWith("books/") ? "books" : o.key.startsWith("covers/") ? "covers" : "other";
+      parts[kind].bytes += o.size; parts[kind].count += 1;
+    }
+    if (!res.truncated) break;
+    cursor = res.cursor;
+  }
+  const used = parts.books.bytes + parts.covers.bytes + parts.other.bytes;
+
+  const dbProbe = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM books").run<{ n: number }>();
+  const dbBytes = typeof (dbProbe.meta as any)?.size_after === "number" ? ((dbProbe.meta as any).size_after as number) : null;
+
+  const lib = await c.env.DB.prepare(
+    "SELECT SUM(status = 'ready') AS ready, SUM(status = 'pending') AS pending FROM books",
+  ).first<{ ready: number | null; pending: number | null }>();
+
+  const { results } = await c.env.DB.prepare(
+    `SELECT b.uploaded_by AS id, u.name, u.email, COUNT(*) AS books, COALESCE(SUM(b.size_bytes), 0) AS bytes
+       FROM books b LEFT JOIN users u ON u.id = b.uploaded_by
+      WHERE b.status = 'ready' GROUP BY b.uploaded_by ORDER BY bytes DESC`,
+  ).all<{ id: string | null; name: string | null; email: string | null; books: number; bytes: number }>();
+
+  const r2Quota = Math.max(Number(c.env.R2_QUOTA_GB) || 10, 0.001) * GB;
+  const d1Quota = Math.max(Number(c.env.D1_QUOTA_MB) || 500, 0.001) * MB;
+  const data = {
+    generatedAt: Date.now(),
+    files: { used, quota: r2Quota, objects: parts.books.count + parts.covers.count + parts.other.count, ...parts },
+    database: { used: dbBytes, quota: d1Quota },
+    library: { books: lib?.ready ?? 0, pending: lib?.pending ?? 0 },
+    uploaders: results.map((r) => ({
+      id: r.id, name: r.id ? (r.name?.trim() || (r.email ?? "").split("@")[0] || "Unknown") : "Unknown uploader",
+      books: r.books, bytes: r.bytes,
+    })),
+    quotaSource: c.env.R2_QUOTA_GB || c.env.D1_QUOTA_MB ? "custom" : "default",
+  };
+  storageCache = { at: Date.now(), data };
+  return c.json(data);
+});

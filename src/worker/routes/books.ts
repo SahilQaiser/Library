@@ -1,0 +1,215 @@
+import { Hono } from "hono";
+import type { AppEnv } from "../env";
+import { now } from "../auth/session";
+import { requireAdmin, requireReady, requireUploader } from "../auth/middleware";
+import { VISIBILITIES, canSeeBook, canSeeSql, type Visibility } from "../access";
+import type { Context } from "hono";
+
+type C = Context<AppEnv>;
+/** Admins manage everything; uploaders manage only the books they uploaded. */
+const canManage = (c: C, uploadedBy: string | null) => c.get("user").role === "admin" || (!!uploadedBy && uploadedBy === c.get("user").id);
+const ownerName = (name: string | null, email: string) => name?.trim() || email.split("@")[0]!;
+
+export const books = new Hono<AppEnv>();
+books.use("*", requireReady);
+
+const FORMATS = ["epub", "mobi", "azw3", "pdf"] as const;
+type Format = (typeof FORMATS)[number];
+const MIME: Record<Format, string> = {
+  epub: "application/epub+zip",
+  mobi: "application/x-mobipocket-ebook",
+  azw3: "application/vnd.amazon.ebook",
+  pdf: "application/pdf",
+};
+const MAX_UPLOAD = 100 * 1024 * 1024; // free-plan request body limit
+
+const COLS = `id, title, authors, series, series_index, description, language, publisher, format, size_bytes,
+  CASE WHEN cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, added_at, visibility, uploaded_by`;
+
+export const shape = (r: any) => ({
+  id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[],
+  series: r.series, seriesIndex: r.series_index, description: r.description,
+  language: r.language, publisher: r.publisher, format: r.format as Format,
+  sizeBytes: r.size_bytes, hasCover: !!r.has_cover, addedAt: r.added_at, visibility: (r.visibility ?? "public") as Visibility,
+  ...(r.percent !== undefined ? { percent: r.percent } : {}),
+});
+
+const sortTitle = (t: string) => t.toLowerCase().replace(/^(the|a|an)\s+/, "").trim();
+const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => "\\" + m);
+
+books.get("/", async (c) => {
+  const q = c.req.query("q")?.trim();
+  const limit = Math.min(Number(c.req.query("limit")) || 500, 1000);
+  const offset = Number(c.req.query("offset")) || 0;
+  const where = ["status = 'ready'"];
+  const args: unknown[] = [];
+  const acc = canSeeSql(c.get("user"), "books"); // restricted books are invisible, not merely locked
+  where.push(acc.sql);
+  args.push(...acc.args);
+  const uploader = c.req.query("uploader");
+  if (uploader) { where.push("uploaded_by = ?"); args.push(uploader); }
+  if (q) {
+    where.push("(title LIKE ? ESCAPE '\\' OR authors LIKE ? ESCAPE '\\' OR series LIKE ? ESCAPE '\\')");
+    const p = `%${likeEscape(q)}%`;
+    args.push(p, p, p);
+  }
+  const sort = c.req.query("sort") === "added" ? "added_at DESC" : "sort_title ASC";
+  const { results } = await c.env.DB.prepare(
+    `SELECT ${COLS} FROM books WHERE ${where.join(" AND ")} ORDER BY ${sort} LIMIT ? OFFSET ?`,
+  ).bind(...args, limit, offset).all();
+  return c.json({ books: results.map(shape) });
+});
+
+books.get("/:id", async (c) => {
+  const acc = canSeeSql(c.get("user"), "books");
+  const r = await c.env.DB.prepare(`SELECT ${COLS} FROM books WHERE id = ? AND status = 'ready' AND ${acc.sql}`).bind(c.req.param("id"), ...acc.args).first();
+  if (!r) return c.json({ error: "Not found" }, 404);
+  const up = (r as any).uploaded_by
+    ? await c.env.DB.prepare("SELECT id, name, email FROM users WHERE id = ?").bind((r as any).uploaded_by).first<{ id: string; name: string | null; email: string }>()
+    : null;
+  return c.json({
+    book: {
+      ...shape(r),
+      uploader: up ? { id: up.id, name: ownerName(up.name, up.email) } : null,
+      canEdit: canManage(c, (r as any).uploaded_by),
+    },
+  });
+});
+
+// ---- upload (admins and allowed members) / edit + delete (admins, or the uploader for their own) ----
+
+books.get("/by-hash/:sha", requireAdmin, async (c) => {
+  const r = await c.env.DB.prepare("SELECT id, status FROM books WHERE sha256 = ?").bind(c.req.param("sha")).first<{ id: string; status: string }>();
+  return c.json({ exists: r?.status === "ready", id: r?.id ?? null });
+});
+
+/** Step 1: register a pending book. Returns the id used for the file/cover PUTs. */
+books.post("/", requireUploader, async (c) => {
+  const b = await c.req.json<any>().catch(() => ({}));
+  const sha = String(b.sha256 ?? "").toLowerCase();
+  const format = String(b.format ?? "").toLowerCase() as Format;
+  const size = Number(b.sizeBytes);
+  if (!/^[0-9a-f]{64}$/.test(sha)) return c.json({ error: "Invalid sha256" }, 400);
+  if (!FORMATS.includes(format)) return c.json({ error: "Unsupported format" }, 400);
+  if (!Number.isFinite(size) || size <= 0 || size > MAX_UPLOAD) return c.json({ error: "File must be between 1 byte and 100 MB" }, 400);
+
+  const existing = await c.env.DB.prepare("SELECT id, status FROM books WHERE sha256 = ?").bind(sha).first<{ id: string; status: string }>();
+  if (existing?.status === "ready") {
+    // only point to the existing copy if this user is allowed to see it
+    const seen = await canSeeBook(c.env.DB, c.get("user"), existing.id);
+    return c.json({ error: "This book is already in the library", ...(seen ? { id: existing.id } : {}) }, 409);
+  }
+
+  // uploads are public by default; only admins can choose a different visibility at upload time
+  const visibility: Visibility = c.get("user").role === "admin" && VISIBILITIES.includes(b.visibility) ? b.visibility : "public";
+  const title = String(b.title ?? "").trim().slice(0, 500) || "Untitled";
+  const authors = Array.isArray(b.authors) ? b.authors.map((a: unknown) => String(a).slice(0, 200)).slice(0, 20) : [];
+  const t = now();
+  const id = existing?.id ?? crypto.randomUUID();
+  const key = `books/${sha}.${format}`;
+  await c.env.DB.prepare(
+    `INSERT INTO books (id, sha256, status, title, sort_title, authors, series, series_index, description, language, publisher,
+                        format, size_bytes, r2_key, uploaded_by, added_at, updated_at, visibility)
+     VALUES (?,?, 'pending', ?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?)
+     ON CONFLICT(sha256) DO UPDATE SET title=excluded.title, sort_title=excluded.sort_title, authors=excluded.authors,
+       series=excluded.series, series_index=excluded.series_index, description=excluded.description,
+       language=excluded.language, publisher=excluded.publisher, visibility=excluded.visibility, uploaded_by=excluded.uploaded_by, updated_at=excluded.updated_at`,
+  ).bind(
+    id, sha, title, sortTitle(title), JSON.stringify(authors),
+    b.series ? String(b.series).slice(0, 300) : null,
+    Number.isFinite(Number(b.seriesIndex)) && b.seriesIndex != null ? Number(b.seriesIndex) : null,
+    b.description ? String(b.description).slice(0, 5000) : null,
+    b.language ? String(b.language).slice(0, 20) : null,
+    b.publisher ? String(b.publisher).slice(0, 300) : null,
+    format, size, key, c.get("user").id, t, t, visibility,
+  ).run();
+  return c.json({ id }, 201);
+});
+
+/** Step 2: stream the file to R2 (no buffering in the Worker). */
+books.put("/:id/file", requireUploader, async (c) => {
+  const row = await c.env.DB.prepare("SELECT r2_key, format, size_bytes, status, uploaded_by FROM books WHERE id = ?")
+    .bind(c.req.param("id")).first<{ r2_key: string; format: Format; size_bytes: number; status: string; uploaded_by: string | null }>();
+  if (!row || row.status !== "pending" || !canManage(c, row.uploaded_by)) return c.json({ error: "No pending upload with this id" }, 404);
+  if (Number(c.req.header("content-length")) !== row.size_bytes) return c.json({ error: "Size mismatch" }, 400);
+  await c.env.BUCKET.put(row.r2_key, c.req.raw.body, { httpMetadata: { contentType: MIME[row.format] } });
+  return c.json({ ok: true });
+});
+
+books.put("/:id/cover", requireUploader, async (c) => {
+  const row = await c.env.DB.prepare("SELECT sha256, status, uploaded_by FROM books WHERE id = ?").bind(c.req.param("id")).first<{ sha256: string; status: string; uploaded_by: string | null }>();
+  if (!row || row.status !== "pending" || !canManage(c, row.uploaded_by)) return c.json({ error: "No pending upload with this id" }, 404);
+  const len = Number(c.req.header("content-length"));
+  if (!len || len > 2 * 1024 * 1024) return c.json({ error: "Cover must be under 2 MB" }, 400);
+  const key = `covers/${row.sha256}.webp`;
+  await c.env.BUCKET.put(key, c.req.raw.body, { httpMetadata: { contentType: "image/webp" } });
+  await c.env.DB.prepare("UPDATE books SET cover_key = ? WHERE id = ?").bind(key, c.req.param("id")).run();
+  return c.json({ ok: true });
+});
+
+/** Step 3: verify the object landed in R2 and publish the book. */
+books.post("/:id/commit", requireUploader, async (c) => {
+  const row = await c.env.DB.prepare("SELECT r2_key, size_bytes, uploaded_by FROM books WHERE id = ? AND status = 'pending'")
+    .bind(c.req.param("id")).first<{ r2_key: string; size_bytes: number; uploaded_by: string | null }>();
+  if (!row || !canManage(c, row.uploaded_by)) return c.json({ error: "No pending upload with this id" }, 404);
+  const head = await c.env.BUCKET.head(row.r2_key);
+  if (!head || head.size !== row.size_bytes) return c.json({ error: "File not uploaded correctly" }, 400);
+  await c.env.DB.prepare("UPDATE books SET status = 'ready', updated_at = ? WHERE id = ?").bind(now(), c.req.param("id")).run();
+  return c.json({ ok: true });
+});
+
+// ---- admin: who can see this book ----
+books.get("/:id/access", requireAdmin, async (c) => {
+  const row = await c.env.DB.prepare("SELECT visibility FROM books WHERE id = ?").bind(c.req.param("id")).first<{ visibility: Visibility }>();
+  if (!row) return c.json({ error: "Not found" }, 404);
+  const { results } = await c.env.DB.prepare("SELECT user_id FROM book_access WHERE book_id = ?").bind(c.req.param("id")).all<{ user_id: string }>();
+  return c.json({ visibility: row.visibility, userIds: results.map((r) => r.user_id) });
+});
+
+books.put("/:id/access", requireAdmin, async (c) => {
+  const b = await c.req.json<{ visibility?: string; userIds?: unknown }>().catch(() => ({}) as any);
+  if (!VISIBILITIES.includes(b.visibility as Visibility)) return c.json({ error: "Invalid visibility" }, 400);
+  const id = c.req.param("id");
+  const exists = await c.env.DB.prepare("SELECT 1 FROM books WHERE id = ?").bind(id).first();
+  if (!exists) return c.json({ error: "Not found" }, 404);
+  const ids = b.visibility === "private" && Array.isArray(b.userIds) ? [...new Set(b.userIds.map(String))].slice(0, 500) : [];
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE books SET visibility = ?, updated_at = ? WHERE id = ?").bind(b.visibility, now(), id),
+    c.env.DB.prepare("DELETE FROM book_access WHERE book_id = ?").bind(id),
+    // INSERT..SELECT so unknown user ids are silently dropped
+    ...ids.map((uid) => c.env.DB.prepare("INSERT OR IGNORE INTO book_access (book_id, user_id) SELECT ?, id FROM users WHERE id = ?").bind(id, uid)),
+  ]);
+  return c.json({ ok: true });
+});
+
+books.patch("/:id", async (c) => {
+  const own = await c.env.DB.prepare("SELECT uploaded_by FROM books WHERE id = ? AND status = 'ready'").bind(c.req.param("id")).first<{ uploaded_by: string | null }>();
+  if (!own || !(await canSeeBook(c.env.DB, c.get("user"), c.req.param("id")))) return c.json({ error: "Not found" }, 404);
+  if (!canManage(c, own.uploaded_by)) return c.json({ error: "You can only edit books you uploaded" }, 403);
+  const b = await c.req.json<any>().catch(() => ({}));
+  const sets: string[] = [];
+  const vals: unknown[] = [];
+  if (typeof b.title === "string" && b.title.trim()) {
+    sets.push("title = ?", "sort_title = ?");
+    vals.push(b.title.trim().slice(0, 500), sortTitle(b.title));
+  }
+  if (Array.isArray(b.authors)) { sets.push("authors = ?"); vals.push(JSON.stringify(b.authors.map(String).slice(0, 20))); }
+  for (const f of ["series", "description", "language", "publisher"] as const) {
+    if (typeof b[f] === "string" || b[f] === null) { sets.push(`${f} = ?`); vals.push(b[f]?.trim() || null); }
+  }
+  if (b.seriesIndex === null || Number.isFinite(b.seriesIndex)) { sets.push("series_index = ?"); vals.push(b.seriesIndex); }
+  if (!sets.length) return c.json({ error: "Nothing to update" }, 400);
+  sets.push("updated_at = ?"); vals.push(now());
+  const res = await c.env.DB.prepare(`UPDATE books SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();
+  return res.meta.changes ? c.json({ ok: true }) : c.json({ error: "Not found" }, 404);
+});
+
+books.delete("/:id", async (c) => {
+  const row = await c.env.DB.prepare("SELECT r2_key, cover_key, uploaded_by FROM books WHERE id = ?").bind(c.req.param("id"))
+    .first<{ r2_key: string; cover_key: string | null; uploaded_by: string | null }>();
+  if (!row || !(await canSeeBook(c.env.DB, c.get("user"), c.req.param("id")))) return c.json({ error: "Not found" }, 404);
+  if (!canManage(c, row.uploaded_by)) return c.json({ error: "You can only delete books you uploaded" }, 403);
+  await c.env.BUCKET.delete([row.r2_key, ...(row.cover_key ? [row.cover_key] : [])]);
+  await c.env.DB.prepare("DELETE FROM books WHERE id = ?").bind(c.req.param("id")).run();
+  return c.json({ ok: true });
+});

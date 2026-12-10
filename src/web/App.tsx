@@ -1,0 +1,52 @@
+import { lazy, Suspense } from "react";
+import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { useAuth } from "./lib/auth";
+import Layout from "./components/Layout";
+import Login from "./pages/Login";
+import ChangePassword from "./pages/ChangePassword";
+import Library from "./pages/Library";
+import BookDetail from "./pages/BookDetail";
+import Bundle from "./pages/Bundle";
+import Upload from "./pages/Upload";
+import Users from "./pages/Users";
+import Storage from "./pages/Storage";
+
+const Reader = lazy(() => import("./pages/Reader")); // keeps foliate-js out of the main bundle
+
+function Protected({ admin = false, uploader = false }: { admin?: boolean; uploader?: boolean }) {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="p-8 text-slate-400">Loading…</div>;
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
+  if (admin && user.role !== "admin") return <Navigate to="/" replace />;
+  if (uploader && !user.canUpload) return <Navigate to="/" replace />;
+  return <Outlet />;
+}
+
+export default function App() {
+  return (
+    <Suspense fallback={<div className="p-8 text-slate-400">Loading…</div>}>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="/change-password" element={<ChangePassword />} />
+        <Route element={<Protected />}>
+          <Route path="/read/:id" element={<Reader />} />
+          <Route element={<Layout />}>
+            <Route index element={<Library />} />
+            <Route path="/book/:id" element={<BookDetail />} />
+            <Route path="/bundle/:ref" element={<Bundle />} />
+            <Route element={<Protected uploader />}>
+              <Route path="/upload" element={<Upload />} />
+            </Route>
+            <Route element={<Protected admin />}>
+              <Route path="/admin/upload" element={<Navigate to="/upload" replace />} />
+              <Route path="/admin/users" element={<Users />} />
+              <Route path="/admin/storage" element={<Storage />} />
+            </Route>
+          </Route>
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
+  );
+}

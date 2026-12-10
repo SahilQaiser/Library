@@ -1,0 +1,2 @@
+ALTER TABLE bookmarks ADD COLUMN page INTEGER;
+ALTER TABLE bookmarks ADD COLUMN page_total INTEGER;

@@ -1,0 +1,43 @@
+// Defence in depth for untrusted books.
+//
+// Book pages are shown in frames that share the app's origin (the reader library needs that), so a
+// book containing script could act as whoever is reading it. The page's Content-Security-Policy
+// already blocks script; this removes active content from every page as well, so nothing relies on a
+// single control.
+
+const MARKUP = new Set(["application/xhtml+xml", "text/html", "image/svg+xml"]);
+const ACTIVE_ELEMENTS = "script, iframe, frame, frameset, object, embed, applet, portal, form, base, meta[http-equiv], link[rel~='import']";
+const URL_ATTRS = new Set(["href", "xlink:href", "src", "data", "action", "formaction", "poster", "background", "ping"]);
+const SCRIPTY_URL = /^(javascript|vbscript|livescript|data:text\/html|data:application\/xhtml)/i;
+
+export function sanitizeMarkup(str: string, type: string): string {
+  const html = type === "text/html";
+  const mime = (html ? "text/html" : type) as DOMParserSupportedType;
+  let doc = new DOMParser().parseFromString(str, mime);
+  if (doc.querySelector("parsererror") && !html) doc = new DOMParser().parseFromString(str, "text/html");
+
+  for (const el of doc.querySelectorAll(ACTIVE_ELEMENTS)) el.remove();
+  for (const el of doc.querySelectorAll("*")) {
+    const local = el.localName.toLowerCase();
+    // SVG animation can rewrite an href to a javascript: URL
+    if ((local === "set" || local === "animate") && /href/i.test(el.getAttribute("attributeName") ?? "")) { el.remove(); continue; }
+    for (const attr of [...el.attributes]) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith("on") || name === "srcdoc") { el.removeAttribute(attr.name); continue; }
+      if (URL_ATTRS.has(name) && SCRIPTY_URL.test(attr.value.replace(/[\u0000-\u0020]+/g, ""))) el.removeAttribute(attr.name);
+    }
+  }
+  return html ? `<!DOCTYPE html>${doc.documentElement.outerHTML}` : new XMLSerializer().serializeToString(doc);
+}
+
+/** Call before opening a book. Strips active content from every page and refuses to load script files. */
+export function hardenBook(book: any) {
+  const target = book?.transformTarget;
+  if (!target) return;
+  target.addEventListener("load", (e: CustomEvent) => { if (e.detail?.isScript) e.detail.allow = false; });
+  target.addEventListener("data", (e: CustomEvent) => {
+    const d = e.detail;
+    if (!MARKUP.has(d.type)) return;
+    d.data = Promise.resolve(d.data).then((s) => (typeof s === "string" ? sanitizeMarkup(s, d.type) : s));
+  });
+}

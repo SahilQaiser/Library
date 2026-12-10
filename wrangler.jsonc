@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "library",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/files/*", "/covers/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "library",
+      "database_id": "1cc3fc1a-c02a-41b6-8654-ef84144da159",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "library-books"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

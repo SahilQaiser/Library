@@ -1,0 +1,144 @@
+import { useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type Book, type BundleLink } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import Cover from "../components/Cover";
+import ListPicker, { type ListInfo } from "../components/ListPicker";
+import AccessPanel from "../components/AccessPanel";
+import BookEditor from "../components/BookEditor";
+import { bundleHref } from "../components/BundleCard";
+
+const stripHtml = (h: string) => new DOMParser().parseFromString(h, "text/html").body.textContent ?? "";
+const WANT = "Want to Read";
+
+export default function BookDetail() {
+  const { id } = useParams();
+  const { user } = useAuth();
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const [more, setMore] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [params] = useSearchParams();
+  const bundleRef = params.get("bundle");
+  const rq = bundleRef ? `?bundle=${encodeURIComponent(bundleRef)}` : "";
+  const { data, isLoading } = useQuery({ queryKey: ["book", id], queryFn: () => api<{ book: Book }>(`/api/books/${id}`) });
+  const prog = useQuery({ queryKey: ["progress", id], queryFn: () => api<{ progress: { percent: number } | null }>(`/api/progress/${id}`) });
+  const lists = useQuery({ queryKey: ["lists", "for", id], queryFn: () => api<{ lists: ListInfo[] }>(`/api/lists?bookId=${id}`) });
+  const groups = useQuery({ queryKey: ["bundle-for", id], queryFn: () => api<{ groups: BundleLink[] }>(`/api/bundles/for-book/${id}`), retry: false });
+  const want = lists.data?.lists.find((l) => l.name.toLowerCase() === WANT.toLowerCase());
+  const refreshLists = () => { qc.invalidateQueries({ queryKey: ["lists"] }); qc.invalidateQueries({ queryKey: ["listBooks"] }); };
+
+  const toggleWant = useMutation({
+    mutationFn: async () => {
+      if (want) return api(`/api/lists/${want.id}/books/${id}`, { method: want.has ? "DELETE" : "PUT" });
+      const { id: listId } = await api<{ id: string }>("/api/lists", { method: "POST", json: { name: WANT } });
+      return api(`/api/lists/${listId}/books/${id}`, { method: "PUT" });
+    },
+    onSuccess: refreshLists,
+  });
+  const del = useMutation({
+    mutationFn: () => api(`/api/books/${id}`, { method: "DELETE" }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["books"] }); qc.invalidateQueries({ queryKey: ["progress"] }); qc.invalidateQueries({ queryKey: ["bundles"] }); nav("/"); },
+  });
+
+  if (isLoading) return <p className="text-muted">Loading…</p>;
+  const b = data?.book;
+  if (!b) return <p className="text-muted">Book not found. <Link to="/" className="link">Back to library</Link></p>;
+  const pct = prog.data?.progress ? Math.round(prog.data.progress.percent * 100) : 0;
+  const desc = b.description ? stripHtml(b.description) : "";
+  const long = desc.length > 600;
+  const detail = (k: string, v: string | null) => v ? <div className="flex gap-3 py-1.5"><dt className="w-24 shrink-0 text-muted">{k}</dt><dd>{v}</dd></div> : null;
+
+  return (
+    <div>
+      <Link to="/" className="mb-4 inline-block text-sm text-link hover:underline">← All books</Link>
+      {/* phones: small cover beside the title, buttons underneath. sm+: cover and buttons in a left column. */}
+      <div className="grid grid-cols-[8.5rem_1fr] gap-x-5 gap-y-7 sm:flex sm:gap-8">
+        {/* left: cover + actions */}
+        <div className="contents sm:block sm:w-56 sm:shrink-0 sm:space-y-3">
+          <div className="col-start-1 row-start-1"><Cover book={b} className="!shadow-xl" /></div>
+          <div className="col-span-2 row-start-2 space-y-3 sm:col-auto sm:row-auto">
+            <Link to={`/read/${b.id}${rq}`} className="btn w-full !py-3 text-base sm:!py-2.5">{pct > 0 ? `Continue reading · ${pct}%` : "Read now"}</Link>
+            <div className="grid grid-cols-2 gap-3 sm:block sm:space-y-3 [&_.btn-ghost]:w-full sm:[&_.btn-ghost]:w-auto">
+              <button className={`w-full rounded-md border px-3 py-3 font-medium transition sm:py-2 ${want?.has ? "border-accent bg-accent/10 text-accent" : "border-line bg-surface hover:bg-sunken"}`}
+                disabled={toggleWant.isPending} onClick={() => toggleWant.mutate()}>
+                {want?.has ? "✓ Want to Read" : "Want to Read"}
+              </button>
+              <div className="flex items-center justify-between gap-2 [&>div]:flex-1 sm:[&>div]:flex-none">
+                <ListPicker bookId={b.id} />
+                <a href={`/files/${b.id}?download=1`} className="hidden text-sm text-link hover:underline sm:inline">Download</a>
+              </div>
+            </div>
+            <a href={`/files/${b.id}?download=1`} className="block py-1 text-center text-sm text-link hover:underline sm:hidden">Download file</a>
+          </div>
+        </div>
+
+        {/* right: info */}
+        <div className="contents sm:block sm:min-w-0 sm:flex-1">
+          <div className="col-start-2 row-start-1 min-w-0 self-center sm:self-auto">
+          <h1 className="font-serif text-2xl font-bold leading-tight sm:text-4xl">{b.title}</h1>
+          {b.visibility && b.visibility !== "public" && (
+            <span className="mt-2 inline-block rounded-full border border-line px-2.5 py-0.5 text-xs text-muted">{b.visibility === "premium" ? "⭐ Premium members only" : "🔒 Restricted to selected people"}</span>
+          )}
+          <p className="mt-2 font-serif text-lg text-muted">by {b.authors.join(", ") || "Unknown author"}</p>
+          {b.series && <p className="mt-1 text-sm text-muted">{b.series}{b.seriesIndex != null && ` #${b.seriesIndex}`}</p>}
+
+          {pct > 0 && (
+            <div className="mt-4 flex max-w-sm items-center gap-3">
+              <div className="h-1.5 flex-1 overflow-hidden rounded bg-line"><div className="h-1.5 bg-accent" style={{ width: `${pct}%` }} /></div>
+              <span className="text-sm tabular-nums text-muted">{pct}% read</span>
+            </div>
+          )}
+
+          </div>
+          <div className="col-span-2 row-start-3 min-w-0 sm:col-auto sm:row-auto">
+          {!!groups.data?.groups.length && (
+            <div className="mt-5 max-w-prose space-y-2">
+              {groups.data.groups.map((g) => (
+                <div key={g.ref} className="card flex flex-wrap items-center gap-x-3 gap-y-2 p-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs uppercase tracking-wide text-muted">{g.label ?? `Volume ${g.index}`} of {g.total} · {g.kind === "series" ? "Series" : "Bundle"}</div>
+                    <Link to={bundleHref(g.ref)} className="line-clamp-1 font-semibold text-link hover:underline">{g.title}</Link>
+                  </div>
+                  {g.prevId && <Link to={`/book/${g.prevId}?bundle=${encodeURIComponent(g.ref)}`} className="btn-ghost !px-3 !py-1 text-sm" title={g.prevTitle ?? undefined}>← Previous</Link>}
+                  {g.nextId && <Link to={`/book/${g.nextId}?bundle=${encodeURIComponent(g.ref)}`} className="btn-ghost !px-3 !py-1 text-sm" title={g.nextTitle ?? undefined}>Next volume →</Link>}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {desc && (
+            <div className="mt-6 max-w-prose">
+              <p className={`whitespace-pre-line leading-relaxed ${long && !more ? "line-clamp-6" : ""}`}>{desc}</p>
+              {long && <button className="mt-1 text-sm text-link hover:underline" onClick={() => setMore((v) => !v)}>{more ? "Show less" : "…more"}</button>}
+            </div>
+          )}
+
+          <h2 className="mt-8 border-b border-line pb-2 font-serif text-lg font-bold">Book details</h2>
+          <dl className="mt-1 max-w-prose text-sm">
+            {detail("Format", b.format.toUpperCase())}
+            {detail("File size", `${(b.sizeBytes / 1048576).toFixed(1)} MB`)}
+            {detail("Publisher", b.publisher)}
+            {detail("Language", b.language)}
+            {detail("Added", new Date(b.addedAt * 1000).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }))}
+            {detail("Added by", b.uploader?.name ?? null)}
+          </dl>
+
+          {b.canEdit && (
+            <div className="mt-8 space-y-6">
+              {editing ? <BookEditor book={b} onClose={() => setEditing(false)} /> : <button className="btn-ghost" onClick={() => setEditing(true)}>Edit details</button>}
+              {user?.role === "admin" && <AccessPanel id={b.id} />}
+            </div>
+          )}
+
+          {b.canEdit && (
+            <button className="mt-8 text-sm text-red-700 hover:underline dark:text-red-400" disabled={del.isPending}
+              onClick={() => confirm(`Delete “${b.title}” permanently? This removes the file for everyone.`) && del.mutate()}>Delete this book…</button>
+          )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

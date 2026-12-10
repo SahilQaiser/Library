@@ -1,0 +1,257 @@
+import { useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type Book, type BundleEntry } from "../lib/api";
+import { BundleCard, BundleRow } from "../components/BundleCard";
+import BookCard from "../components/BookCard";
+import BookRow from "../components/BookRow";
+import type { ListInfo } from "../components/ListPicker";
+import { useAuth } from "../lib/auth";
+
+type Audience = "private" | "public" | "premium";
+const AUD_ICON: Record<Audience, string> = { private: "", public: "🌐 ", premium: "⭐ " };
+interface ListDetail { id: string; name: string; count: number; isPublic: boolean; audience: Audience; mine: boolean; owner: string }
+interface PublicList { id: string; name: string; count: number; owner: string }
+
+type Item = { type: "book"; book: Book } | { type: "bundle"; entry: BundleEntry };
+const sortName = (t: string) => t.toLowerCase().replace(/^(the|a|an)\s+/, "").trim();
+
+type Shelf = { kind: "all" } | { kind: "reading" } | { kind: "read" } | { kind: "list"; id: string };
+
+export default function Library() {
+  const qc = useQueryClient();
+  const { user } = useAuth();
+  const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const q = params.get("q") ?? "";
+  const status = params.get("status");
+  const listId = params.get("list");
+  const uploader = params.get("uploader");
+  const shelf: Shelf = listId ? { kind: "list", id: listId } : status === "reading" ? { kind: "reading" } : status === "read" ? { kind: "read" } : { kind: "all" };
+
+  const [sort, setSort] = useState<"title" | "added">("title");
+  const [view, setView] = useState<"grid" | "list">(() => (localStorage.getItem("library.view") as "grid" | "list") || "grid");
+  const [error, setError] = useState("");
+  const [group, setGroup] = useState(() => localStorage.getItem("library.group") !== "off");
+  const setGroupPersist = (v: boolean) => { setGroup(v); localStorage.setItem("library.group", v ? "on" : "off"); };
+  const setViewPersist = (v: "grid" | "list") => { setView(v); localStorage.setItem("library.view", v); };
+  const go = (p: Record<string, string>) => setParams(q ? { ...p, q } : p);
+
+  const lists = useQuery({ queryKey: ["lists", "all"], queryFn: () => api<{ lists: ListInfo[] }>("/api/lists") });
+  const one = useQuery({
+    queryKey: ["lists", "one", listId], queryFn: () => api<{ list: ListDetail }>(`/api/lists/${listId}`),
+    enabled: shelf.kind === "list", retry: false,
+  });
+  const current = shelf.kind === "list" ? one.data?.list : undefined;
+  const publicLists = useQuery({ queryKey: ["lists", "public"], queryFn: () => api<{ lists: PublicList[] }>("/api/lists/public") });
+
+  const reading = useQuery({ queryKey: ["progress", "reading"], queryFn: () => api<{ books: Book[] }>("/api/progress") });
+  const finished = useQuery({
+    queryKey: ["progress", "finished"], queryFn: () => api<{ books: Book[] }>("/api/progress?status=finished"), enabled: shelf.kind === "read",
+  });
+  const all = useQuery({
+    queryKey: ["books", q, sort, uploader],
+    queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(q)}&sort=${sort}${uploader ? `&uploader=${encodeURIComponent(uploader)}` : ""}`),
+    placeholderData: (prev) => prev,
+    enabled: shelf.kind === "all",
+  });
+  const bundlesQ = useQuery({ queryKey: ["bundles"], queryFn: () => api<{ bundles: BundleEntry[] }>("/api/bundles") });
+  const inList = useQuery({
+    queryKey: ["listBooks", listId], queryFn: () => api<{ books: Book[]; bundles?: BundleEntry[] }>(`/api/lists/${listId}/books`), enabled: shelf.kind === "list",
+  });
+
+  const fail = (e: any) => setError(e.message);
+  const create = useMutation({
+    mutationFn: (name: string) => api<{ id: string }>("/api/lists", { method: "POST", json: { name } }),
+    onSuccess: ({ id }) => { setError(""); qc.invalidateQueries({ queryKey: ["lists"] }); go({ list: id }); },
+    onError: fail,
+  });
+  const rename = useMutation({
+    mutationFn: (name: string) => api(`/api/lists/${listId}`, { method: "PATCH", json: { name } }),
+    onSuccess: () => { setError(""); qc.invalidateQueries({ queryKey: ["lists"] }); },
+    onError: fail,
+  });
+  const setAudience = useMutation({
+    mutationFn: (audience: Audience) => api(`/api/lists/${listId}`, { method: "PATCH", json: { audience } }),
+    onSuccess: () => { setError(""); qc.invalidateQueries({ queryKey: ["lists"] }); },
+    onError: fail,
+  });
+  const copy = useMutation({
+    mutationFn: () => api<{ id: string; name: string }>(`/api/lists/${listId}/copy`, { method: "POST" }),
+    onSuccess: ({ id }) => { setError(""); qc.invalidateQueries({ queryKey: ["lists"] }); go({ list: id }); },
+    onError: fail,
+  });
+  const remove = useMutation({
+    mutationFn: () => api(`/api/lists/${listId}`, { method: "DELETE" }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["lists"] }); go({}); },
+    onError: fail,
+  });
+
+  const needle = q.trim().toLowerCase();
+  const match = (b: Book) => !needle || b.title.toLowerCase().includes(needle) || b.authors.join(" ").toLowerCase().includes(needle) || (b.series ?? "").toLowerCase().includes(needle);
+  const source = shelf.kind === "all" ? all : shelf.kind === "reading" ? reading : shelf.kind === "read" ? finished : inList;
+  const books = shelf.kind === "all" ? source.data?.books : source.data?.books.filter(match);
+  const title = shelf.kind === "all" ? "All books" : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : (current?.name ?? "List");
+  // volumes of a bundle/series are shown as one card (unless searching, or grouping is switched off)
+  const bundleList = bundlesQ.data?.bundles ?? [];
+  const grouped = shelf.kind === "all" && !q && !uploader && group && bundleList.length > 0;
+  const uploaderName = useQuery({
+    queryKey: ["users"], queryFn: () => api<{ users: { id: string; email: string; name: string | null }[] }>("/api/admin/users"),
+    enabled: !!uploader && user?.role === "admin",
+  }).data?.users.find((u) => u.id === uploader);
+  let items: Item[] | undefined;
+  if (grouped) {
+    const covered = new Set(bundleList.flatMap((b) => b.memberIds));
+    const key = (i: Item) => (i.type === "book" ? i.book.title : i.entry.title);
+    const added = (i: Item) => (i.type === "book" ? i.book.addedAt : i.entry.addedAt);
+    items = all.data
+      ? [...bundleList.map((entry): Item => ({ type: "bundle", entry })), ...all.data.books.filter((b) => !covered.has(b.id)).map((book): Item => ({ type: "book", book }))]
+          .sort((a, b) => (sort === "added" ? added(b) - added(a) : sortName(key(a)).localeCompare(sortName(key(b)))))
+      : undefined;
+  } else if (shelf.kind === "list") {
+    // a list can hold whole bundles as well as single books
+    const inB = (inList.data?.bundles ?? []).filter((e) => !needle || e.title.toLowerCase().includes(needle));
+    items = inList.data ? [...inB.map((entry): Item => ({ type: "bundle", entry })), ...(books ?? []).map((book): Item => ({ type: "book", book }))] : undefined;
+  } else items = books?.map((book): Item => ({ type: "book", book }));
+  const loading = source.isLoading || (shelf.kind === "all" && group && bundlesQ.isLoading);
+  const newBundle = async () => {
+    const t = prompt("Title for the new bundle (e.g. the name of the whole work)");
+    if (!t?.trim()) return;
+    try { const { id } = await api<{ id: string }>("/api/bundles", { method: "POST", json: { title: t } }); qc.invalidateQueries({ queryKey: ["bundles"] }); nav(`/bundle/${id}?edit=1`); }
+    catch (e: any) { setError(e.message); }
+  };
+  const grid = "grid grid-cols-2 gap-x-5 gap-y-10 sm:grid-cols-3 sm:gap-x-4 sm:gap-y-7 md:grid-cols-4 lg:grid-cols-5";
+
+  const side = (active: boolean) =>
+    `flex w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-sm ${active ? "bg-sunken font-semibold text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`;
+  const chip = (active: boolean) =>
+    `shrink-0 rounded-full border px-4 py-2 text-sm sm:px-3 sm:py-1 ${active ? "border-accent bg-accent text-white" : "border-line bg-surface text-ink hover:bg-sunken"}`;
+  const newList = () => { const n = prompt("Name for the new list"); if (n?.trim()) create.mutate(n); };
+
+  return (
+    <div className="lg:grid lg:grid-cols-[13rem_1fr] lg:gap-10">
+      {/* shelves: sidebar on desktop, chips on mobile */}
+      <aside className="mb-10 lg:mb-0">
+        <div className="no-scrollbar -mx-5 flex gap-2.5 overflow-x-auto px-5 pb-1 sm:-mx-4 sm:gap-2 sm:px-4 lg:hidden">
+          <button className={chip(shelf.kind === "all")} onClick={() => go({})}>All</button>
+          <button className={chip(shelf.kind === "reading")} onClick={() => go({ status: "reading" })}>Currently reading</button>
+          <button className={chip(shelf.kind === "read")} onClick={() => go({ status: "read" })}>Read</button>
+          {lists.data?.lists.map((l) => <button key={l.id} className={chip(shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })}>{AUD_ICON[l.audience ?? "private"]}{l.name} ({l.count})</button>)}
+          {publicLists.data?.lists.map((l) => <button key={l.id} className={chip(shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })}>{l.name} · {l.owner}</button>)}
+          <button className={`${chip(false)} border-dashed`} onClick={newList}>＋ New list</button>
+        </div>
+        <nav className="sticky top-20 hidden space-y-5 lg:block">
+          <div>
+            <h3 className="mb-1.5 px-3 font-serif text-xs font-bold uppercase tracking-wider text-muted">Bookshelves</h3>
+            <button className={side(shelf.kind === "all")} onClick={() => go({})}>All books</button>
+            <button className={side(shelf.kind === "reading")} onClick={() => go({ status: "reading" })}>Currently reading</button>
+            <button className={side(shelf.kind === "read")} onClick={() => go({ status: "read" })}>Read</button>
+          </div>
+          <div>
+            <div className="mb-1.5 flex items-center justify-between px-3">
+              <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-muted">My lists</h3>
+              <button className="text-sm text-link hover:underline" onClick={newList}>＋ Add</button>
+            </div>
+            {lists.data?.lists.map((l) => (
+              <button key={l.id} className={side(shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })}>
+                <span className="truncate">{l.audience && l.audience !== "private" && <span title={l.audience === "premium" ? "Shared with premium members" : "Public"} className="mr-1">{AUD_ICON[l.audience].trim()}</span>}{l.name}</span><span className="ml-2 text-xs text-muted">{l.count}</span>
+              </button>
+            ))}
+            {lists.data?.lists.length === 0 && <p className="px-3 text-sm text-muted">Make lists like “Want to read” or “Favourites”.</p>}
+          </div>
+          {!!publicLists.data?.lists.length && (
+            <div>
+              <h3 className="mb-1.5 px-3 font-serif text-xs font-bold uppercase tracking-wider text-muted">Public lists</h3>
+              {publicLists.data.lists.map((l) => (
+                <button key={l.id} className={side(shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })} title={`by ${l.owner}`}>
+                  <span className="min-w-0 text-left"><span className="block truncate">{l.name}</span><span className="block truncate text-[11px] font-normal text-muted">by {l.owner}</span></span>
+                  <span className="ml-2 text-xs text-muted">{l.count}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </nav>
+      </aside>
+
+      <div className="min-w-0 space-y-14 sm:space-y-8">
+        {error && <p className="rounded-md bg-red-500/10 p-3 text-sm text-red-700 dark:text-red-300">{error}</p>}
+
+        {shelf.kind === "all" && !q && !!reading.data?.books.length && (
+          <section>
+            <h2 className="mb-5 border-b border-line pb-3 font-serif text-lg font-bold sm:mb-3 sm:pb-2">Currently reading</h2>
+            <div className="no-scrollbar -mx-5 flex scroll-pl-5 snap-x snap-mandatory gap-5 overflow-x-auto px-5 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-x-4 sm:gap-y-7 sm:overflow-visible sm:px-0 sm:pb-0 md:grid-cols-4 lg:grid-cols-5">
+              {reading.data.books.slice(0, 5).map((b) => <div key={b.id} className="w-[9.5rem] shrink-0 snap-start sm:w-auto"><BookCard book={b} /></div>)}
+            </div>
+          </section>
+        )}
+
+        <section>
+          <div className="mb-7 flex flex-wrap items-center gap-x-3 gap-y-4 border-b border-line pb-5 sm:mb-4 sm:pb-2">
+            <h2 className="font-serif text-2xl font-bold sm:text-xl">{title}</h2>
+            {items && <span className="text-sm text-muted">{items.length} {grouped ? (items.length === 1 ? "title" : "titles") : shelf.kind === "list" ? (items.length === 1 ? "item" : "items") : items.length === 1 ? "book" : "books"}{q ? ` matching “${q}”` : ""}</span>}
+            {uploader && (
+              <button className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs hover:bg-sunken" onClick={() => go({})} title="Show everything again">
+                Uploaded by {uploaderName ? uploaderName.name || uploaderName.email : "one person"} ✕
+              </button>
+            )}
+            {current?.mine && (
+              <>
+                <select className="rounded-full border border-line bg-surface px-2 py-0.5 text-xs" aria-label="Who can see this list"
+                  title="Who can see this list. Books you can't share (restricted ones) are always hidden from other people."
+                  value={current.audience} disabled={setAudience.isPending} onChange={(e) => setAudience.mutate(e.target.value as Audience)}>
+                  <option value="private">🔒 Only me</option>
+                  <option value="public">🌐 Everyone</option>
+                  {(user?.role === "admin" || user?.premium) && <option value="premium">⭐ Premium members</option>}
+                </select>
+                <button className="text-sm text-link hover:underline" onClick={() => { const n = prompt("Rename list", current.name); if (n?.trim() && n.trim() !== current.name) rename.mutate(n); }}>Rename</button>
+                <button className="text-sm text-red-700 hover:underline dark:text-red-400" onClick={() => confirm(`Delete the list “${current.name}”? The books themselves are kept.`) && remove.mutate()}>Delete list</button>
+              </>
+            )}
+            {current && !current.mine && (
+              <>
+                <span className="rounded-full border border-line px-2.5 py-0.5 text-xs text-muted">{current.audience === "premium" ? "⭐ Premium list" : "🌐 Public list"} by {current.owner}</span>
+                <button className="btn !px-3 !py-1 text-sm" disabled={copy.isPending} onClick={() => copy.mutate()}>Save a copy</button>
+              </>
+            )}
+            <div className="flex w-full flex-wrap items-center gap-3 sm:ml-auto sm:w-auto sm:gap-2">
+              <div className="order-last flex w-full items-center justify-between gap-3 sm:order-none sm:w-auto sm:justify-start sm:gap-2">
+                {shelf.kind === "all" && !q && bundleList.length > 0 ? (
+                  <label className="flex cursor-pointer items-center gap-2 py-1 text-sm text-muted" title="Show the volumes of a series or bundle as a single card">
+                    <input type="checkbox" className="h-4 w-4 accent-[var(--c-accent)]" checked={group} onChange={(e) => setGroupPersist(e.target.checked)} /> Group volumes
+                  </label>
+                ) : null}
+                {shelf.kind === "all" && user?.role === "admin" && <button className="btn-ghost !py-2 text-sm sm:!py-1" onClick={newBundle}>＋ Bundle</button>}
+              </div>
+              {shelf.kind === "all" && (
+                <select className="input !w-auto min-w-0 flex-1 !py-2 text-sm sm:flex-none sm:!py-1" value={sort} onChange={(e) => setSort(e.target.value as any)} aria-label="Sort">
+                  <option value="title">Title A–Z</option>
+                  <option value="added">Recently added</option>
+                </select>
+              )}
+              <div className="flex overflow-hidden rounded-md border border-line text-sm" role="group" aria-label="View">
+                <button className={`px-4 py-2 sm:px-2.5 sm:py-1 ${view === "grid" ? "bg-sunken font-semibold" : "bg-surface hover:bg-sunken"}`} onClick={() => setViewPersist("grid")} aria-label="Cover view" title="Covers">▦</button>
+                <button className={`border-l border-line px-4 py-2 sm:px-2.5 sm:py-1 ${view === "list" ? "bg-sunken font-semibold" : "bg-surface hover:bg-sunken"}`} onClick={() => setViewPersist("list")} aria-label="List view" title="List">☰</button>
+              </div>
+            </div>
+          </div>
+
+          {loading ? <p className="text-muted">Loading…</p>
+            : items?.length ? (
+              view === "grid"
+                ? <div className={grid}>{items.map((i) => (i.type === "book" ? <BookCard key={i.book.id} book={i.book} /> : <BundleCard key={i.entry.ref} entry={i.entry} />))}</div>
+                : <div className="card overflow-hidden">{items.map((i) => (i.type === "book" ? <BookRow key={i.book.id} book={i.book} /> : <BundleRow key={i.entry.ref} entry={i.entry} />))}</div>
+            ) : (
+              <div className="card px-6 py-14 text-center text-muted sm:p-10">
+                {q ? "No books match your search."
+                  : shelf.kind === "reading" ? "Nothing in progress. Open a book and it will show up here."
+                  : shelf.kind === "read" ? "Books you finish will appear here."
+                  : shelf.kind === "list" && one.isError ? "This list isn’t available. It may have been made private or deleted."
+                  : shelf.kind === "list" ? (current && !current.mine ? "This list is empty." : "This list is empty. Use the ＋ on any book to add it.")
+                  : "The library is empty. An admin can add books from the Admin menu."}
+              </div>
+            )}
+        </section>
+      </div>
+    </div>
+  );
+}
