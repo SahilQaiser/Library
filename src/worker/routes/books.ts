@@ -186,7 +186,12 @@ books.post("/:id/commit", requireUploader, async (c) => {
   if (!row || !canManage(c, row.uploaded_by)) return c.json({ error: "No pending upload with this id" }, 404);
   const head = await c.env.BUCKET.head(row.r2_key);
   if (!head || head.size !== row.size_bytes) return c.json({ error: "File not uploaded correctly" }, 400);
-  await c.env.DB.prepare("UPDATE books SET status = 'ready', updated_at = ? WHERE id = ?").bind(now(), c.req.param("id")).run();
+  // the details may have been corrected while the file was uploading; apply them as the book is published
+  const b = await c.req.json<any>().catch(() => ({}));
+  const { sets, vals } = metaUpdates(b);
+  if (c.get("user").role === "admin" && VISIBILITIES.includes(b.visibility)) { sets.push("visibility = ?"); vals.push(b.visibility); }
+  sets.push("status = 'ready'", "updated_at = ?"); vals.push(now());
+  await c.env.DB.prepare(`UPDATE books SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();
   return c.json({ ok: true });
 });
 
@@ -230,11 +235,8 @@ books.put("/:id/categories", async (c) => {
   return c.json({ ok: true });
 });
 
-books.patch("/:id", async (c) => {
-  const own = await c.env.DB.prepare("SELECT uploaded_by FROM books WHERE id = ? AND status = 'ready'").bind(c.req.param("id")).first<{ uploaded_by: string | null }>();
-  if (!own || !(await canSeeBook(c.env.DB, c.get("user"), c.req.param("id")))) return c.json({ error: "Not found" }, 404);
-  if (!canManage(c, own.uploaded_by)) return c.json({ error: "You can only edit books you uploaded" }, 403);
-  const b = await c.req.json<any>().catch(() => ({}));
+/** The editable details in a request body, as SQL assignments (only fields that are present and valid). */
+function metaUpdates(b: any) {
   const sets: string[] = [];
   const vals: unknown[] = [];
   if (typeof b.title === "string" && b.title.trim()) {
@@ -247,6 +249,15 @@ books.patch("/:id", async (c) => {
     if (typeof b[f] === "string" || b[f] === null) { sets.push(`${f} = ?`); vals.push(b[f]?.trim().slice(0, CAPS[f]) || null); }
   }
   if (b.seriesIndex === null || Number.isFinite(b.seriesIndex)) { sets.push("series_index = ?"); vals.push(b.seriesIndex); }
+  return { sets, vals };
+}
+
+books.patch("/:id", async (c) => {
+  const own = await c.env.DB.prepare("SELECT uploaded_by FROM books WHERE id = ? AND status = 'ready'").bind(c.req.param("id")).first<{ uploaded_by: string | null }>();
+  if (!own || !(await canSeeBook(c.env.DB, c.get("user"), c.req.param("id")))) return c.json({ error: "Not found" }, 404);
+  if (!canManage(c, own.uploaded_by)) return c.json({ error: "You can only edit books you uploaded" }, 403);
+  const b = await c.req.json<any>().catch(() => ({}));
+  const { sets, vals } = metaUpdates(b);
   if (!sets.length) return c.json({ error: "Nothing to update" }, 400);
   sets.push("updated_at = ?"); vals.push(now());
   const res = await c.env.DB.prepare(`UPDATE books SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();

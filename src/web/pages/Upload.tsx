@@ -8,7 +8,7 @@ import { useAuth } from "../lib/auth";
 
 type Status = "queued" | "reading" | "review" | "uploading" | "done" | "duplicate" | "error";
 interface Form { title: string; authors: string; series: string; seriesIndex: string; language: string; publisher: string; description: string }
-interface Item { id: number; name: string; status: Status; pct: number; msg?: string; file?: File; form?: Form; cover?: Blob | null; coverUrl?: string; sha256?: string; format?: string; cats?: string[]; }
+interface Item { id: number; name: string; status: Status; pct: number; msg?: string; file?: File; form?: Form; cover?: Blob | null; coverUrl?: string; sha256?: string; format?: string; cats?: string[]; bookId?: string; }
 
 const MAX = 100 * 1024 * 1024; // Workers free-plan request body limit
 
@@ -38,9 +38,10 @@ export default function Upload() {
   const visRef = useRef("public"); // read inside the long-running upload loop
   const nextId = useRef(0);
   const reading = useRef(false);
-  const uploading = useRef(false);
   const readQ = useRef<{ f: File; id: number }[]>([]);
-  const upQ = useRef<{ id: number; file: File; meta: Record<string, unknown>; cover: Blob | null; cats: string[] }[]>([]);
+  const xfers = useRef(new Map<number, Promise<string | null>>()); // item id -> its background transfer (resolves to the pending book's id)
+  const xferChain = useRef<Promise<unknown>>(Promise.resolve()); // transfers go one at a time
+  const cancelled = useRef(new Set<number>());
   const itemsRef = useRef<Item[]>([]);
   itemsRef.current = items;
   useEffect(() => () => itemsRef.current.forEach((i) => i.coverUrl && URL.revokeObjectURL(i.coverUrl)), []);
@@ -48,46 +49,88 @@ export default function Upload() {
   const patch = (id: number, p: Partial<Item>) => setItems((xs) => xs.map((x) => (x.id === id ? { ...x, ...p } : x)));
   const remove = (id: number) => setItems((xs) => { xs.find((x) => x.id === id)?.coverUrl && URL.revokeObjectURL(xs.find((x) => x.id === id)!.coverUrl!); return xs.filter((x) => x.id !== id); });
 
-  // Step 1: read each file in the browser (hash, metadata, cover) and let the person check it.
+  /** The details to register / publish a book with, from the (possibly edited) form. */
+  function metaOf(f: Form, name: string) {
+    const idx = f.seriesIndex.trim() === "" ? null : Number(f.seriesIndex);
+    return {
+      title: f.title.trim() || name.replace(/\.[^.]+$/, ""),
+      authors: f.authors.split(",").map((a) => a.trim()).filter(Boolean),
+      series: f.series.trim() || null, seriesIndex: idx !== null && Number.isFinite(idx) ? idx : null,
+      language: f.language.trim() || null, publisher: f.publisher.trim() || null, description: f.description.trim() || null,
+    };
+  }
+
+  // Step 1: read each file in the browser (hash, metadata, cover); the transfer starts straight away
+  // while the person checks the details.
   async function read(file: File, id: number) {
     try {
       if (!detectFormat(file.name)) throw new Error("Unsupported file type");
       if (file.size > MAX) throw new Error("Larger than 100 MB");
       patch(id, { status: "reading" });
       const ex = await extract(file);
-      patch(id, {
-        status: "review", cats: [], sha256: ex.sha256, format: ex.format, cover: ex.cover, coverUrl: ex.cover ? URL.createObjectURL(ex.cover) : undefined,
-        form: {
-          title: ex.title, authors: ex.authors.join(", "), series: ex.series ?? "", seriesIndex: ex.seriesIndex != null ? String(ex.seriesIndex) : "",
-          language: ex.language ?? "", publisher: ex.publisher ?? "", description: ex.description ?? "",
-        },
-      });
+      const form: Form = {
+        title: ex.title, authors: ex.authors.join(", "), series: ex.series ?? "", seriesIndex: ex.seriesIndex != null ? String(ex.seriesIndex) : "",
+        language: ex.language ?? "", publisher: ex.publisher ?? "", description: ex.description ?? "",
+      };
+      patch(id, { status: "review", pct: 0, cats: [], sha256: ex.sha256, format: ex.format, cover: ex.cover, coverUrl: ex.cover ? URL.createObjectURL(ex.cover) : undefined, form });
+      const job = xferChain.current.then(() => transfer(id, file, ex.cover, { sha256: ex.sha256, format: ex.format, ...metaOf(form, file.name) }));
+      xferChain.current = job;
+      xfers.current.set(id, job);
     } catch (e: any) {
       patch(id, { status: "error", msg: e.message });
     }
   }
 
-  // Step 2: send the (possibly corrected) details and the file.
-  async function send(job: (typeof upQ.current)[number]) {
-    const { id, file, meta, cover, cats } = job;
-    let bookId: string | null = null; // set once the server knows about this upload
+  // Step 2 (in the background): register a pending book and send its file and cover. It stays unpublished.
+  async function transfer(id: number, file: File, cover: Blob | null, meta: Record<string, unknown>): Promise<string | null> {
+    let bookId: string | null = null;
     try {
-      patch(id, { status: "uploading", pct: 0 });
+      if (cancelled.current.has(id)) return null;
       bookId = (await api<{ id: string }>("/api/books", { method: "POST", json: { ...meta, sizeBytes: file.size, visibility: visRef.current } })).id;
+      patch(id, { bookId });
       await put(`/api/books/${bookId}/file`, file, (p) => patch(id, { pct: p }));
       // a cover is optional: if it can't be stored, publish the book without one rather than failing the upload
       if (cover) { try { await put(`/api/books/${bookId}/cover`, cover); } catch { /* no cover */ } }
-      await api(`/api/books/${bookId}/commit`, { method: "POST" });
-      // categories are best effort: the book is already published, and can be categorised from its page
-      if (cats.length) { try { await api(`/api/books/${bookId}/categories`, { method: "PUT", json: { categoryIds: cats } }); } catch { /* categorise later */ } }
-      patch(id, { status: "done", pct: 1, msg: String(meta.title) });
+      patch(id, { pct: 1 });
+      if (cancelled.current.has(id)) { void api(`/api/books/${bookId}`, { method: "DELETE" }).catch(() => {}); return null; }
+      return bookId;
     } catch (e: any) {
       // don't leave a half-finished entry behind on the server (it would hold space and block a retry)
       if (bookId) void api(`/api/books/${bookId}`, { method: "DELETE" }).catch(() => {});
       // 409 covers two different situations; show the server's own explanation rather than guessing
       if (e instanceof ApiError && e.status === 409) patch(id, { status: "duplicate", msg: e.message });
       else patch(id, { status: "error", msg: e.message });
+      return null;
     }
+  }
+
+  // Step 3: publish with the final details, once the transfer is complete.
+  async function publish(id: number) {
+    const it = itemsRef.current.find((x) => x.id === id);
+    if (!it?.form || it.status !== "review") return;
+    const meta = metaOf(it.form, it.name), cats = it.cats ?? [];
+    patch(id, { status: "uploading" });
+    const bookId = await xfers.current.get(id);
+    if (!bookId) return; // the transfer failed and has already said so
+    try {
+      await api(`/api/books/${bookId}/commit`, { method: "POST", json: { ...meta, visibility: visRef.current } });
+    } catch (e: any) {
+      void api(`/api/books/${bookId}`, { method: "DELETE" }).catch(() => {});
+      patch(id, { status: "error", msg: e.message });
+      return;
+    }
+    // categories are best effort: the book is already published, and can be categorised from its page
+    if (cats.length) { try { await api(`/api/books/${bookId}/categories`, { method: "PUT", json: { categoryIds: cats } }); } catch { /* categorise later */ } }
+    patch(id, { status: "done", pct: 1, msg: meta.title });
+    qc.invalidateQueries({ queryKey: ["books"] });
+    qc.invalidateQueries({ queryKey: ["categories"] });
+  }
+
+  function discard(id: number) {
+    cancelled.current.add(id);
+    const bookId = itemsRef.current.find((x) => x.id === id)?.bookId;
+    if (bookId) void api(`/api/books/${bookId}`, { method: "DELETE" }).catch(() => {});
+    remove(id);
   }
 
   async function add(files: FileList | File[]) {
@@ -100,31 +143,7 @@ export default function Upload() {
     reading.current = false;
   }
 
-  async function startUploads(ids: number[]) {
-    for (const id of ids) {
-      const it = itemsRef.current.find((x) => x.id === id);
-      if (!it?.file || !it.form || it.status !== "review" || !it.sha256) continue;
-      const f = it.form;
-      const idx = f.seriesIndex.trim() === "" ? null : Number(f.seriesIndex);
-      upQ.current.push({
-        id, file: it.file, cover: it.cover ?? null, cats: it.cats ?? [],
-        meta: {
-          sha256: it.sha256, format: it.format,
-          title: f.title.trim() || it.name.replace(/\.[^.]+$/, ""),
-          authors: f.authors.split(",").map((a) => a.trim()).filter(Boolean),
-          series: f.series.trim() || null, seriesIndex: idx !== null && Number.isFinite(idx) ? idx : null,
-          language: f.language.trim() || null, publisher: f.publisher.trim() || null, description: f.description.trim() || null,
-        },
-      });
-      patch(id, { status: "queued" });
-    }
-    if (uploading.current) return;
-    uploading.current = true;
-    while (upQ.current.length) await send(upQ.current.shift()!);
-    uploading.current = false;
-    qc.invalidateQueries({ queryKey: ["books"] });
-    qc.invalidateQueries({ queryKey: ["categories"] });
-  }
+  async function startUploads(ids: number[]) { await Promise.all(ids.map(publish)); }
 
   const setField = (id: number, k: keyof Form, v: string) => setItems((xs) => xs.map((x) => (x.id === id && x.form ? { ...x, form: { ...x.form, [k]: v } } : x)));
   const reviewIds = items.filter((i) => i.status === "review").map((i) => i.id);
@@ -153,7 +172,7 @@ export default function Upload() {
         className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-12 text-center focus-within:border-link focus-within:ring-2 focus-within:ring-link/40 ${drag ? "border-link bg-accent/10" : "border-line"}`}
       >
         <span className="text-ink">Drop EPUB, MOBI, AZW3 or PDF files here, or tap to choose</span>
-        <span className="mt-1 text-xs text-muted">Up to 100 MB each. Details and covers are read in your browser, then you can review them before uploading.</span>
+        <span className="mt-1 text-xs text-muted">Up to 100 MB each. Details are read in your browser and the file starts sending while you review them; nothing is published until you confirm.</span>
         <input type="file" multiple accept=".epub,.mobi,.azw,.azw3,.pdf" className="sr-only"
           onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ""; }} />
       </label>
@@ -188,7 +207,9 @@ export default function Upload() {
             {i.status === "review" && (
               <div className="mt-2 flex gap-4">
                 <button className="text-link hover:underline" onClick={() => void startUploads([i.id])}>Upload</button>
-                <button className="text-muted hover:underline" onClick={() => remove(i.id)}>Remove</button>
+                {i.pct < 1 && <span className="text-xs text-muted">Sending file… {Math.round(i.pct * 100)}%</span>}
+                {i.pct >= 1 && <span className="text-xs text-muted">File sent, waiting for you to confirm.</span>}
+                <button className="text-muted hover:underline" onClick={() => discard(i.id)}>Remove</button>
               </div>
             )}
             {i.status === "error" && i.file && (
