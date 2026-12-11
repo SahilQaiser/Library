@@ -1,0 +1,295 @@
+// Access-rule tests: who may see which book, through every route that can return or count books.
+// Runs the BUILT worker (dist/library/index.js) in Miniflare with a throwaway D1 + R2, so `npm test` builds first.
+//   npm test
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+
+const sha = (s) => createHash("sha256").update(s).digest("hex");
+const T = Math.floor(Date.now() / 1000);
+
+// distinctive markers: if one shows up in a response, that response leaked the book
+const BOOKS = {
+  pub:   { id: "bk-public-0001",  title: "Zxpublic Tome",  vis: "public",  series: "Zxsaga", idx: 1 },
+  prem:  { id: "bk-premium-0002", title: "Zxpremium Tome", vis: "premium", series: "Zxsaga", idx: 2 },
+  priv:  { id: "bk-private-0003", title: "Zxprivate Tome", vis: "private", series: "Zxsaga", idx: 3 },
+  draft: { id: "bk-pending-0004", title: "Zxdraft Tome",   vis: "public",  status: "pending", by: "u-uploader" },
+};
+const USERS = {
+  admin:    { id: "u-admin",    role: "admin" },
+  premium:  { id: "u-premium",  premium: 1 },
+  member:   { id: "u-member" },
+  grantee:  { id: "u-grantee" },    // member who was individually granted the private book
+  uploader: { id: "u-uploader", can_upload: 1 },
+  disabled: { id: "u-disabled", disabled: 1 },
+};
+const token = (name) => `token-${name}`;
+
+let mf, db;
+const get = (name, path, init = {}) =>
+  mf.dispatchFetch(`http://localhost${path}`, { ...init, headers: { ...(name ? { cookie: `sid=${token(name)}` } : {}), ...(init.headers ?? {}) } });
+const send = (name, method, path, body) =>
+  get(name, path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+const text = async (res) => await res.text();
+/** Fail if the response body contains any of the restricted book's markers. */
+async function assertNoLeak(res, ...books) {
+  const body = await text(res);
+  for (const b of books) {
+    assert.ok(!body.includes(b.id), `response leaked ${b.id}: ${body.slice(0, 300)}`);
+    assert.ok(!body.includes(b.title), `response leaked "${b.title}": ${body.slice(0, 300)}`);
+  }
+  return body;
+}
+
+before(async () => {
+  mf = new Miniflare(convertV4MiniflareOptions({
+    modules: true, scriptPath: "dist/library/index.js", modulesRoot: "dist/library",
+    compatibilityDate: "2026-11-01", compatibilityFlags: ["nodejs_compat"],
+    d1Databases: { DB: "test-db" }, r2Buckets: { BUCKET: "test-bucket" },
+    serviceBindings: { ASSETS: async () => new Response("asset") },
+  }));
+  db = await mf.getD1Database("DB");
+  for (const f of readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort()) {
+    const sql = readFileSync(`migrations/${f}`, "utf8").split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+    const stmts = sql.split(/;\s*(?:\n|$)/).map((s) => s.trim()).filter(Boolean);
+    await db.batch(stmts.map((s) => db.prepare(s)));
+  }
+  const q = (s, ...a) => db.prepare(s).bind(...a);
+  const batch = [];
+  for (const [name, u] of Object.entries(USERS)) {
+    batch.push(q("INSERT INTO users (id, email, name, password_hash, role, premium, can_upload, disabled, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+      u.id, `${name}@example.test`, name, "x", u.role ?? "member", u.premium ?? 0, u.can_upload ?? 0, u.disabled ?? 0, T, T));
+    batch.push(q("INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES (?,?,?,?,?)", sha(token(name)), u.id, T, T, T + 86400));
+  }
+  // an expired session for an otherwise valid user
+  batch.push(q("INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES (?,?,?,?,?)", sha("token-expired"), USERS.member.id, T - 999, T - 999, T - 10));
+  for (const b of Object.values(BOOKS)) {
+    batch.push(q(
+      `INSERT INTO books (id, sha256, status, title, sort_title, authors, series, series_index, format, size_bytes, r2_key, cover_key, uploaded_by, added_at, updated_at, visibility)
+       VALUES (?,?,?,?,?,?,?,?,'epub',5,?,?,?,?,?,?)`,
+      b.id, sha(b.id), b.status ?? "ready", b.title, b.title.toLowerCase(), '["An Author"]', b.series ?? null, b.idx ?? null,
+      `books/${b.id}.epub`, `covers/${b.id}.webp`, b.by ?? null, T, T, b.vis));
+  }
+  batch.push(q("INSERT INTO book_access (book_id, user_id) VALUES (?,?)", BOOKS.priv.id, USERS.grantee.id));
+  // categories: "Zxcat" holds public + premium; the private book is uncategorised
+  batch.push(q("INSERT INTO categories (id, name, created_at) VALUES ('cat-1','Zxcat',?)", T));
+  batch.push(q("INSERT INTO book_categories (book_id, category_id) VALUES (?, 'cat-1')", BOOKS.pub.id));
+  batch.push(q("INSERT INTO book_categories (book_id, category_id) VALUES (?, 'cat-1')", BOOKS.prem.id));
+  // bundles: a private one (only admins) that holds the PUBLIC book, and a public one holding all three
+  batch.push(q("INSERT INTO bundles (id, title, sort_title, visibility, created_at, updated_at) VALUES ('bn-hidden','Zxhidden Bundle','zxhidden bundle','private',?,?)", T, T));
+  batch.push(q("INSERT INTO bundle_books (bundle_id, book_id, position) VALUES ('bn-hidden', ?, 0)", BOOKS.pub.id));
+  batch.push(q("INSERT INTO bundles (id, title, sort_title, visibility, created_at, updated_at) VALUES ('bn-open','Zxopen Bundle','zxopen bundle','public',?,?)", T, T));
+  for (const [i, b] of [BOOKS.pub, BOOKS.prem, BOOKS.priv].entries()) batch.push(q("INSERT INTO bundle_books (bundle_id, book_id, position) VALUES ('bn-open', ?, ?)", b.id, i));
+  // a shared list, owned by the admin, that contains the restricted books
+  batch.push(q("INSERT INTO shelves (id, user_id, name, created_at, is_public, premium_only) VALUES ('sh-1', ?, 'Zxshared', ?, 1, 0)", USERS.admin.id, T));
+  for (const b of [BOOKS.pub, BOOKS.prem, BOOKS.priv]) batch.push(q("INSERT INTO shelf_books (shelf_id, book_id, added_at) VALUES ('sh-1', ?, ?)", b.id, T));
+  await db.batch(batch);
+  // files and a cover for every book
+  const bucket = await mf.getR2Bucket("BUCKET");
+  for (const b of Object.values(BOOKS)) {
+    await bucket.put(`books/${b.id}.epub`, "hello");
+    await bucket.put(`covers/${b.id}.webp`, "img");
+  }
+});
+after(async () => { await mf?.dispose(); });
+
+// ---- who is who -----------------------------------------------------------------------------------------
+
+test("no session, an unknown token, an expired session and a disabled user are all refused", async () => {
+  assert.equal((await get(null, "/api/books")).status, 401);
+  assert.equal((await mf.dispatchFetch("http://localhost/api/books", { headers: { cookie: "sid=nope" } })).status, 401);
+  assert.equal((await mf.dispatchFetch("http://localhost/api/books", { headers: { cookie: "sid=token-expired" } })).status, 401);
+  assert.equal((await get("disabled", "/api/books")).status, 401);
+  assert.equal((await get(null, `/files/${BOOKS.pub.id}`)).status, 401);
+  assert.equal((await get(null, `/covers/${BOOKS.pub.id}`)).status, 401);
+});
+
+// ---- the book list, per viewer ----------------------------------------------------------------------------
+
+const EXPECT = {
+  admin: ["pub", "prem", "priv"], premium: ["pub", "prem"], member: ["pub"], grantee: ["pub", "priv"], uploader: ["pub"],
+};
+for (const [who, titles] of Object.entries(EXPECT)) {
+  test(`book list for ${who}: exactly the books they may see`, async () => {
+    const { books } = await (await get(who, "/api/books")).json();
+    assert.deepEqual(books.map((b) => b.id).sort(), titles.map((k) => BOOKS[k].id).sort());
+  });
+}
+
+test("a pending (unpublished) upload never appears in lists, to anyone but is never leaked by search either", async () => {
+  for (const who of Object.keys(EXPECT)) {
+    await assertNoLeak(await get(who, "/api/books"), BOOKS.draft);
+    await assertNoLeak(await get(who, `/api/books?q=${encodeURIComponent("Zxdraft")}`), BOOKS.draft);
+    assert.equal((await get(who, `/api/books/${BOOKS.draft.id}`)).status, 404, `${who} must not open a draft`);
+    assert.equal((await get(who, `/files/${BOOKS.draft.id}`)).status, 404);
+  }
+});
+
+test("search, sorting and paging cannot reveal restricted books", async () => {
+  for (const url of ["/api/books?q=Zxpremium", "/api/books?q=Zxprivate", "/api/books?q=Zxsaga", "/api/books?sort=added", "/api/books?limit=1000&offset=0", "/api/books?q=%25", "/api/books?q=_"]) {
+    await assertNoLeak(await get("member", url), BOOKS.prem, BOOKS.priv);
+  }
+  await assertNoLeak(await get("premium", "/api/books?q=Zxprivate"), BOOKS.priv);
+});
+
+test("filters (category, uploader) are applied on top of access, never instead of it", async () => {
+  await assertNoLeak(await get("member", "/api/books?category=cat-1"), BOOKS.prem, BOOKS.priv);
+  await assertNoLeak(await get("member", "/api/books?category=none"), BOOKS.prem, BOOKS.priv);
+  const none = await (await get("admin", "/api/books?category=none")).json();
+  assert.deepEqual(none.books.map((b) => b.id), [BOOKS.priv.id]);
+  await assertNoLeak(await get("member", `/api/books?uploader=${USERS.uploader.id}`), BOOKS.draft);
+});
+
+// ---- single book, file, cover ---------------------------------------------------------------------------
+
+test("opening, downloading and fetching the cover of a restricted book is a plain 404", async () => {
+  for (const [who, allowed] of Object.entries(EXPECT)) {
+    for (const k of ["pub", "prem", "priv"]) {
+      const want = allowed.includes(k) ? 200 : 404;
+      const b = BOOKS[k];
+      assert.equal((await get(who, `/api/books/${b.id}`)).status, want, `${who} → book ${k}`);
+      const f = await get(who, `/files/${b.id}`);
+      assert.equal(f.status, want, `${who} → file ${k}`);
+      await f.arrayBuffer();
+      const c = await get(who, `/covers/${b.id}`);
+      assert.notEqual(c.status === 200, !allowed.includes(k), `${who} → cover ${k} (${c.status})`);
+      await c.arrayBuffer();
+    }
+  }
+});
+
+test("a ranged download of a restricted book is refused too", async () => {
+  const r = await get("member", `/files/${BOOKS.prem.id}`, { headers: { range: "bytes=0-1" } });
+  assert.equal(r.status, 404);
+  await r.arrayBuffer();
+});
+
+// ---- counts and groupings -------------------------------------------------------------------------------
+
+test("category counts only count what the viewer can see", async () => {
+  const m = await (await get("member", "/api/categories")).json();
+  assert.equal(m.categories.find((c) => c.id === "cat-1").count, 1);
+  assert.equal(m.uncategorized, 0);
+  const p = await (await get("premium", "/api/categories")).json();
+  assert.equal(p.categories.find((c) => c.id === "cat-1").count, 2);
+  const a = await (await get("admin", "/api/categories")).json();
+  assert.equal(a.categories.find((c) => c.id === "cat-1").count, 2);
+  assert.equal(a.uncategorized, 1);
+  const g = await (await get("grantee", "/api/categories")).json();
+  assert.equal(g.uncategorized, 1);
+});
+
+test("bundles: a hidden bundle is invisible, and a visible one lists only the volumes the viewer may see", async () => {
+  const list = await get("member", "/api/bundles");
+  const body = await assertNoLeak(list, BOOKS.prem, BOOKS.priv);
+  assert.ok(!body.includes("Zxhidden"), "member can see a private bundle's title");
+  assert.equal((await get("member", "/api/bundles/bn-hidden")).status, 404);
+  const open = await get("member", "/api/bundles/bn-open");
+  assert.equal(open.status, 200);
+  await assertNoLeak(open, BOOKS.prem, BOOKS.priv);
+  // the admin sees everything
+  const a = await text(await get("admin", "/api/bundles/bn-open"));
+  for (const k of ["pub", "prem", "priv"]) assert.ok(a.includes(BOOKS[k].id));
+  assert.equal((await get("admin", "/api/bundles/bn-hidden")).status, 200);
+});
+
+test("series groups never expose restricted volumes or their count", async () => {
+  // all three books share the series "Zxsaga"; a member only has volume 1
+  const body = await assertNoLeak(await get("member", "/api/bundles"), BOOKS.prem, BOOKS.priv);
+  const m = await get("member", `/api/bundles/for-book/${BOOKS.pub.id}`);
+  await assertNoLeak(m, BOOKS.prem, BOOKS.priv);
+  assert.ok(body.length > 0);
+  const r = await get("member", `/api/bundles/for-book/${BOOKS.prem.id}`);
+  await assertNoLeak(r, BOOKS.prem, BOOKS.priv);
+});
+
+test("shared lists show the owner's restricted books to nobody who couldn't open them", async () => {
+  const pub = await get("member", "/api/lists/public");
+  await assertNoLeak(pub, BOOKS.prem, BOOKS.priv);
+  const lists = (await (await get("member", "/api/lists/public")).json()).lists;
+  assert.equal(lists.find((l) => l.id === "sh-1")?.count, 1, "list count must only include visible books");
+  const premium = (await (await get("premium", "/api/lists/public")).json()).lists;
+  assert.equal(premium.find((l) => l.id === "sh-1")?.count, 2);
+  await assertNoLeak(await get("member", "/api/lists/sh-1"), BOOKS.prem, BOOKS.priv);
+  await assertNoLeak(await get("member", "/api/lists/sh-1/books"), BOOKS.prem, BOOKS.priv);
+});
+
+// ---- writing against a book you can't see ---------------------------------------------------------------
+
+test("progress, highlights and list membership can't be created on a restricted book", async () => {
+  const mk = await send("member", "POST", "/api/lists", { name: "Mine" });
+  const listId = (await mk.json()).list?.id ?? (await (await get("member", "/api/lists")).json()).lists[0].id;
+  for (const k of ["prem", "priv", "draft"]) {
+    const id = BOOKS[k].id;
+    assert.equal((await send("member", "PUT", `/api/progress/${id}`, { locator: "x", percent: 0.5 })).status, 404, `progress ${k}`);
+    assert.equal((await send("member", "POST", "/api/highlights", { bookId: id, cfi: "epubcfi(/6/2)", color: "yellow", text: "t" })).status, 404, `highlight ${k}`);
+    assert.equal((await send("member", "PUT", `/api/lists/${listId}/books/${id}`)).status, 404, `list ${k}`);
+  }
+  // control: the same calls on a visible book work
+  assert.equal((await send("member", "PUT", `/api/progress/${BOOKS.pub.id}`, { locator: "x", percent: 0.5 })).status, 200);
+  assert.equal((await send("member", "PUT", `/api/lists/${listId}/books/${BOOKS.pub.id}`)).status, 200);
+});
+
+test("members can't use admin or other people's controls", async () => {
+  assert.equal((await get("member", `/api/books/${BOOKS.pub.id}/access`)).status, 403);
+  assert.equal((await send("member", "PUT", `/api/books/${BOOKS.pub.id}/access`, { visibility: "public" })).status, 403);
+  assert.equal((await send("member", "POST", "/api/categories", { name: "Nope" })).status, 403);
+  assert.equal((await send("member", "POST", "/api/bundles", { title: "Nope" })).status, 403);
+  assert.equal((await get("member", "/api/admin/users")).status, 403);
+  // editing or deleting a book you didn't upload
+  assert.equal((await send("member", "PATCH", `/api/books/${BOOKS.pub.id}`, { title: "Hacked" })).status, 403);
+  assert.equal((await send("member", "DELETE", `/api/books/${BOOKS.pub.id}`)).status, 403);
+  // a restricted book looks like it doesn't exist
+  assert.equal((await send("member", "PATCH", `/api/books/${BOOKS.prem.id}`, { title: "Hacked" })).status, 404);
+  assert.equal((await send("member", "DELETE", `/api/books/${BOOKS.prem.id}`)).status, 404);
+  assert.equal((await send("member", "PUT", `/api/books/${BOOKS.prem.id}/categories`, { categoryIds: ["cat-1"] })).status, 404);
+  // and uploads need the permission
+  assert.equal((await send("member", "POST", "/api/books", { sha256: sha("z"), format: "epub", sizeBytes: 5, title: "x" })).status, 403);
+});
+
+test("someone else's unfinished upload can't be touched", async () => {
+  assert.equal((await send("member", "DELETE", `/api/books/${BOOKS.draft.id}`)).status, 404);
+  assert.ok([403, 404].includes((await send("member", "POST", `/api/books/${BOOKS.draft.id}/commit`, {})).status)); // refused either way
+  assert.equal((await get("member", `/api/books/${BOOKS.draft.id}`)).status, 404);
+});
+
+// ---- access changes take effect immediately -------------------------------------------------------------
+
+test("changing premium / grants / visibility changes what a user sees at once", async () => {
+  const ids = async (who) => (await (await get(who, "/api/books")).json()).books.map((b) => b.id);
+  // premium revoked
+  await db.prepare("UPDATE users SET premium = 0 WHERE id = ?").bind(USERS.premium.id).run();
+  assert.ok(!(await ids("premium")).includes(BOOKS.prem.id));
+  await db.prepare("UPDATE users SET premium = 1 WHERE id = ?").bind(USERS.premium.id).run();
+  assert.ok((await ids("premium")).includes(BOOKS.prem.id));
+  // grant removed
+  await db.prepare("DELETE FROM book_access WHERE user_id = ?").bind(USERS.grantee.id).run();
+  assert.ok(!(await ids("grantee")).includes(BOOKS.priv.id));
+  await db.prepare("INSERT INTO book_access (book_id, user_id) VALUES (?,?)").bind(BOOKS.priv.id, USERS.grantee.id).run();
+  assert.ok((await ids("grantee")).includes(BOOKS.priv.id));
+  // admin makes a public book private through the API
+  const r = await send("admin", "PUT", `/api/books/${BOOKS.pub.id}/access`, { visibility: "private", userIds: [] });
+  assert.equal(r.status, 200);
+  assert.ok(!(await ids("member")).includes(BOOKS.pub.id));
+  assert.equal((await get("member", `/files/${BOOKS.pub.id}`)).status, 404);
+  await send("admin", "PUT", `/api/books/${BOOKS.pub.id}/access`, { visibility: "public" });
+  assert.ok((await ids("member")).includes(BOOKS.pub.id));
+  // a disabled account loses access even with a valid session
+  await db.prepare("UPDATE users SET disabled = 1 WHERE id = ?").bind(USERS.member.id).run();
+  assert.equal((await get("member", "/api/books")).status, 401);
+  await db.prepare("UPDATE users SET disabled = 0 WHERE id = ?").bind(USERS.member.id).run();
+});
+
+test("private highlights and progress belong to their owner only", async () => {
+  const mk = await send("grantee", "POST", "/api/highlights", { bookId: BOOKS.priv.id, cfi: "epubcfi(/6/2)", color: "pink", text: "secret thought" });
+  assert.equal(mk.status, 201);
+  const mine = await (await get("grantee", `/api/highlights?bookId=${BOOKS.priv.id}`)).json();
+  assert.equal(mine.highlights.length, 1);
+  const other = await text(await get("admin", `/api/highlights?bookId=${BOOKS.priv.id}`));
+  assert.ok(!other.includes("secret thought"), "another user's highlight leaked");
+  const id = (await mk.json()).highlight.id;
+  assert.equal((await send("admin", "DELETE", `/api/highlights/${id}`)).status, 200); // deletes nothing: not theirs
+  assert.equal((await (await get("grantee", `/api/highlights?bookId=${BOOKS.priv.id}`)).json()).highlights.length, 1);
+});

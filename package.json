@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
     "typecheck": "tsc --noEmit",
+    "test": "vite build && node --test \"tests/*.test.mjs\"",
     "db:migrate:local": "wrangler d1 migrations apply library --local",
     "db:migrate:remote": "wrangler d1 migrations apply library --remote",
     "create-admin": "node scripts/create-admin.mjs"
