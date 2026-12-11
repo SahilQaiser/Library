@@ -10,6 +10,7 @@ import { bookmarks } from "./routes/bookmarks";
 import { shelves } from "./routes/shelves";
 import { bundles } from "./routes/bundles";
 import { categories } from "./routes/categories";
+import { highlights } from "./routes/highlights";
 
 const app = new Hono<AppEnv>();
 
@@ -38,6 +39,7 @@ app.route("/api/bookmarks", bookmarks);
 app.route("/api/lists", shelves);
 app.route("/api/bundles", bundles);
 app.route("/api/categories", categories);
+app.route("/api/highlights", highlights);
 app.route("/", files); // /files/:id, /covers/:id
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
 
