@@ -64,6 +64,7 @@ export default function Layout() {
                   <>
                     <Link to="/upload" className={item} onClick={close}>Upload books</Link>
                     <Link to="/admin/users" className={item} onClick={close}>Manage users</Link>
+                    <Link to="/admin/categories" className={item} onClick={close}>Categories</Link>
                     <Link to="/admin/storage" className={item} onClick={close}>Storage</Link>
                   </>
                 )}
@@ -84,6 +85,7 @@ export default function Layout() {
                     <>
                       <Link to="/upload" className={`${item} sm:hidden`} onClick={close}>Upload books</Link>
                       <Link to="/admin/users" className={`${item} sm:hidden`} onClick={close}>Manage users</Link>
+                      <Link to="/admin/categories" className={`${item} sm:hidden`} onClick={close}>Categories</Link>
                       <Link to="/admin/storage" className={`${item} sm:hidden`} onClick={close}>Storage</Link>
                     </>
                   )}

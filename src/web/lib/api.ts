@@ -42,9 +42,10 @@ export interface BundleLink {
   ref: string; kind: "bundle" | "series"; title: string; label: string | null; index: number; total: number;
   prevId: string | null; nextId: string | null; prevTitle: string | null; nextTitle: string | null; nextLabel: string | null;
 }
+export interface Category { id: string; name: string; count?: number }
 export interface Book {
   id: string; title: string; authors: string[]; series: string | null; seriesIndex: number | null;
   description: string | null; language: string | null; publisher: string | null;
   format: "epub" | "mobi" | "azw3" | "pdf"; sizeBytes: number; hasCover: boolean; addedAt: number; percent?: number; visibility?: "public" | "premium" | "private";
-  uploader?: { id?: string; name: string } | null; canEdit?: boolean; // only on the single-book response
+  categories?: Category[]; uploader?: { id?: string; name: string } | null; canEdit?: boolean; // only on the single-book response
 }

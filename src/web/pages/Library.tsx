@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type Book, type BundleEntry } from "../lib/api";
+import { api, type Book, type BundleEntry, type Category } from "../lib/api";
 import { BundleCard, BundleRow } from "../components/BundleCard";
 import BookCard from "../components/BookCard";
 import BookRow from "../components/BookRow";
@@ -27,6 +27,7 @@ export default function Library() {
   const status = params.get("status");
   const listId = params.get("list");
   const uploader = params.get("uploader");
+  const category = params.get("category");
   const shelf: Shelf = listId ? { kind: "list", id: listId } : status === "reading" ? { kind: "reading" } : status === "read" ? { kind: "read" } : { kind: "all" };
 
   const [sort, setSort] = useState<"title" | "added">("added");
@@ -51,11 +52,12 @@ export default function Library() {
     queryKey: ["progress", "finished"], queryFn: () => api<{ books: Book[] }>("/api/progress?status=finished"), enabled: shelf.kind === "read",
   });
   const all = useQuery({
-    queryKey: ["books", q, sort, uploader],
-    queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(q)}&sort=${sort}&limit=1000${uploader ? `&uploader=${encodeURIComponent(uploader)}` : ""}`),
+    queryKey: ["books", q, sort, uploader, category],
+    queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(q)}&sort=${sort}&limit=1000${uploader ? `&uploader=${encodeURIComponent(uploader)}` : ""}${category ? `&category=${encodeURIComponent(category)}` : ""}`),
     placeholderData: (prev) => prev,
     enabled: shelf.kind === "all",
   });
+  const cats = useQuery({ queryKey: ["categories"], queryFn: () => api<{ categories: Category[] }>("/api/categories") });
   const bundlesQ = useQuery({ queryKey: ["bundles"], queryFn: () => api<{ bundles: BundleEntry[] }>("/api/bundles") });
   const inList = useQuery({
     queryKey: ["listBooks", listId], queryFn: () => api<{ books: Book[]; bundles?: BundleEntry[] }>(`/api/lists/${listId}/books`), enabled: shelf.kind === "list",
@@ -95,7 +97,7 @@ export default function Library() {
   const title = shelf.kind === "all" ? "All books" : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : (current?.name ?? "List");
   // volumes of a bundle/series are shown as one card (unless searching, or grouping is switched off)
   const bundleList = bundlesQ.data?.bundles ?? [];
-  const grouped = shelf.kind === "all" && !q && !uploader && group && bundleList.length > 0;
+  const grouped = shelf.kind === "all" && !q && !uploader && !category && group && bundleList.length > 0;
   const uploaderName = useQuery({
     queryKey: ["users"], queryFn: () => api<{ users: { id: string; email: string; name: string | null }[] }>("/api/admin/users"),
     enabled: !!uploader && user?.role === "admin",
@@ -189,6 +191,15 @@ export default function Library() {
         )}
 
         <section>
+          {shelf.kind === "all" && !!cats.data?.categories.some((c) => c.count) && (
+            <div className="no-scrollbar -mx-5 mb-5 flex gap-2 overflow-x-auto px-5 sm:-mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Categories">
+              <button className={chip(!category)} onClick={() => go(uploader ? { uploader } : {})}>All categories</button>
+              {cats.data!.categories.filter((c) => c.count || c.id === category).map((c) => (
+                <button key={c.id} className={chip(category === c.id)} aria-pressed={category === c.id}
+                  onClick={() => go({ category: c.id, ...(uploader ? { uploader } : {}) })}>{c.name} ({c.count})</button>
+              ))}
+            </div>
+          )}
           <div className="mb-7 flex flex-wrap items-center gap-x-3 gap-y-4 border-b border-line pb-5 sm:mb-4 sm:pb-2">
             <h2 className="font-serif text-2xl font-bold sm:text-xl">{title}</h2>
             {items && <span className="text-sm text-muted">{items.length} {grouped ? (items.length === 1 ? "title" : "titles") : shelf.kind === "list" ? (items.length === 1 ? "item" : "items") : items.length === 1 ? "book" : "books"}{q ? ` matching “${q}”` : ""}</span>}

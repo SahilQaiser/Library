@@ -48,6 +48,8 @@ books.get("/", async (c) => {
   const acc = canSeeSql(c.get("user"), "books"); // restricted books are invisible, not merely locked
   where.push(acc.sql);
   args.push(...acc.args);
+  const category = c.req.query("category");
+  if (category) { where.push("id IN (SELECT book_id FROM book_categories WHERE category_id = ?)"); args.push(category); }
   const uploader = c.req.query("uploader");
   if (uploader) { where.push("uploaded_by = ?"); args.push(uploader); }
   if (q) {
@@ -69,9 +71,13 @@ books.get("/:id", async (c) => {
   const up = (r as any).uploaded_by
     ? await c.env.DB.prepare("SELECT id, name, email FROM users WHERE id = ?").bind((r as any).uploaded_by).first<{ id: string; name: string | null; email: string }>()
     : null;
+  const cats = (await c.env.DB.prepare(
+    "SELECT c.id, c.name FROM book_categories bc JOIN categories c ON c.id = bc.category_id WHERE bc.book_id = ? ORDER BY c.name COLLATE NOCASE",
+  ).bind(c.req.param("id")).all<{ id: string; name: string }>()).results;
   return c.json({
     book: {
       ...shape(r),
+      categories: cats,
       uploader: up ? { ...(c.get("user").role === "admin" ? { id: up.id } : {}), name: ownerName(up.name) } : null,
       canEdit: canManage(c, (r as any).uploaded_by),
     },
@@ -203,6 +209,22 @@ books.put("/:id/access", requireAdmin, async (c) => {
     c.env.DB.prepare("DELETE FROM book_access WHERE book_id = ?").bind(id),
     // INSERT..SELECT so unknown user ids are silently dropped
     ...ids.map((uid) => c.env.DB.prepare("INSERT OR IGNORE INTO book_access (book_id, user_id) SELECT ?, id FROM users WHERE id = ?").bind(id, uid)),
+  ]);
+  return c.json({ ok: true });
+});
+
+/** Set a book's categories (replaces the list). Admins, or the uploader for their own book. Unknown ids are dropped. */
+books.put("/:id/categories", async (c) => {
+  const id = c.req.param("id");
+  const own = await c.env.DB.prepare("SELECT uploaded_by, status FROM books WHERE id = ?").bind(id).first<{ uploaded_by: string | null; status: string }>();
+  if (!own || !canManage(c, own.uploaded_by)) return c.json({ error: "Not found" }, 404);
+  if (own.status === "ready" && !(await canSeeBook(c.env.DB, c.get("user"), id))) return c.json({ error: "Not found" }, 404);
+  const b = await c.req.json<{ categoryIds?: unknown }>().catch(() => ({}) as any);
+  if (!Array.isArray(b.categoryIds)) return c.json({ error: "categoryIds must be a list" }, 400);
+  const ids = [...new Set(b.categoryIds.map(String))].slice(0, 50);
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM book_categories WHERE book_id = ?").bind(id),
+    ...ids.map((cid) => c.env.DB.prepare("INSERT OR IGNORE INTO book_categories (book_id, category_id) SELECT ?, id FROM categories WHERE id = ?").bind(id, cid)),
   ]);
   return c.json({ ok: true });
 });

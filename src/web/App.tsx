@@ -10,6 +10,7 @@ import Bundle from "./pages/Bundle";
 import Upload from "./pages/Upload";
 import Users from "./pages/Users";
 import Storage from "./pages/Storage";
+import Categories from "./pages/Categories";
 
 const Reader = lazy(() => import("./pages/Reader")); // keeps foliate-js out of the main bundle
 
@@ -53,6 +54,7 @@ export default function App() {
               <Route path="/admin/upload" element={<Navigate to="/upload" replace />} />
               <Route path="/admin/users" element={<Users />} />
               <Route path="/admin/storage" element={<Storage />} />
+              <Route path="/admin/categories" element={<Categories />} />
             </Route>
           </Route>
         </Route>

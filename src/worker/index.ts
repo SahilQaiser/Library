@@ -9,6 +9,7 @@ import { progress } from "./routes/progress";
 import { bookmarks } from "./routes/bookmarks";
 import { shelves } from "./routes/shelves";
 import { bundles } from "./routes/bundles";
+import { categories } from "./routes/categories";
 
 const app = new Hono<AppEnv>();
 
@@ -36,6 +37,7 @@ app.route("/api/progress", progress);
 app.route("/api/bookmarks", bookmarks);
 app.route("/api/lists", shelves);
 app.route("/api/bundles", bundles);
+app.route("/api/categories", categories);
 app.route("/", files); // /files/:id, /covers/:id
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
 

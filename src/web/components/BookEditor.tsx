@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type Book } from "../lib/api";
+import CategoryPicker from "./CategoryPicker";
 
 /** Admin-only form to fix a book's details, e.g. series name and volume number so volumes group correctly. */
 export default function BookEditor({ book, onClose }: { book: Book; onClose: () => void }) {
@@ -14,12 +15,13 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
     publisher: book.publisher ?? "",
     description: book.description ?? "",
   });
+  const [cats, setCats] = useState<string[]>(() => (book.categories ?? []).map((c) => c.id));
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
 
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const idx = f.seriesIndex.trim() === "" ? null : Number(f.seriesIndex);
-      return api(`/api/books/${book.id}`, {
+      await api(`/api/books/${book.id}`, {
         method: "PATCH",
         json: {
           title: f.title,
@@ -31,9 +33,10 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
           description: f.description.trim() || null,
         },
       });
+      await api(`/api/books/${book.id}/categories`, { method: "PUT", json: { categoryIds: cats } });
     },
     onSuccess: () => {
-      for (const key of ["book", "books", "bundles", "bundle", "bundle-for", "listBooks", "progress", "lists"]) qc.invalidateQueries({ queryKey: [key] });
+      for (const key of ["book", "books", "categories", "bundles", "bundle", "bundle-for", "listBooks", "progress", "lists"]) qc.invalidateQueries({ queryKey: [key] });
       onClose();
     },
   });
@@ -53,6 +56,7 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
         <label className={field}><span className="text-muted">Language</span><input className="input" value={f.language} onChange={set("language")} /></label>
         <label className={field}><span className="text-muted">Publisher</span><input className="input" value={f.publisher} onChange={set("publisher")} /></label>
       </div>
+      <CategoryPicker value={cats} onChange={setCats} />
       <label className={field}><span className="text-muted">Description</span><textarea className="input min-h-28" value={f.description} onChange={set("description")} /></label>
       {save.isError && <p className="text-sm text-red-700 dark:text-red-400">{(save.error as Error).message}</p>}
       <div className="flex gap-2">
