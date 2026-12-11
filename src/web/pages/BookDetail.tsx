@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book, type BundleLink } from "../lib/api";
@@ -19,6 +19,9 @@ export default function BookDetail() {
   const qc = useQueryClient();
   const [more, setMore] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [err, setErr] = useState("");
+  // moving to another book (e.g. "Next volume") re-uses this screen: start it fresh
+  useEffect(() => { setEditing(false); setMore(false); setErr(""); }, [id]);
   const [params] = useSearchParams();
   const bundleRef = params.get("bundle");
   const rq = bundleRef ? `?bundle=${encodeURIComponent(bundleRef)}` : "";
@@ -35,7 +38,8 @@ export default function BookDetail() {
       const { id: listId } = await api<{ id: string }>("/api/lists", { method: "POST", json: { name: WANT } });
       return api(`/api/lists/${listId}/books/${id}`, { method: "PUT" });
     },
-    onSuccess: refreshLists,
+    onSuccess: () => { setErr(""); refreshLists(); },
+    onError: (e: any) => setErr(e.message || "Couldn't update your list. Please try again."),
   });
   const del = useMutation({
     mutationFn: () => api(`/api/books/${id}`, { method: "DELETE" }),
@@ -66,11 +70,12 @@ export default function BookDetail() {
                 {want?.has ? "✓ Want to Read" : "Want to Read"}
               </button>
               <div className="flex items-center justify-between gap-2 [&>div]:flex-1 sm:[&>div]:flex-none">
-                <ListPicker bookId={b.id} />
+                <ListPicker bookId={b.id} title={b.title} />
                 <a href={`/files/${b.id}?download=1`} className="hidden text-sm text-link hover:underline sm:inline">Download</a>
               </div>
             </div>
             <a href={`/files/${b.id}?download=1`} className="block py-1 text-center text-sm text-link hover:underline sm:hidden">Download file</a>
+            {err && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{err}</p>}
           </div>
         </div>
 
@@ -127,8 +132,8 @@ export default function BookDetail() {
 
           {b.canEdit && (
             <div className="mt-8 space-y-6">
-              {editing ? <BookEditor book={b} onClose={() => setEditing(false)} /> : <button className="btn-ghost" onClick={() => setEditing(true)}>Edit details</button>}
-              {user?.role === "admin" && <AccessPanel id={b.id} />}
+              {editing ? <BookEditor key={b.id} book={b} onClose={() => setEditing(false)} /> : <button className="btn-ghost" onClick={() => setEditing(true)}>Edit details</button>}
+              {user?.role === "admin" && <AccessPanel key={b.id} id={b.id} />}
             </div>
           )}
 

@@ -53,7 +53,7 @@ export default function Users() {
   const premiumBadge = (u: Row) => u.premium && u.role !== "admin" && <span className="ml-1.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400">⭐ premium</span>;
   const actions = (u: Row) => (
     <>
-      <button className="btn-ghost !py-2 text-sm sm:!py-1" onClick={() => confirm(`Reset password for ${u.email}?`) && reset.mutate({ id: u.id, tempPassword: genPassword() })}>Reset password</button>
+      <button className="btn-ghost !py-2 text-sm sm:!py-1" onClick={() => confirm(u.id === me?.id ? "This is YOUR OWN account. Resetting it signs you out everywhere, and you will need the new temporary password to get back in. Continue?" : `Reset password for ${u.email}?`) && reset.mutate({ id: u.id, tempPassword: genPassword() })}>Reset password</button>
       {u.id !== me?.id && (
         <>
           {u.role === "member" && <button className="btn-ghost !py-2 text-sm sm:!py-1" onClick={() => patch.mutate({ id: u.id, canUpload: !u.can_upload })}>{u.can_upload ? "Stop uploads" : "Allow uploads"}</button>}
@@ -104,7 +104,7 @@ export default function Users() {
       {/* larger screens: table */}
       <div className="hidden overflow-x-auto rounded-2xl border border-line sm:block">
         <table className="w-full text-left text-sm">
-          <thead className="bg-surface text-muted"><tr><th className="p-3">User</th><th>Role</th><th>Uploads</th><th>Status</th><th /></tr></thead>
+          <thead className="bg-surface text-muted"><tr><th className="p-3">User</th><th>Role</th><th>Uploads</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {users.data?.users.map((u) => (
               <tr key={u.id} className="border-t border-line">

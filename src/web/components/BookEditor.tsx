@@ -33,7 +33,7 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
       });
     },
     onSuccess: () => {
-      for (const key of ["book", "books", "bundles", "bundle"]) qc.invalidateQueries({ queryKey: [key] });
+      for (const key of ["book", "books", "bundles", "bundle", "bundle-for", "listBooks", "progress", "lists"]) qc.invalidateQueries({ queryKey: [key] });
       onClose();
     },
   });

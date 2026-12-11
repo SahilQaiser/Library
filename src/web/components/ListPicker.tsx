@@ -18,6 +18,7 @@ export default function ListPicker({ bookId, bundleRef, title, compact = false }
   const [pos, setPos] = useState<CSSProperties>({});
   // phones: a bottom sheet (stays put when the keyboard opens). larger screens: a popup anchored to the button.
   const [sheet, setSheet] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
   const key = ["lists", "for", target];
   const { data } = useQuery({ queryKey: key, queryFn: () => api<{ lists: ListInfo[] }>(`/api/lists?${query}`), enabled: open });
   const refresh = () => qc.invalidateQueries({ queryKey: ["lists"] });
@@ -36,6 +37,7 @@ export default function ListPicker({ bookId, bundleRef, title, compact = false }
     onError: (e: any) => setError(e.message),
   });
 
+  const toggleFull = () => { setSheet(window.matchMedia("(max-width: 639px)").matches); setOpen((v) => !v); };
   const openCompact = () => {
     const narrow = window.matchMedia("(max-width: 639px)").matches;
     setSheet(narrow);
@@ -55,15 +57,24 @@ export default function ListPicker({ bookId, bundleRef, title, compact = false }
   // a popup anchored to a card must not drift away from it
   useEffect(() => {
     if (!open || !compact || sheet) return; // a bottom sheet is not tied to the card, and the keyboard resizes the page
-    const close = () => setOpen(false);
+    // scrolling the page moves the card out from under the popup, so close it - but not when the user is
+    // just scrolling the popup's own list
+    const close = (e?: Event) => { if (e?.type === "scroll" && panelRef.current?.contains(e.target as Node)) return; setOpen(false); };
     window.addEventListener("scroll", close, true);
     window.addEventListener("resize", close);
     return () => { window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };
   }, [open, compact, sheet]);
 
+  useEffect(() => {
+    if (!open) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [open]);
+
   const inCount = data?.lists.filter((l) => l.has).length ?? 0;
   // compact (book grid): a centred popup so it never gets clipped by a card; full (book page): a dropdown
-  const sheetMode = compact && sheet;
+  const sheetMode = sheet; // phones get a bottom sheet for both the card button and the book-page dropdown
   const panelClass = sheetMode
     ? "fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col overflow-hidden rounded-t-2xl border-t border-line bg-surface px-5 pt-4 shadow-2xl"
     : compact
@@ -72,18 +83,18 @@ export default function ListPicker({ bookId, bundleRef, title, compact = false }
   return (
     <div className={compact ? "" : "relative"}>
       {compact ? (
-        <button ref={btn} className="flex h-9 w-9 items-center justify-center rounded-full bg-black/65 text-xl leading-none text-white shadow hover:bg-sky-600 sm:h-8 sm:w-8 sm:text-lg"
+        <button ref={btn} className="flex h-10 w-10 items-center justify-center rounded-full bg-black/65 text-xl leading-none text-white shadow hover:bg-sky-600 sm:h-8 sm:w-8 sm:text-lg"
           aria-label="Add to list" title="Add to list" onClick={openCompact}>＋</button>
       ) : (
-        <button className="btn-ghost" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        <button className="btn-ghost" onClick={toggleFull} aria-expanded={open}>
           {inCount ? `In ${inCount} list${inCount > 1 ? "s" : ""}` : "Add to list"} ▾
         </button>
       )}
       {open && (
         <>
-          <div className={`fixed inset-0 ${compact ? "z-40" : "z-10"} ${sheetMode ? "bg-black/40" : ""}`} onClick={() => setOpen(false)} />
-          <div className={panelClass} style={sheetMode ? { paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" } : compact ? pos : undefined}>
-            {compact && (
+          <div className={`fixed inset-0 ${compact || sheetMode ? "z-40" : "z-10"} ${sheetMode ? "bg-black/40" : ""}`} onClick={() => setOpen(false)} />
+          <div ref={panelRef} role="dialog" aria-label="Add to list" className={panelClass} style={sheetMode ? { paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" } : compact ? pos : undefined}>
+            {(compact || sheetMode) && (
               <div className="mb-2 flex items-start justify-between gap-2 px-1">
                 <div className="min-w-0"><div className="text-xs text-muted">Add to list</div><div className="truncate text-sm font-medium">{title}</div></div>
                 <button className="rounded px-3 py-1 text-lg text-muted hover:text-ink sm:px-2 sm:text-base" onClick={() => setOpen(false)} aria-label="Close">✕</button>

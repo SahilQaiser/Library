@@ -21,7 +21,8 @@ type C = Context<AppEnv>;
 
 const audienceOf = (r: { is_public: number; premium_only: number }): Audience => (!r.is_public ? "private" : r.premium_only ? "premium" : "public");
 const toColumns = (a: Audience) => ({ is_public: a === "private" ? 0 : 1, premium_only: a === "premium" ? 1 : 0 });
-const ownerName = (name: string | null, email: string) => name?.trim() || email.split("@")[0]!;
+// Members see a person's chosen name only; never any part of their email address.
+const ownerName = (name: string | null) => name?.trim() || "A member";
 
 /** SQL (with leading AND-less condition) for lists the viewer may open: own, or shared to an audience they belong to. */
 function listVisibleSql(c: C, alias = "s") {
@@ -102,7 +103,7 @@ shelves.get("/public", async (c) => {
       ORDER BY s.name COLLATE NOCASE`,
   ).bind(...cnt.args, premium, c.get("user").id).all();
   const info = await bundleInfo(c, results.map((r: any) => r.id));
-  return c.json({ lists: results.map((r: any) => ({ id: r.id, name: r.name, count: r.count + (info.counts.get(r.id) ?? 0), owner: ownerName(r.owner_name, r.email) })) });
+  return c.json({ lists: results.map((r: any) => ({ id: r.id, name: r.name, count: r.count + (info.counts.get(r.id) ?? 0), owner: ownerName(r.owner_name) })) });
 });
 
 shelves.post("/", async (c) => {
@@ -138,7 +139,7 @@ shelves.get("/:id", async (c) => {
   return c.json({
     list: {
       id: r.id, name: r.name, count: r.count + (info.counts.get(r.id) ?? 0), audience: audienceOf(r), isPublic: !!r.is_public,
-      mine: r.user_id === c.get("user").id, owner: ownerName(r.owner_name, r.email),
+      mine: r.user_id === c.get("user").id, owner: ownerName(r.owner_name),
     },
   });
 });

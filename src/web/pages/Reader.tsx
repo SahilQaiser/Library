@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { makeBook } from "../../../vendor/foliate-js/view.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type BundleLink } from "../lib/api";
+import { api, notifyUnauthorized, type BundleLink } from "../lib/api";
 import { hardenBook } from "../lib/harden";
 
 // ---------- settings ----------
@@ -156,7 +156,7 @@ export default function Reader() {
       const body = JSON.stringify({ ...pending, device: deviceName() });
       pending = null;
       clearTimeout(timer);
-      fetch(`/api/progress/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body, keepalive }).catch(() => {});
+      fetch(`/api/progress/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body, keepalive }).then((r) => { if (r.status === 401) notifyUnauthorized(); }).catch(() => {});
     };
     const onHidden = () => { if (document.visibilityState === "hidden") flush(true); };
     document.addEventListener("visibilitychange", onHidden);
@@ -165,6 +165,7 @@ export default function Reader() {
     setState("loading");
     setError("");
     setPercent(0); setInfo({}); setToc([]); setJumpBack(null); // moving to another volume re-uses this screen
+    cur.current = null; setDl(0); setTitle("");
     (async () => {
       try {
         const bc = blobRef.current;
@@ -174,6 +175,8 @@ export default function Reader() {
           api(`/api/progress/${id}`),
           cached ? Promise.resolve(null) : fetch(`/files/${id}`),
         ]);
+        if (disposed) return;
+        if (res?.status === 401) notifyUnauthorized();
         if (res && !res.ok) throw new Error("Could not download the book");
         setTitle(book.title);
 
@@ -196,6 +199,7 @@ export default function Reader() {
           blobRef.current = { id: id!, blob };
         }
 
+        if (disposed) return;
         const view: any = document.createElement("foliate-view");
         view.style.cssText = "display:block;width:100%;height:100%";
         host.current!.append(view);
@@ -215,6 +219,13 @@ export default function Reader() {
         setToc(view.book.toc ?? []);
         applySettings(view, settingsRef.current);
 
+        view.addEventListener("external-link", (e: CustomEvent) => {
+          e.preventDefault(); // replace the library's default window.open (which keeps window.opener)
+          try {
+            const u = new URL(e.detail.href_, location.href);
+            if (["http:", "https:", "mailto:"].includes(u.protocol)) window.open(u.href, "_blank", "noopener,noreferrer");
+          } catch { /* not a link we can open */ }
+        });
         view.addEventListener("relocate", (e: CustomEvent) => {
           const d = e.detail;
           const p = Math.min(Math.max(d.fraction ?? 0, 0), 1);
@@ -312,7 +323,10 @@ export default function Reader() {
     const onKey = (e: KeyboardEvent) => {
       const v = viewRef.current;
       if (!v) return;
-      if ((e.target as HTMLElement)?.tagName === "INPUT" && e.key.startsWith("Arrow")) return;
+      const t = e.target as HTMLElement | null;
+      const typing = !!t?.closest?.("input, textarea, select, [contenteditable=true]");
+      const onControl = !!t?.closest?.("button, a");
+      if (e.key !== "Escape" && (typing || e.altKey || e.ctrlKey || e.metaKey || (onControl && (e.key === " " || e.key === "Enter")))) return;
       if (e.key === "ArrowLeft") v.goLeft();
       else if (e.key === "ArrowRight") v.goRight();
       else if (e.key === "PageDown" || e.key === " ") { e.preventDefault(); v.next(); }
@@ -359,10 +373,12 @@ export default function Reader() {
       label: cur.current!.chapter, excerpt: cur.current!.excerpt,
       page: cur.current!.page, pageTotal: cur.current!.pageTotal } }),
     onSuccess: () => { reloadMarks(); setToast("Bookmark added"); },
+    onError: () => setToast("Couldn't save the bookmark. Check your connection."),
   });
   const delMark = useMutation({
     mutationFn: (ids: string[]) => Promise.all(ids.map((x) => api(`/api/bookmarks/${x}`, { method: "DELETE" }))),
     onSuccess: () => { reloadMarks(); setToast("Bookmark removed"); },
+    onError: () => setToast("Couldn't remove the bookmark. Check your connection."),
   });
   const toggleBookmark = () => {
     if (isMarked) delMark.mutate(here.map((m) => m.id));
@@ -459,18 +475,18 @@ export default function Reader() {
       )}
 
       {/* top bar */}
-      <div className={`absolute inset-x-0 top-0 z-20 flex items-center gap-1 border-b px-2 py-2 backdrop-blur transition-all duration-200 ${ui ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-full opacity-0"}`}
+      <div className={`absolute inset-x-0 top-0 z-20 flex items-center gap-1 border-b px-2 py-2 backdrop-blur transition-all duration-200 ${ui ? "translate-y-0 opacity-100" : "pointer-events-none invisible -translate-y-full opacity-0"}`}
            style={{ ...chromeStyle, paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}>
         <button className={btn} onClick={() => nav(`/book/${id}`)} aria-label="Back to book">←</button>
         <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{title}</span>
-        <button className={`${btn} ${isMarked ? "text-sky-400" : ""}`} onClick={toggleBookmark} aria-label={isMarked ? "Remove bookmark" : "Add bookmark"}>{isMarked ? "★" : "☆"}</button>
+        <button className={`${btn} ${isMarked ? "text-sky-400" : ""}`} onClick={toggleBookmark} disabled={state !== "ready"} aria-label={isMarked ? "Remove bookmark" : "Add bookmark"}>{isMarked ? "★" : "☆"}</button>
         <button className={btn} onClick={() => { setTab("toc"); setPanel(panel === "toc" ? null : "toc"); }} aria-label="Contents and bookmarks">☰</button>
         <button className={btn} onClick={() => setPanel(panel === "settings" ? null : "settings")} aria-label="Display settings">Aa</button>
         {document.fullscreenEnabled && <button className={`${btn} hidden md:block`} onClick={toggleFullscreen} aria-label="Fullscreen">⛶</button>}
       </div>
 
       {/* bottom bar: seek */}
-      <div className={`absolute inset-x-0 bottom-0 z-20 border-t px-3 pt-2 backdrop-blur transition-all duration-200 ${ui ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-full opacity-0"}`}
+      <div className={`absolute inset-x-0 bottom-0 z-20 border-t px-3 pt-2 backdrop-blur transition-all duration-200 ${ui ? "translate-y-0 opacity-100" : "pointer-events-none invisible translate-y-full opacity-0"}`}
            style={{ ...chromeStyle, paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}>
         <div className="mb-1 flex justify-between gap-3 text-xs opacity-80">
           <span className="min-w-0 truncate">{info.chapter ?? ""}</span>
@@ -486,7 +502,7 @@ export default function Reader() {
             className="h-7 w-full cursor-pointer accent-sky-500"
             onPointerDown={() => { scrubbing.current = true; }}
             onChange={(e) => { scrubbing.current = true; setScrub(Number(e.target.value) / 1000); }}
-            onPointerUp={commitSeek} onKeyUp={commitSeek} onBlur={commitSeek} />
+            onPointerUp={commitSeek} onKeyUp={commitSeek} onBlur={commitSeek} onPointerCancel={() => { scrubbing.current = false; setScrub(null); }} />
           </div>
           <button className={`${btn} text-lg`} aria-label="Next page" onClick={() => viewRef.current?.goRight()}>›</button>
         </div>

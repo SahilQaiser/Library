@@ -153,7 +153,14 @@ export default function Storage() {
   const { data, isLoading, isError, error, isFetching } = useQuery({
     queryKey: ["storage"], queryFn: () => api<Usage>("/api/admin/storage"), placeholderData: (p) => p, refetchOnWindowFocus: false,
   });
-  const refresh = () => qc.fetchQuery({ queryKey: ["storage"], queryFn: () => api<Usage>("/api/admin/storage?refresh=1") }).then((d) => qc.setQueryData(["storage"], d));
+  const [refreshError, setRefreshError] = useState("");
+  const refresh = async () => {
+    setRefreshError("");
+    try {
+      const d = await qc.fetchQuery({ queryKey: ["storage"], queryFn: () => api<Usage>("/api/admin/storage?refresh=1"), staleTime: 0 });
+      qc.setQueryData(["storage"], d);
+    } catch (e: any) { setRefreshError(e.message || "Couldn't refresh. Try again."); }
+  };
   const [clearing, setClearing] = useState(false);
   const [cleared, setCleared] = useState("");
   const clearPending = async () => {
@@ -204,6 +211,7 @@ export default function Storage() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Storage</h1>
         <span className="text-sm text-muted">{when && `Measured at ${when}`}</span>
+        {refreshError && <span role="alert" className="text-sm text-red-700 dark:text-red-400">{refreshError}</span>}
         <button className="btn-ghost ml-auto !py-1.5 text-sm" onClick={refresh} disabled={isFetching}>{isFetching ? "Measuring…" : "Refresh"}</button>
       </div>
 

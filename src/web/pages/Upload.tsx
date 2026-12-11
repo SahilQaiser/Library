@@ -5,7 +5,7 @@ import { extract, detectFormat } from "../lib/extract";
 import { useAuth } from "../lib/auth";
 
 type Status = "queued" | "reading" | "uploading" | "done" | "duplicate" | "error";
-interface Item { id: number; name: string; status: Status; pct: number; msg?: string; }
+interface Item { id: number; name: string; status: Status; pct: number; msg?: string; file?: File; }
 
 const MAX = 100 * 1024 * 1024; // Workers free-plan request body limit
 
@@ -40,26 +40,31 @@ export default function Upload() {
   const patch = (id: number, p: Partial<Item>) => setItems((xs) => xs.map((x) => (x.id === id ? { ...x, ...p } : x)));
 
   async function process(file: File, id: number) {
+    let bookId: string | null = null; // set once the server knows about this upload
     try {
       if (!detectFormat(file.name)) throw new Error("Unsupported file type");
       if (file.size > MAX) throw new Error("Larger than 100 MB");
       patch(id, { status: "reading" });
       const { cover, ...meta } = await extract(file);
       patch(id, { status: "uploading", pct: 0 });
-      const { id: bookId } = await api<{ id: string }>("/api/books", { method: "POST", json: { ...meta, sizeBytes: file.size, visibility: visRef.current } });
+      bookId = (await api<{ id: string }>("/api/books", { method: "POST", json: { ...meta, sizeBytes: file.size, visibility: visRef.current } })).id;
       await put(`/api/books/${bookId}/file`, file, (p) => patch(id, { pct: p }));
-      if (cover) await put(`/api/books/${bookId}/cover`, cover);
+      // a cover is optional: if it can't be stored, publish the book without one rather than failing the upload
+      if (cover) { try { await put(`/api/books/${bookId}/cover`, cover); } catch { /* no cover */ } }
       await api(`/api/books/${bookId}/commit`, { method: "POST" });
       patch(id, { status: "done", pct: 1, msg: meta.title });
     } catch (e: any) {
-      if (e instanceof ApiError && e.status === 409) patch(id, { status: "duplicate", msg: "Already in library" });
+      // don't leave a half-finished entry behind on the server (it would hold space and block a retry)
+      if (bookId) void api(`/api/books/${bookId}`, { method: "DELETE" }).catch(() => {});
+      // 409 covers two different situations; show the server's own explanation rather than guessing
+      if (e instanceof ApiError && e.status === 409) patch(id, { status: "duplicate", msg: e.message });
       else patch(id, { status: "error", msg: e.message });
     }
   }
 
   async function add(files: FileList | File[]) {
     const list = [...files].map((f) => ({ f, id: nextId.current++ }));
-    setItems((xs) => [...xs, ...list.map(({ f, id }) => ({ id, name: f.name, status: "queued" as Status, pct: 0 }))]);
+    setItems((xs) => [...xs, ...list.map(({ f, id }) => ({ id, name: f.name, status: "queued" as Status, pct: 0, file: f }))]);
     queue.current.push(...list);
     if (running.current) return; // the active loop will pick these up
     running.current = true;
@@ -92,20 +97,23 @@ export default function Upload() {
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
         onDragLeave={() => setDrag(false)}
         onDrop={(e) => { e.preventDefault(); setDrag(false); add(e.dataTransfer.files); }}
-        className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-12 text-center ${drag ? "border-link bg-accent/10" : "border-line"}`}
+        className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-12 text-center focus-within:border-link focus-within:ring-2 focus-within:ring-link/40 ${drag ? "border-link bg-accent/10" : "border-line"}`}
       >
         <span className="text-ink">Drop EPUB, MOBI, AZW3 or PDF files here, or tap to choose</span>
         <span className="mt-1 text-xs text-muted">Up to 100 MB each. Metadata and covers are extracted in your browser.</span>
-        <input type="file" multiple accept=".epub,.mobi,.azw,.azw3,.pdf" className="hidden"
+        <input type="file" multiple accept=".epub,.mobi,.azw,.azw3,.pdf" className="sr-only"
           onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ""; }} />
       </label>
-      <ul className="space-y-2">
+      <ul className="space-y-2" aria-live="polite">
         {items.map((i) => (
           <li key={i.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
             <div className="flex justify-between gap-3">
               <span className="truncate">{i.status === "done" && i.msg ? i.msg : i.name}</span>
               <span className={`shrink-0 ${color[i.status]}`}>{i.status === "error" || i.status === "duplicate" ? i.msg : i.status}</span>
             </div>
+            {i.status === "error" && i.file && (
+              <button className="mt-2 text-link hover:underline" onClick={() => { const f = i.file!; setItems((xs) => xs.filter((x) => x.id !== i.id)); void add([f]); }}>Try again</button>
+            )}
             {i.status === "uploading" && (
               <div className="mt-2 h-1 rounded bg-sunken"><div className="h-1 rounded bg-accent" style={{ width: `${i.pct * 100}%` }} /></div>
             )}

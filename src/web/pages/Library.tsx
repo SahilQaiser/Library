@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book, type BundleEntry } from "../lib/api";
@@ -29,9 +29,10 @@ export default function Library() {
   const uploader = params.get("uploader");
   const shelf: Shelf = listId ? { kind: "list", id: listId } : status === "reading" ? { kind: "reading" } : status === "read" ? { kind: "read" } : { kind: "all" };
 
-  const [sort, setSort] = useState<"title" | "added">("title");
+  const [sort, setSort] = useState<"title" | "added">("added");
   const [view, setView] = useState<"grid" | "list">(() => (localStorage.getItem("library.view") as "grid" | "list") || "grid");
   const [error, setError] = useState("");
+  useEffect(() => { setError(""); }, [listId, status]); // a message about one shelf shouldn't follow you to another
   const [group, setGroup] = useState(() => localStorage.getItem("library.group") !== "off");
   const setGroupPersist = (v: boolean) => { setGroup(v); localStorage.setItem("library.group", v ? "on" : "off"); };
   const setViewPersist = (v: "grid" | "list") => { setView(v); localStorage.setItem("library.view", v); };
@@ -51,7 +52,7 @@ export default function Library() {
   });
   const all = useQuery({
     queryKey: ["books", q, sort, uploader],
-    queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(q)}&sort=${sort}${uploader ? `&uploader=${encodeURIComponent(uploader)}` : ""}`),
+    queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(q)}&sort=${sort}&limit=1000${uploader ? `&uploader=${encodeURIComponent(uploader)}` : ""}`),
     placeholderData: (prev) => prev,
     enabled: shelf.kind === "all",
   });
@@ -114,6 +115,8 @@ export default function Library() {
     items = inList.data ? [...inB.map((entry): Item => ({ type: "bundle", entry })), ...(books ?? []).map((book): Item => ({ type: "book", book }))] : undefined;
   } else items = books?.map((book): Item => ({ type: "book", book }));
   const loading = source.isLoading || (shelf.kind === "all" && group && bundlesQ.isLoading);
+  // a failed request is not an empty library: say so, and let the user retry
+  const failedLoad = !loading && source.isError && !items?.length && !(shelf.kind === "list" && one.isError);
   const newBundle = async () => {
     const t = prompt("Title for the new bundle (e.g. the name of the whole work)");
     if (!t?.trim()) return;
@@ -235,11 +238,18 @@ export default function Library() {
             </div>
           </div>
 
+          {shelf.kind === "all" && !q && (all.data?.books.length ?? 0) >= 1000 && <p className="mb-4 text-sm text-muted">Showing the first 1,000 books. Use search to find the others.</p>}
           {loading ? <p className="text-muted">Loading…</p>
             : items?.length ? (
               view === "grid"
                 ? <div className={grid}>{items.map((i) => (i.type === "book" ? <BookCard key={i.book.id} book={i.book} /> : <BundleCard key={i.entry.ref} entry={i.entry} />))}</div>
                 : <div className="card overflow-hidden">{items.map((i) => (i.type === "book" ? <BookRow key={i.book.id} book={i.book} /> : <BundleRow key={i.entry.ref} entry={i.entry} />))}</div>
+            ) : failedLoad ? (
+              <div role="alert" className="card px-6 py-12 text-center">
+                <p className="font-serif text-lg font-bold">We couldn’t load this just now</p>
+                <p className="mt-1 text-sm text-muted">Check your connection and try again.</p>
+                <button className="btn mt-5" onClick={() => void source.refetch()}>Try again</button>
+              </div>
             ) : (
               <div className="card px-6 py-14 text-center text-muted sm:p-10">
                 {q ? "No books match your search."

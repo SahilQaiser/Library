@@ -8,7 +8,8 @@ import type { Context } from "hono";
 type C = Context<AppEnv>;
 /** Admins manage everything; uploaders manage only the books they uploaded. */
 const canManage = (c: C, uploadedBy: string | null) => c.get("user").role === "admin" || (!!uploadedBy && uploadedBy === c.get("user").id);
-const ownerName = (name: string | null, email: string) => name?.trim() || email.split("@")[0]!;
+// Members see a person's chosen name only; never any part of their email address.
+const ownerName = (name: string | null) => name?.trim() || "A member";
 
 export const books = new Hono<AppEnv>();
 books.use("*", requireReady);
@@ -71,7 +72,7 @@ books.get("/:id", async (c) => {
   return c.json({
     book: {
       ...shape(r),
-      uploader: up ? { id: up.id, name: ownerName(up.name, up.email) } : null,
+      uploader: up ? { ...(c.get("user").role === "admin" ? { id: up.id } : {}), name: ownerName(up.name) } : null,
       canEdit: canManage(c, (r as any).uploaded_by),
     },
   });

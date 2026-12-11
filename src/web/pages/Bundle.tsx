@@ -96,7 +96,7 @@ export default function Bundle() {
             })}
           </div>
 
-          {bundle.editable && editing && <BundleEditor bundle={bundle} volumes={volumes} onClose={() => setParams({})} />}
+          {bundle.editable && editing && <BundleEditor key={bundle.ref} bundle={bundle} volumes={volumes} onClose={() => setParams({})} />}
         </div>
       </div>
     </div>
@@ -174,9 +174,9 @@ function BundleEditor({ bundle, volumes, onClose }: { bundle: Detail["bundle"]; 
                 <input className="input !mt-1 !py-1 text-xs" value={it.label} maxLength={60} placeholder={`Label (default: Volume ${i + 1})`}
                   onChange={(e) => setItems((xs) => xs.map((x, k) => (k === i ? { ...x, label: e.target.value } : x)))} />
               </div>
-              <button className="btn-ghost !px-2 !py-1" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">↑</button>
-              <button className="btn-ghost !px-2 !py-1" disabled={i === items.length - 1} onClick={() => move(i, 1)} aria-label="Move down">↓</button>
-              <button className="btn-ghost !px-2 !py-1 !text-red-700 dark:!text-red-400" onClick={() => setItems((xs) => xs.filter((_, k) => k !== i))} aria-label="Remove from bundle">✕</button>
+              <button className="btn-ghost !px-3 !py-2 sm:!px-2 sm:!py-1" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">↑</button>
+              <button className="btn-ghost !px-3 !py-2 sm:!px-2 sm:!py-1" disabled={i === items.length - 1} onClick={() => move(i, 1)} aria-label="Move down">↓</button>
+              <button className="btn-ghost !px-3 !py-2 sm:!px-2 sm:!py-1 !text-red-700 dark:!text-red-400" onClick={() => setItems((xs) => xs.filter((_, k) => k !== i))} aria-label="Remove from bundle">✕</button>
             </div>
           ))}
         </div>

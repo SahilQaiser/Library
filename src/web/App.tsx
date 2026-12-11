@@ -13,9 +13,20 @@ import Storage from "./pages/Storage";
 
 const Reader = lazy(() => import("./pages/Reader")); // keeps foliate-js out of the main bundle
 
+function ServerProblem({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="flex min-h-full flex-col items-center justify-center gap-4 p-8 text-center">
+      <p className="font-serif text-xl font-bold">We can’t reach the library right now</p>
+      <p className="max-w-sm text-sm text-muted">Check your connection. Your sign-in is fine; this is a temporary problem.</p>
+      <button className="btn" onClick={onRetry}>Try again</button>
+    </div>
+  );
+}
+
 function Protected({ admin = false, uploader = false }: { admin?: boolean; uploader?: boolean }) {
-  const { user, loading } = useAuth();
-  if (loading) return <div className="p-8 text-slate-400">Loading…</div>;
+  const { user, loading, failed, retry } = useAuth();
+  if (loading) return <div className="p-8 text-muted">Loading…</div>;
+  if (failed) return <ServerProblem onRetry={retry} />;
   if (!user) return <Navigate to="/login" replace />;
   if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
   if (admin && user.role !== "admin") return <Navigate to="/" replace />;
@@ -25,7 +36,7 @@ function Protected({ admin = false, uploader = false }: { admin?: boolean; uploa
 
 export default function App() {
   return (
-    <Suspense fallback={<div className="p-8 text-slate-400">Loading…</div>}>
+    <Suspense fallback={<div className="p-8 text-muted">Loading…</div>}>
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/change-password" element={<ChangePassword />} />

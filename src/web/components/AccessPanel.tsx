@@ -29,7 +29,11 @@ export default function AccessPanel({ id, kind = "book" }: { id: string; kind?: 
   }, [access.data]);
 
   const save = useMutation({
-    mutationFn: () => api(base, { method: "PUT", json: { visibility, userIds: [...picked] } }),
+    mutationFn: () => {
+      // only people who are actually listed (active members) are saved; stale ids (disabled or promoted users) are dropped
+      const listed = new Set((users.data?.users ?? []).filter((u) => u.role === "member" && !u.disabled).map((u) => u.id));
+      return api(base, { method: "PUT", json: { visibility, userIds: users.data ? [...picked].filter((i) => listed.has(i)) : [...picked] } });
+    },
     onSuccess: () => {
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
@@ -63,7 +67,7 @@ export default function AccessPanel({ id, kind = "book" }: { id: string; kind?: 
 
       {visibility === "private" && (
         <div className="mt-3">
-          <div className="mb-1 text-sm font-medium">Share with ({picked.size})</div>
+          <div className="mb-1 text-sm font-medium">Share with ({users.data ? people.filter((p) => picked.has(p.id)).length : picked.size})</div>
           {people.length === 0 ? <p className="text-sm text-muted">There are no member accounts yet. Create users under Admin → Manage users.</p> : (
             <div className="max-h-48 overflow-y-auto rounded-md border border-line">
               {people.map((u) => (
