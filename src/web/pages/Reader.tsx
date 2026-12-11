@@ -162,12 +162,24 @@ export default function Reader() {
     document.addEventListener("visibilitychange", onHidden);
     window.addEventListener("pagehide", onHidden);
 
+    // Diagnostics: if opening stalls (seen on iOS), say where instead of spinning forever.
+    let stage = "starting";
+    let watchdog = 0;
+    const step = (name: string) => { // restart the stall timer at every stage (and on every download chunk)
+      stage = name;
+      clearTimeout(watchdog);
+      watchdog = window.setTimeout(() => {
+        if (!disposed) { setError(`The book stalled while ${stage}. Please report this (device, browser, book format).`); setState("error"); }
+      }, 30000);
+    };
+    step("starting");
     setState("loading");
     setError("");
     setPercent(0); setInfo({}); setToc([]); setJumpBack(null); // moving to another volume re-uses this screen
     cur.current = null; setDl(0); setTitle("");
     (async () => {
       try {
+        step("downloading");
         const bc = blobRef.current;
         const cached = bc && bc.id === id ? bc.blob : null;
         const [{ book }, { progress }, res] = await Promise.all([
@@ -191,7 +203,7 @@ export default function Reader() {
           for (;;) {
             const { done, value } = await reader.read();
             if (done) break;
-            chunks.push(value); got += value.length;
+            chunks.push(value); got += value.length; step("downloading");
             if (total) setDl(Math.min(got / total, 1));
             if (disposed) { reader.cancel(); return; }
           }
@@ -204,9 +216,11 @@ export default function Reader() {
         view.style.cssText = "display:block;width:100%;height:100%";
         host.current!.append(view);
         viewRef.current = view;
+        step("reading the book file");
         const bk = await makeBook(new File([blob], `${book.title}.${book.format}`));
         if (book.format === "pdf" && settingsRef.current.pdfSpread === "single") bk.rendition = { ...(bk.rendition ?? {}), spread: "none" };
         hardenBook(bk); // untrusted uploads: strip scripts and active content from every page
+        step("preparing the reader");
         await view.open(bk);
         if (disposed) return;
         // remember which way each page turn goes so the turn can be animated
@@ -304,19 +318,22 @@ export default function Reader() {
         const ll = lastLoc.current;
         const resume = ll && ll.id === id ? ll.locator : undefined; // reopening after a layout change
         const loc: string | undefined = resume ?? progress?.locator;
+        step("rendering the first page");
         try {
           await view.init({ lastLocation: loc?.startsWith("idx:") ? Number(loc.slice(4)) : loc, showTextStart: !loc });
         } catch {
           await view.init({ showTextStart: true });
         }
         if (disposed) return;
+        clearTimeout(watchdog);
         setState("ready");
         if (!resume && progress && progress.percent > 0.01) {
           const when = progress.device && progress.device !== deviceName() ? ` from ${progress.device}` : "";
           setToast(`Resumed at ${Math.round(progress.percent * 100)}%${when}`);
         }
       } catch (e: any) {
-        if (!disposed) { setError(e.message || "Failed to open book"); setState("error"); }
+        clearTimeout(watchdog);
+        if (!disposed) { setError(`${e?.message || "Failed to open book"} (while ${stage})`); setState("error"); }
       }
     })();
 
@@ -340,6 +357,7 @@ export default function Reader() {
 
     return () => {
       disposed = true;
+      clearTimeout(watchdog);
       flush(true);
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onHidden);
