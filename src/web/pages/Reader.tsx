@@ -4,71 +4,11 @@ import { makeBook } from "../../../vendor/foliate-js/view.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, notifyUnauthorized, type BundleLink } from "../lib/api";
 import { hardenBook } from "../lib/harden";
-import { Overlayer } from "../../../vendor/foliate-js/overlayer.js";
-import { compare as compareCfi } from "../../../vendor/foliate-js/epubcfi.js";
-import { HL_COLORS, HL_NAMES, type Highlight, type HlColor, type Selection } from "../lib/highlights";
-
-// ---------- settings ----------
-type ThemeName = "dark" | "black" | "sepia" | "light";
-const THEMES: Record<ThemeName, { bg: string; fg: string; label: string }> = {
-  light: { bg: "#ffffff", fg: "#1f2937", label: "Light" },
-  sepia: { bg: "#f4ecd8", fg: "#433422", label: "Sepia" },
-  dark: { bg: "#1b2333", fg: "#dbe3ef", label: "Dark" },
-  black: { bg: "#000000", fg: "#b8bcc4", label: "Black" },
-};
-const FONTS = {
-  book: { label: "Book default", css: "" },
-  serif: { label: "Serif", css: "Georgia, 'Iowan Old Style', 'Times New Roman', serif" },
-  sans: { label: "Sans", css: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" },
-} as const;
-const MARGINS = {
-  narrow: { label: "Narrow", gap: "3%", max: "1000px" },
-  medium: { label: "Medium", gap: "6%", max: "760px" },
-  wide: { label: "Wide", gap: "12%", max: "620px" },
-} as const;
-
-interface Settings {
-  theme: ThemeName; font: keyof typeof FONTS; size: number; lineHeight: number;
-  justify: boolean; margin: keyof typeof MARGINS; flow: "paginated" | "scrolled"; animated: boolean; autoHide: boolean;
-  pdfSpread: "auto" | "single"; // PDFs: two-page spreads on wide screens, or always one page
-}
-const DEFAULTS: Settings = {
-  theme: "dark", font: "book", size: 100, lineHeight: 1.6, justify: false, margin: "medium", flow: "paginated", animated: true, autoHide: true, pdfSpread: "auto",
-};
-const loadSettings = (): Settings => {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem("reader.settings") || "{}") }; }
-  catch { return DEFAULTS; }
-};
-
-const contentCss = (s: Settings) => {
-  const t = THEMES[s.theme];
-  const f = FONTS[s.font].css;
-  return `
-    html{color:${t.fg} !important;background:${t.bg} !important;font-size:${s.size}% !important}
-    a{color:inherit}
-    ${f ? `body, body *:not(pre):not(code):not(tt){font-family:${f} !important}` : ""}
-    p,li,blockquote,dd{line-height:${s.lineHeight} !important}
-    ${s.justify ? "p{text-align:justify !important;hyphens:auto;-webkit-hyphens:auto}" : ""}
-  `;
-};
-
-function applySettings(view: any, s: Settings) {
-  const r = view?.renderer;
-  if (!r) return;
-  r.setStyles?.(contentCss(s));
-  if (view.isFixedLayout) return; // PDFs/comics: pages are images, layout options don't apply
-  const m = MARGINS[s.margin];
-  r.setAttribute("flow", s.flow);
-  r.setAttribute("gap", m.gap);
-  r.setAttribute("max-inline-size", m.max);
-  if (s.animated) r.setAttribute("animated", ""); else r.removeAttribute("animated");
-}
-
-const deviceName = () => {
-  const ua = navigator.userAgent;
-  return /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android"
-    : /Mac/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "Browser";
-};
+import { readWithProgress } from "../lib/download";
+import { THEMES, FONTS, MARGINS, DEFAULTS, loadSettings, applySettings, deviceName, type Settings, type ThemeName } from "../lib/readerSettings";
+import { HL_COLORS } from "../lib/highlights";
+import { useHighlights } from "../lib/useHighlights";
+import HighlightUI from "../components/HighlightUI";
 
 interface TocItem { label: string; href: string; subitems?: TocItem[] }
 interface Bookmark { page: number | null; pageTotal: number | null; id: string; locator: string; percent: number; label: string | null; excerpt: string | null; createdAt: number }
@@ -100,12 +40,6 @@ export default function Reader() {
   const [gotoVal, setGotoVal] = useState("");
   const [tab, setTab] = useState<"toc" | "marks" | "hl">("toc");
   // highlights & notes (reflowable books only: PDFs have no text ranges to anchor to)
-  const [sel, setSel] = useState<Selection | null>(null);
-  const [activeHl, setActiveHl] = useState<string | null>(null);
-  const [noteDraft, setNoteDraft] = useState("");
-  const hlRef = useRef<Highlight[]>([]);
-  const hlIndex = useRef(new Map<string, number>()); // highlight id -> section index
-  const hlDrawn = useRef(new Map<string, string>()); // highlight id -> cfi currently painted
   const qc = useQueryClient();
   const [toc, setToc] = useState<TocItem[]>([]);
   const [ui, setUi] = useState(true);
@@ -116,6 +50,7 @@ export default function Reader() {
   const settingsRef = useRef(settings);
   const set = (p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p }));
   const t = THEMES[settings.theme];
+  const hl = useHighlights({ bookId: id, viewRef, ready: state === "ready", fixed, onError: setToast });
 
   // persist + apply settings
   useEffect(() => {
@@ -160,7 +95,6 @@ export default function Reader() {
     let disposed = false;
     let pending: { locator: string; percent: number; updatedAt: number } | null = null;
     let timer: number | undefined;
-    let selTimer: number | undefined;
 
     const flush = (keepalive = false) => {
       if (!pending) return;
@@ -206,19 +140,9 @@ export default function Reader() {
         let blob: Blob;
         if (cached) blob = cached;
         else {
-          // stream the download so we can show progress
-          const total = Number(res!.headers.get("content-length")) || book.sizeBytes || 0;
-          const reader = res!.body!.getReader();
-          const chunks: Uint8Array[] = [];
-          let got = 0;
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            chunks.push(value); got += value.length; step("downloading");
-            if (total) setDl(Math.min(got / total, 1));
-            if (disposed) { reader.cancel(); return; }
-          }
-          blob = new Blob(chunks as BlobPart[]);
+          const got = await readWithProgress(res!, book.sizeBytes, (f) => { step("downloading"); if (f) setDl(f); }, () => disposed);
+          if (!got) return;
+          blob = got;
           blobRef.current = { id: id!, blob };
         }
 
@@ -244,21 +168,7 @@ export default function Reader() {
         setToc(view.book.toc ?? []);
         applySettings(view, settingsRef.current);
 
-        hlDrawn.current.clear(); hlIndex.current.clear();
-        if (!view.isFixedLayout) {
-          view.addEventListener("draw-annotation", (e: CustomEvent) => {
-            const { draw, annotation } = e.detail;
-            draw(Overlayer.highlight, { color: HL_COLORS[annotation.color as HlColor] ?? HL_COLORS.yellow });
-          });
-          // each time a chapter is (re)rendered, paint the highlights that live in it
-          view.addEventListener("create-overlay", (e: CustomEvent) => {
-            for (const h of hlRef.current) if (hlIndex.current.get(h.id) === e.detail.index) view.addAnnotation({ value: h.cfi, color: h.color }).catch(() => {});
-          });
-          view.addEventListener("show-annotation", (e: CustomEvent) => {
-            const h = hlRef.current.find((x) => x.cfi === e.detail.value);
-            if (h) setActiveHl(h.id);
-          });
-        }
+        hl.bind(view);
 
         view.addEventListener("external-link", (e: CustomEvent) => {
           e.preventDefault(); // replace the library's default window.open (which keeps window.opener)
@@ -316,18 +226,7 @@ export default function Reader() {
 
         view.addEventListener("load", (e: CustomEvent) => {
           const doc: Document = e.detail.doc;
-          if (!view.isFixedLayout) {
-            const index: number = e.detail.index;
-            doc.addEventListener("selectionchange", () => {
-              clearTimeout(selTimer);
-              selTimer = window.setTimeout(() => {
-                const s = doc.getSelection();
-                const text = s?.toString().replace(/\s+/g, " ").trim() ?? "";
-                if (!s || s.isCollapsed || !text) { setSel(null); return; }
-                try { setSel({ cfi: view.getCFI(index, s.getRangeAt(0)), text: text.slice(0, 2000), doc }); } catch { setSel(null); }
-              }, 200);
-            });
-          }
+          hl.watchDoc(view, doc, e.detail.index);
           if (view.isFixedLayout) {
             let sx = 0, sy = 0;
             doc.addEventListener("touchstart", (ev) => { sx = ev.touches[0]!.clientX; sy = ev.touches[0]!.clientY; }, { passive: true });
@@ -397,8 +296,7 @@ export default function Reader() {
     return () => {
       disposed = true;
       clearTimeout(watchdog);
-      clearTimeout(selTimer);
-      setSel(null); setActiveHl(null);
+      hl.reset();
       flush(true);
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onHidden);
@@ -439,64 +337,6 @@ export default function Reader() {
     onSuccess: () => { reloadMarks(); setToast("Bookmark removed"); },
     onError: () => setToast("Couldn't remove the bookmark. Check your connection."),
   });
-  // ---------- highlights & notes ----------
-  const hlQ = useQuery({
-    queryKey: ["highlights", id], queryFn: () => api<{ highlights: Highlight[] }>(`/api/highlights?bookId=${id}`),
-    enabled: !fixed && state === "ready", retry: false,
-  });
-  const hlList = hlQ.data?.highlights ?? [];
-  hlRef.current = hlList;
-  const hlSorted = [...hlList].sort((a, b) => { try { return compareCfi(a.cfi, b.cfi); } catch { return a.createdAt - b.createdAt; } });
-  const reloadHl = () => qc.invalidateQueries({ queryKey: ["highlights", id] });
-  const hlFail = () => setToast("Couldn't save the highlight. Check your connection.");
-  const addHl = useMutation({
-    mutationFn: (v: { cfi: string; text: string; color: HlColor }) => api<{ highlight: Highlight }>("/api/highlights", { method: "POST", json: { bookId: id, ...v } }),
-    onSuccess: () => { sel?.doc.getSelection()?.removeAllRanges(); setSel(null); reloadHl(); },
-    onError: hlFail,
-  });
-  const addHlWithNote = useMutation({
-    mutationFn: (v: { cfi: string; text: string }) => api<{ highlight: Highlight }>("/api/highlights", { method: "POST", json: { bookId: id, color: "yellow", ...v } }),
-    onSuccess: ({ highlight }) => { sel?.doc.getSelection()?.removeAllRanges(); setSel(null); reloadHl(); setActiveHl(highlight.id); },
-    onError: hlFail,
-  });
-  const patchHl = useMutation({
-    mutationFn: (v: { id: string; color?: HlColor; note?: string }) => api(`/api/highlights/${v.id}`, { method: "PATCH", json: { color: v.color, note: v.note } }),
-    onSuccess: () => reloadHl(),
-    onError: hlFail,
-  });
-  const delHl = useMutation({
-    mutationFn: (hid: string) => api(`/api/highlights/${hid}`, { method: "DELETE" }),
-    onSuccess: () => { setActiveHl(null); reloadHl(); },
-    onError: () => setToast("Couldn't remove the highlight. Check your connection."),
-  });
-  const active = hlList.find((h) => h.id === activeHl) ?? null;
-  useEffect(() => { setNoteDraft(active?.note ?? ""); }, [activeHl]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // keep what is painted on the page in step with the saved list
-  useEffect(() => {
-    const view = viewRef.current;
-    if (state !== "ready" || !view || view.isFixedLayout) return;
-    const wanted = new Set(hlList.map((h) => h.id));
-    for (const [hid, cfi] of hlDrawn.current) {
-      if (wanted.has(hid)) continue;
-      view.deleteAnnotation({ value: cfi })?.catch?.(() => {});
-      hlDrawn.current.delete(hid); hlIndex.current.delete(hid);
-    }
-    let stale = false;
-    (async () => {
-      for (const h of hlList) {
-        try {
-          const r = await view.resolveNavigation(h.cfi);
-          if (stale) return;
-          hlIndex.current.set(h.id, r.index);
-          await view.addAnnotation({ value: h.cfi, color: h.color });
-          hlDrawn.current.set(h.id, h.cfi);
-        } catch { /* a highlight that no longer resolves is simply not painted */ }
-      }
-    })();
-    return () => { stale = true; };
-  }, [hlList, state]);
-
   const toggleBookmark = () => {
     if (isMarked) delMark.mutate(here.map((m) => m.id));
     else if (cur.current) addMark.mutate();
@@ -642,45 +482,7 @@ export default function Reader() {
         <div className="pointer-events-none absolute left-1/2 top-16 z-30 -translate-x-1/2 rounded-full bg-black/75 px-4 py-2 text-sm text-white">{toast}</div>
       )}
 
-      {/* selected text: pick a colour to highlight it, or add a note */}
-      {sel && !panel && !active && (
-        <div className="absolute inset-x-0 bottom-0 z-50 flex justify-center px-3" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
-          <div className="flex items-center gap-2 rounded-full border px-3 py-2 shadow-2xl" style={{ background: t.bg, color: t.fg, borderColor: `${t.fg}33` }}
-               onPointerDown={(e) => e.preventDefault()} role="toolbar" aria-label="Highlight selected text">
-            {HL_NAMES.map((c) => (
-              <button key={c} className="h-8 w-8 rounded-full border-2 border-white/60 disabled:opacity-50" style={{ background: HL_COLORS[c] }} aria-label={`Highlight ${c}`}
-                disabled={addHl.isPending || addHlWithNote.isPending} onClick={() => addHl.mutate({ cfi: sel.cfi, text: sel.text, color: c })} />
-            ))}
-            <button className="rounded-full px-3 py-1 text-sm font-medium" style={{ background: `${t.fg}1a` }} disabled={addHl.isPending || addHlWithNote.isPending}
-              onClick={() => addHlWithNote.mutate({ cfi: sel.cfi, text: sel.text })}>Note</button>
-          </div>
-        </div>
-      )}
-
-      {/* a tapped highlight: change colour, edit the note, or remove it */}
-      {active && (
-        <>
-          <div className="absolute inset-0 z-40 bg-black/40" onClick={() => setActiveHl(null)} />
-          <section className="absolute inset-x-0 bottom-0 z-50 mx-auto w-full max-w-md space-y-3 rounded-t-2xl border p-4 shadow-2xl" role="dialog" aria-label="Highlight"
-                   style={{ background: t.bg, color: t.fg, borderColor: `${t.fg}22`, paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
-            {active.text && <p className="line-clamp-4 border-l-4 pl-3 text-sm leading-snug" style={{ borderColor: HL_COLORS[active.color] }}>{active.text}</p>}
-            <div className="flex items-center gap-2">
-              {HL_NAMES.map((c) => (
-                <button key={c} className={`h-8 w-8 rounded-full border-2 ${active.color === c ? "border-sky-500" : "border-white/60"}`} style={{ background: HL_COLORS[c] }}
-                  aria-label={`Change to ${c}`} aria-pressed={active.color === c} onClick={() => patchHl.mutate({ id: active.id, color: c })} />
-              ))}
-              <button className="ml-auto text-sm text-red-400 hover:underline" onClick={() => delHl.mutate(active.id)}>Remove</button>
-            </div>
-            <textarea className="min-h-24 w-full rounded border bg-transparent p-2 text-sm" style={{ borderColor: `${t.fg}44` }} placeholder="Add a note…" maxLength={2000}
-              value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)} />
-            <div className="flex gap-2">
-              <button className="rounded bg-sky-600 px-4 py-1.5 text-sm text-white disabled:opacity-50" disabled={patchHl.isPending || noteDraft === (active.note ?? "")}
-                onClick={() => patchHl.mutate({ id: active.id, note: noteDraft })}>Save note</button>
-              <button className="rounded px-4 py-1.5 text-sm" style={{ background: `${t.fg}1a` }} onClick={() => setActiveHl(null)}>Close</button>
-            </div>
-          </section>
-        </>
-      )}
+      <HighlightUI hl={hl} theme={t} panelOpen={!!panel} />
 
       {/* panels */}
       {panel && <div className="absolute inset-0 z-30 bg-black/40" onClick={() => setPanel(null)} />}
@@ -691,7 +493,7 @@ export default function Reader() {
           <div className="flex gap-1">
             <button className={`${btn} ${tab === "toc" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("toc")}>Contents</button>
             <button className={`${btn} ${tab === "marks" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("marks")}>Bookmarks{marks.length ? ` (${marks.length})` : ""}</button>
-            {!fixed && <button className={`${btn} ${tab === "hl" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("hl")}>Notes{hlList.length ? ` (${hlList.length})` : ""}</button>}
+            {!fixed && <button className={`${btn} ${tab === "hl" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("hl")}>Notes{hl.list.length ? ` (${hl.list.length})` : ""}</button>}
           </div>
           <button className={btn} onClick={() => setPanel(null)} aria-label="Close">✕</button>
         </div>
@@ -708,14 +510,14 @@ export default function Reader() {
           {tab === "toc" ? (
             toc.length ? renderToc(toc) : <p className="p-4 text-sm opacity-60">This book has no table of contents.</p>
           ) : tab === "hl" ? (
-            hlSorted.length ? hlSorted.map((h) => (
+            hl.sorted.length ? hl.sorted.map((h) => (
               <div key={h.id} className="flex items-start gap-1 border-b px-3 py-2.5" style={{ borderColor: `${t.fg}14` }}>
                 <button className="min-w-0 flex-1 border-l-4 pl-2 text-left" style={{ borderColor: HL_COLORS[h.color] }} onClick={() => { markJump(); viewRef.current?.goTo(h.cfi); setPanel(null); }}>
                   {h.text && <div className="line-clamp-3 text-sm leading-snug">{h.text}</div>}
                   {h.note && <div className="mt-1 line-clamp-3 text-sm italic opacity-80">{h.note}</div>}
                 </button>
-                <button className="rounded px-2 py-1 text-sm opacity-60 hover:opacity-100" aria-label="Edit highlight" onClick={() => { setPanel(null); setActiveHl(h.id); }}>✎</button>
-                <button className="rounded px-2 py-1 text-sm opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Delete highlight" onClick={() => delHl.mutate(h.id)}>✕</button>
+                <button className="rounded px-2 py-1 text-sm opacity-60 hover:opacity-100" aria-label="Edit highlight" onClick={() => { setPanel(null); hl.setActiveId(h.id); }}>✎</button>
+                <button className="rounded px-2 py-1 text-sm opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Delete highlight" onClick={() => hl.remove.mutate(h.id)}>✕</button>
               </div>
             )) : <p className="p-4 text-sm opacity-60">No highlights yet. Select some text in the book to highlight it or add a note.</p>
           ) : marks.length ? marks.map((m) => (
