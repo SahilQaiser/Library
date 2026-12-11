@@ -27,7 +27,7 @@ highlights.get("/", async (c) => {
 highlights.post("/", async (c) => {
   const b = await c.req.json<any>().catch(() => ({}));
   const cfi = String(b.cfi ?? "");
-  if (!b.bookId || !cfi || cfi.length > 2000 || !cfi.startsWith("epubcfi(")) return c.json({ error: "Invalid highlight" }, 400);
+  if (!b.bookId || !cfi || cfi.length > 2000 || !(cfi.startsWith("epubcfi(") || /^pdf:\d+:\d+:\d+$/.test(cfi))) return c.json({ error: "Invalid highlight" }, 400);
   const color = COLORS.includes(b.color) ? b.color : "yellow";
   const me = c.get("user").id;
   if (!(await canSeeBook(c.env.DB, c.get("user"), String(b.bookId)))) return c.json({ error: "Book not found" }, 404);

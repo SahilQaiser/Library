@@ -2,6 +2,13 @@ import { HL_COLORS, HL_NAMES } from "../lib/highlights";
 import type { HighlightsApi } from "../lib/useHighlights";
 
 /** The two reader overlays for highlights: the colour bar for selected text, and the sheet for a tapped highlight. */
+/** Put the bar just below the text when it sits in the top half of the screen, otherwise just above it. */
+function barPos(sel: { top: number; bottom: number }): React.CSSProperties {
+  const h = window.innerHeight, gap = 14, bar = 52;
+  if ((sel.top + sel.bottom) / 2 < h / 2) return { top: Math.min(sel.bottom + gap, h - bar - 12) };
+  return { bottom: Math.min(h - sel.top + gap, h - bar - 12) };
+}
+
 export default function HighlightUI({ hl, theme, panelOpen }: { hl: HighlightsApi; theme: { bg: string; fg: string }; panelOpen: boolean }) {
   const { sel, active, noteDraft, setNoteDraft, add, addWithNote, patch, remove, setActiveId } = hl;
   const t = theme;
@@ -10,7 +17,7 @@ export default function HighlightUI({ hl, theme, panelOpen }: { hl: HighlightsAp
     <>
       {/* selected text: pick a colour to highlight it, or add a note */}
       {sel && !panelOpen && !active && (
-        <div className="absolute inset-x-0 bottom-0 z-50 flex justify-center px-3" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
+        <div className="absolute inset-x-0 z-50 flex justify-center px-3" style={barPos(sel)}>
           <div className="flex items-center gap-2 rounded-full border px-3 py-2 shadow-2xl" style={{ background: t.bg, color: t.fg, borderColor: `${t.fg}33` }}
                onPointerDown={(e) => e.preventDefault()} role="toolbar" aria-label="Highlight selected text">
             {HL_NAMES.map((c) => (

@@ -6,4 +6,5 @@ export interface Highlight {
   id: string; bookId: string; cfi: string; color: HlColor; text: string | null; note: string | null; createdAt: number; updatedAt: number;
 }
 /** A passage the reader has selected but not yet turned into a highlight. */
-export interface Selection { cfi: string; text: string; doc: Document }
+/** `top`/`bottom` are the selection's edges in the window's coordinates. */
+export interface Selection { cfi: string; text: string; doc: Document; top: number; bottom: number }

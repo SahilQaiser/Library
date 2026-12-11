@@ -50,7 +50,7 @@ export default function Reader() {
   const settingsRef = useRef(settings);
   const set = (p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p }));
   const t = THEMES[settings.theme];
-  const hl = useHighlights({ bookId: id, viewRef, ready: state === "ready", fixed, onError: setToast });
+  const hl = useHighlights({ bookId: id, viewRef, ready: state === "ready", onError: setToast });
 
   // persist + apply settings
   useEffect(() => {
@@ -493,7 +493,7 @@ export default function Reader() {
           <div className="flex gap-1">
             <button className={`${btn} ${tab === "toc" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("toc")}>Contents</button>
             <button className={`${btn} ${tab === "marks" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("marks")}>Bookmarks{marks.length ? ` (${marks.length})` : ""}</button>
-            {!fixed && <button className={`${btn} ${tab === "hl" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("hl")}>Notes{hl.list.length ? ` (${hl.list.length})` : ""}</button>}
+            {<button className={`${btn} ${tab === "hl" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("hl")}>Notes{hl.list.length ? ` (${hl.list.length})` : ""}</button>}
           </div>
           <button className={btn} onClick={() => setPanel(null)} aria-label="Close">✕</button>
         </div>
@@ -512,7 +512,7 @@ export default function Reader() {
           ) : tab === "hl" ? (
             hl.sorted.length ? hl.sorted.map((h) => (
               <div key={h.id} className="flex items-start gap-1 border-b px-3 py-2.5" style={{ borderColor: `${t.fg}14` }}>
-                <button className="min-w-0 flex-1 border-l-4 pl-2 text-left" style={{ borderColor: HL_COLORS[h.color] }} onClick={() => { markJump(); viewRef.current?.goTo(h.cfi); setPanel(null); }}>
+                <button className="min-w-0 flex-1 border-l-4 pl-2 text-left" style={{ borderColor: HL_COLORS[h.color] }} onClick={() => { markJump(); viewRef.current?.goTo(h.cfi.startsWith("pdf:") ? Number(h.cfi.split(":")[1]) : h.cfi); setPanel(null); }}>
                   {h.text && <div className="line-clamp-3 text-sm leading-snug">{h.text}</div>}
                   {h.note && <div className="mt-1 line-clamp-3 text-sm italic opacity-80">{h.note}</div>}
                 </button>
