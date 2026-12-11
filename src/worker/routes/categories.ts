@@ -20,7 +20,10 @@ categories.get("/", async (c) => {
               WHERE bc.category_id = c.id) AS count
        FROM categories c ORDER BY c.name COLLATE NOCASE`,
   ).bind(...acc.args).all<{ id: string; name: string; count: number }>();
-  return c.json({ categories: results });
+  const un = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM books b WHERE b.status = 'ready' AND ${acc.sql} AND NOT EXISTS (SELECT 1 FROM book_categories bc WHERE bc.book_id = b.id)`,
+  ).bind(...acc.args).first<{ n: number }>();
+  return c.json({ categories: results, uncategorized: un?.n ?? 0 });
 });
 
 categories.post("/", requireAdmin, async (c) => {

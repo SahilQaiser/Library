@@ -57,7 +57,7 @@ export default function Library() {
     placeholderData: (prev) => prev,
     enabled: shelf.kind === "all",
   });
-  const cats = useQuery({ queryKey: ["categories"], queryFn: () => api<{ categories: Category[] }>("/api/categories") });
+  const cats = useQuery({ queryKey: ["categories"], queryFn: () => api<{ categories: Category[]; uncategorized: number }>("/api/categories") });
   const bundlesQ = useQuery({ queryKey: ["bundles"], queryFn: () => api<{ bundles: BundleEntry[] }>("/api/bundles") });
   const inList = useQuery({
     queryKey: ["listBooks", listId], queryFn: () => api<{ books: Book[]; bundles?: BundleEntry[] }>(`/api/lists/${listId}/books`), enabled: shelf.kind === "list",
@@ -194,6 +194,10 @@ export default function Library() {
           {shelf.kind === "all" && !!cats.data?.categories.some((c) => c.count) && (
             <div className="no-scrollbar -mx-5 mb-5 flex gap-2 overflow-x-auto px-5 sm:-mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Categories">
               <button className={chip(!category)} onClick={() => go(uploader ? { uploader } : {})}>All categories</button>
+              {(cats.data!.uncategorized > 0 || category === "none") && (
+                <button className={chip(category === "none")} aria-pressed={category === "none"}
+                  onClick={() => go({ category: "none", ...(uploader ? { uploader } : {}) })}>Uncategorized ({cats.data!.uncategorized})</button>
+              )}
               {cats.data!.categories.filter((c) => c.count || c.id === category).map((c) => (
                 <button key={c.id} className={chip(category === c.id)} aria-pressed={category === c.id}
                   onClick={() => go({ category: c.id, ...(uploader ? { uploader } : {}) })}>{c.name} ({c.count})</button>

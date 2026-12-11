@@ -49,7 +49,8 @@ books.get("/", async (c) => {
   where.push(acc.sql);
   args.push(...acc.args);
   const category = c.req.query("category");
-  if (category) { where.push("id IN (SELECT book_id FROM book_categories WHERE category_id = ?)"); args.push(category); }
+  if (category === "none") where.push("id NOT IN (SELECT book_id FROM book_categories)"); // "Uncategorized"
+  else if (category) { where.push("id IN (SELECT book_id FROM book_categories WHERE category_id = ?)"); args.push(category); }
   const uploader = c.req.query("uploader");
   if (uploader) { where.push("uploaded_by = ?"); args.push(uploader); }
   if (q) {
