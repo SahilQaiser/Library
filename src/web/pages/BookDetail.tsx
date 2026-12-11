@@ -137,8 +137,8 @@ export default function BookDetail() {
 
           {b.canEdit && (
             <div className="mt-8 space-y-6">
-              {editing ? <BookEditor key={b.id} book={b} onClose={() => setEditing(false)} /> : <button className="btn-ghost" onClick={() => setEditing(true)}>Edit details</button>}
-              {user?.role === "admin" && <AccessPanel key={b.id} id={b.id} />}
+              {editing ? <BookEditor key={`edit-${b.id}`} book={b} onClose={() => setEditing(false)} /> : <button className="btn-ghost" onClick={() => setEditing(true)}>Edit details</button>}
+              {user?.role === "admin" && <AccessPanel key={`access-${b.id}`} id={b.id} />}
             </div>
           )}
 
