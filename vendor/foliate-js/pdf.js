@@ -157,6 +157,8 @@ export const makePDF = async file => {
             return url
         },
         size: 1000,
+        // plain text of the page, for searching inside the book
+        getText: async () => (await (await pdf.getPage(i + 1)).getTextContent()).items.map(x => x.str ?? '').join(''),
     }))
     book.isExternal = uri => /^\w+:/i.test(uri)
     book.resolveHref = async href => {

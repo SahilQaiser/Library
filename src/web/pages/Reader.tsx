@@ -7,6 +7,7 @@ import { hardenBook } from "../lib/harden";
 import { readWithProgress } from "../lib/download";
 import { THEMES, FONTS, MARGINS, DEFAULTS, loadSettings, applySettings, deviceName, type Settings, type ThemeName } from "../lib/readerSettings";
 import { HL_COLORS } from "../lib/highlights";
+import { useBookSearch } from "../lib/useBookSearch";
 import { useHighlights } from "../lib/useHighlights";
 import HighlightUI from "../components/HighlightUI";
 
@@ -38,7 +39,7 @@ export default function Reader() {
   const [format, setFormat] = useState("");
   const tocList = useRef<HTMLDivElement>(null);
   const [gotoVal, setGotoVal] = useState("");
-  const [tab, setTab] = useState<"toc" | "marks" | "hl">("toc");
+  const [tab, setTab] = useState<"toc" | "marks" | "hl" | "search">("toc");
   // highlights & notes (reflowable books only: PDFs have no text ranges to anchor to)
   const qc = useQueryClient();
   const [toc, setToc] = useState<TocItem[]>([]);
@@ -50,6 +51,7 @@ export default function Reader() {
   const settingsRef = useRef(settings);
   const set = (p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p }));
   const t = THEMES[settings.theme];
+  const search = useBookSearch(viewRef);
   const hl = useHighlights({ bookId: id, viewRef, ready: state === "ready", onError: setToast });
 
   // persist + apply settings
@@ -290,6 +292,7 @@ export default function Reader() {
       else if (e.key === "End") v.goToFraction(1);
       else if (e.key === "Escape") setPanel(null);
       else if (e.key === "t") setPanel((p) => (p === "toc" ? null : "toc"));
+      else if (e.key === "/") { e.preventDefault(); setTab("search"); setPanel("toc"); }
     };
     window.addEventListener("keydown", onKey);
 
@@ -437,6 +440,7 @@ export default function Reader() {
         <button className={btn} onClick={() => nav(`/book/${id}`)} aria-label="Back to book">←</button>
         <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{title}</span>
         <button className={`${btn} ${isMarked ? "text-sky-400" : ""}`} onClick={toggleBookmark} disabled={state !== "ready"} aria-label={isMarked ? "Remove bookmark" : "Add bookmark"}>{isMarked ? "★" : "☆"}</button>
+        <button className={btn} onClick={() => { setTab("search"); setPanel("toc"); }} disabled={state !== "ready"} aria-label="Search in book">⌕</button>
         <button className={btn} onClick={() => { setTab("toc"); setPanel(panel === "toc" ? null : "toc"); }} aria-label="Contents and bookmarks">☰</button>
         <button className={btn} onClick={() => setPanel(panel === "settings" ? null : "settings")} aria-label="Display settings">Aa</button>
         {document.fullscreenEnabled && <button className={`${btn} hidden md:block`} onClick={toggleFullscreen} aria-label="Fullscreen">⛶</button>}
@@ -493,6 +497,7 @@ export default function Reader() {
           <div className="flex gap-1">
             <button className={`${btn} ${tab === "toc" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("toc")}>Contents</button>
             <button className={`${btn} ${tab === "marks" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("marks")}>Bookmarks{marks.length ? ` (${marks.length})` : ""}</button>
+            <button className={`${btn} ${tab === "search" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("search")}>Search</button>
             {<button className={`${btn} ${tab === "hl" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("hl")}>Notes{hl.list.length ? ` (${hl.list.length})` : ""}</button>}
           </div>
           <button className={btn} onClick={() => setPanel(null)} aria-label="Close">✕</button>
@@ -509,6 +514,34 @@ export default function Reader() {
         <div ref={tocList} className="min-h-0 flex-1 overflow-y-auto py-1">
           {tab === "toc" ? (
             toc.length ? renderToc(toc) : <p className="p-4 text-sm opacity-60">This book has no table of contents.</p>
+          ) : tab === "search" ? (
+            <div>
+              <form className="flex gap-2 border-b px-3 py-2" style={{ borderColor: `${t.fg}14` }} onSubmit={(e) => { e.preventDefault(); void search.run(search.query); }}>
+                <input autoFocus type="search" enterKeyHint="search" placeholder="Search this book" value={search.query} maxLength={200}
+                  onChange={(e) => { search.setQuery(e.target.value); if (!e.target.value) search.clear(); }}
+                  className="min-w-0 flex-1 rounded border bg-transparent px-2 py-1.5 text-sm" style={{ borderColor: `${t.fg}44` }} />
+                <button className="rounded bg-sky-600 px-3 py-1 text-sm text-white disabled:opacity-50" disabled={!search.query.trim() || search.running}>Go</button>
+              </form>
+              {search.running && <div className="h-0.5" style={{ background: `${t.fg}22` }}><div className="h-0.5 bg-sky-500" style={{ width: `${search.progress * 100}%` }} /></div>}
+              {search.searched && !search.running && (
+                <p className="px-3 py-2 text-xs opacity-60">
+                  {search.total ? `${search.total}${search.capped ? "+" : ""} result${search.total === 1 ? "" : "s"} for “${search.searched}”` : `No results for “${search.searched}”`}
+                  {search.total > 0 && <button className="ml-2 underline" onClick={search.clear}>Clear</button>}
+                </p>
+              )}
+              {search.groups.map((g, gi) => (
+                <div key={gi}>
+                  <div className="truncate px-3 pt-2 text-xs font-medium opacity-60">{g.label}</div>
+                  {g.hits.map((h, hi) => (
+                    <button key={hi} className="block w-full border-b px-3 py-2 text-left text-sm leading-snug" style={{ borderColor: `${t.fg}14` }}
+                      onClick={() => { markJump(); viewRef.current?.goTo(h.target); setPanel(null); }}>
+                      <span className="opacity-70">{h.pre}</span><mark className="rounded bg-yellow-300/70 px-0.5 text-inherit">{h.match}</mark><span className="opacity-70">{h.post}</span>
+                    </button>
+                  ))}
+                </div>
+              ))}
+              {!search.searched && <p className="p-4 text-sm opacity-60">Type a word or phrase and press Enter.{fixed ? " Searching a PDF only finds text that can be selected." : ""}</p>}
+            </div>
           ) : tab === "hl" ? (
             hl.sorted.length ? hl.sorted.map((h) => (
               <div key={h.id} className="flex items-start gap-1 border-b px-3 py-2.5" style={{ borderColor: `${t.fg}14` }}>
