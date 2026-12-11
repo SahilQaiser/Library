@@ -58,7 +58,11 @@ admin.patch("/users/:id", async (c) => {
   if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
   if (b.disabled) await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
   // premium lists can only be shared by premium members: losing premium un-shares them
-  if (b.premium === false) await c.env.DB.prepare("UPDATE shelves SET is_public = 0, premium_only = 0 WHERE user_id = ? AND premium_only = 1").bind(id).run();
+  // (admins count as premium, so demoting one to a non-premium member un-shares them too)
+  if (b.premium === false || b.role === "member")
+    await c.env.DB.prepare(
+      "UPDATE shelves SET is_public = 0, premium_only = 0 WHERE user_id = ? AND premium_only = 1 AND EXISTS (SELECT 1 FROM users WHERE id = ? AND premium = 0 AND role = 'member')",
+    ).bind(id, id).run();
   return c.json({ ok: true });
 });
 

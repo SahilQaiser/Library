@@ -43,7 +43,10 @@ async function explicitBundles(c: C, onlyId?: string): Promise<BundleRow[]> {
     `SELECT bu.id, bu.title, bu.description, bu.visibility FROM bundles bu WHERE ${onlyId ? "bu.id = ? AND " : ""}${acc.sql} ORDER BY bu.sort_title`,
   ).bind(...(onlyId ? [onlyId] : []), ...acc.args).all<any>()).results;
   if (!rows.length) return [];
-  const mem = (await c.env.DB.prepare("SELECT bundle_id, book_id, position, label FROM bundle_books ORDER BY bundle_id, position").all<any>()).results;
+  const mem = (await c.env.DB.prepare(
+    `SELECT bb.bundle_id, bb.book_id, bb.position, bb.label FROM bundle_books bb JOIN bundles bu ON bu.id = bb.bundle_id
+      WHERE ${onlyId ? "bu.id = ? AND " : ""}${acc.sql} ORDER BY bb.bundle_id, bb.position`,
+  ).bind(...(onlyId ? [onlyId] : []), ...acc.args).all<any>()).results;
   return rows.map((r) => ({
     id: r.id, title: r.title, description: r.description, visibility: r.visibility,
     members: mem.filter((m) => m.bundle_id === r.id).map((m) => ({ bookId: m.book_id, position: m.position, label: m.label })),

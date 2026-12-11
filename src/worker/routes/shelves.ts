@@ -119,7 +119,8 @@ shelves.post("/", async (c) => {
   try {
     await c.env.DB.prepare("INSERT INTO shelves (id, user_id, name, is_public, premium_only, created_at) VALUES (?,?,?,?,?,?)")
       .bind(id, c.get("user").id, name, col.is_public, col.premium_only, now()).run();
-  } catch {
+  } catch (e) {
+    if (!/UNIQUE/i.test(String((e as any)?.message ?? e))) throw e;
     return c.json({ error: "You already have a list with that name" }, 409);
   }
   return c.json({ id, name }, 201);
@@ -163,7 +164,8 @@ shelves.patch("/:id", async (c) => {
   try {
     const res = await c.env.DB.prepare(`UPDATE shelves SET ${sets.join(", ")} WHERE id = ? AND user_id = ?`).bind(...vals, c.req.param("id"), c.get("user").id).run();
     if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
-  } catch {
+  } catch (e) {
+    if (!/UNIQUE/i.test(String((e as any)?.message ?? e))) throw e;
     return c.json({ error: "You already have a list with that name" }, 409);
   }
   return c.json({ ok: true });
