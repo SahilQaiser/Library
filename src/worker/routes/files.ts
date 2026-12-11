@@ -24,13 +24,13 @@ files.get("/files/:id", async (c) => {
   // Always a download, never rendered in the page: uploaded files are untrusted.
   h.set("content-disposition", `attachment; filename*=UTF-8''${encodeURIComponent(row.title)}.${row.format}`);
   h.set("x-content-type-options", "nosniff");
-  if (!("body" in obj)) return new Response(null, { status: 304, headers: h });
+  if (!("body" in obj)) return new Response(null, { status: c.req.header("if-match") && !c.req.header("if-none-match") ? 412 : 304, headers: h });
 
   let status = 200;
   const r = obj.range as { offset?: number; length?: number; suffix?: number } | undefined;
   if (r && c.req.header("range")) {
-    const start = r.suffix !== undefined ? obj.size - r.suffix : (r.offset ?? 0);
-    const len = r.suffix !== undefined ? r.suffix : (r.length ?? obj.size - start);
+    const len = r.suffix !== undefined ? Math.min(r.suffix, obj.size) : Math.min(r.length ?? obj.size - (r.offset ?? 0), obj.size - (r.offset ?? 0));
+    const start = r.suffix !== undefined ? obj.size - len : (r.offset ?? 0);
     h.set("content-range", `bytes ${start}-${start + len - 1}/${obj.size}`);
     h.set("content-length", String(len));
     status = 206;

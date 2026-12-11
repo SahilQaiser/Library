@@ -124,7 +124,8 @@ books.post("/", requireUploader, async (c) => {
      ON CONFLICT(sha256) DO UPDATE SET title=excluded.title, sort_title=excluded.sort_title, authors=excluded.authors,
        series=excluded.series, series_index=excluded.series_index, description=excluded.description,
        language=excluded.language, publisher=excluded.publisher, visibility=excluded.visibility, uploaded_by=excluded.uploaded_by, updated_at=excluded.updated_at,
-       format=excluded.format, size_bytes=excluded.size_bytes, r2_key=excluded.r2_key, cover_key=NULL`,
+       format=excluded.format, size_bytes=excluded.size_bytes, r2_key=excluded.r2_key, cover_key=NULL
+     WHERE books.status != 'ready'`,
   ).bind(
     id, sha, title, sortTitle(title), JSON.stringify(authors),
     b.series ? String(b.series).slice(0, 300) : null,
@@ -135,7 +136,9 @@ books.post("/", requireUploader, async (c) => {
     format, size, key, c.get("user").id, t, t, visibility,
   ).run();
   // whatever the earlier attempt left in storage is no longer referenced
-  if (existing) c.executionCtx.waitUntil(c.env.BUCKET.delete([existing.r2_key, ...(existing.cover_key ? [existing.cover_key] : [])]).catch(() => {}));
+  // (keys are derived from the sha, so only delete ones the new registration doesn't reuse)
+  const orphans = existing ? [existing.r2_key, ...(existing.cover_key ? [existing.cover_key] : [])].filter((k) => k !== key) : [];
+  if (orphans.length) c.executionCtx.waitUntil(c.env.BUCKET.delete(orphans).catch(() => {}));
   return c.json({ id }, 201);
 });
 
@@ -145,6 +148,8 @@ books.put("/:id/file", requireUploader, async (c) => {
     .bind(c.req.param("id")).first<{ r2_key: string; format: Format; size_bytes: number; status: string; uploaded_by: string | null; sha256: string }>();
   if (!row || row.status !== "pending" || !canManage(c, row.uploaded_by)) return c.json({ error: "No pending upload with this id" }, 404);
   if (Number(c.req.header("content-length")) !== row.size_bytes) return c.json({ error: "Size mismatch" }, 400);
+  // mark the upload as live now, and again when it finishes, so a long transfer isn't mistaken for an abandoned one
+  await c.env.DB.prepare("UPDATE books SET updated_at = ? WHERE id = ?").bind(now(), c.req.param("id")).run();
   try {
     // R2 checks the SHA-256 itself while receiving the stream (no Worker CPU), and refuses the object on a mismatch
     await c.env.BUCKET.put(row.r2_key, c.req.raw.body, { httpMetadata: { contentType: MIME[row.format] }, sha256: row.sha256 });
@@ -152,6 +157,7 @@ books.put("/:id/file", requireUploader, async (c) => {
     if (/sha-?256|checksum|digest|10037/i.test(String(e?.message ?? e))) return c.json({ error: "The file's contents don't match the fingerprint it was registered with. Please try the upload again." }, 400);
     throw e;
   }
+  await c.env.DB.prepare("UPDATE books SET updated_at = ? WHERE id = ?").bind(now(), c.req.param("id")).run();
   return c.json({ ok: true });
 });
 
@@ -162,7 +168,7 @@ books.put("/:id/cover", requireUploader, async (c) => {
   if (!len || len > 2 * 1024 * 1024) return c.json({ error: "Cover must be under 2 MB" }, 400);
   const key = `covers/${row.sha256}.webp`;
   await c.env.BUCKET.put(key, c.req.raw.body, { httpMetadata: { contentType: "image/webp" } });
-  await c.env.DB.prepare("UPDATE books SET cover_key = ? WHERE id = ?").bind(key, c.req.param("id")).run();
+  await c.env.DB.prepare("UPDATE books SET cover_key = ?, updated_at = ? WHERE id = ?").bind(key, now(), c.req.param("id")).run();
   return c.json({ ok: true });
 });
 
