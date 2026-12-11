@@ -1,1 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#3f9a67"/><path d="M128 120h110c18 0 18 8 18 20v252c0-12-8-20-26-20H128zM384 120H274c-18 0-18 8-18 20v252c0-12 8-20 26-20h102z" fill="#ffffff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4fb480"/>
+      <stop offset="1" stop-color="#256b49"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <g transform="translate(256 256) scale(1.15) translate(-256 -256)">
+  <!-- cover edge -->
+  <path d="M122 330c52-12 100-6 134 22 34-28 82-34 134-22v22c-52-10-100-4-134 24-34-28-82-34-134-24z" fill="#1c5a3d" opacity=".55"/>
+  <!-- pages -->
+  <path d="M250 190c-32-24-78-30-118-20v152c40-10 86-4 118 20z" fill="#fbf6ea"/>
+  <path d="M262 190c32-24 78-30 118-20v152c-40-10-86-4-118 20z" fill="#f1e9d6"/>
+  <!-- text lines -->
+  <g stroke="#3f9a67" stroke-width="7" stroke-linecap="round" opacity=".5" fill="none">
+    <path d="M160 214c24-4 50-2 70 8"/><path d="M160 244c24-4 50-2 70 8"/><path d="M160 274c24-4 50-2 70 8"/>
+  </g>
+  <!-- ribbon bookmark -->
+  <path d="M322 168h30v104l-15-14-15 14z" fill="#f2b84b"/>
+  </g>
+</svg>
