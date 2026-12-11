@@ -7,8 +7,10 @@ export const originCheck = createMiddleware<AppEnv>(async (c, next) => {
   const m = c.req.method;
   if (m !== "GET" && m !== "HEAD" && m !== "OPTIONS") {
     const origin = c.req.header("origin");
-    if (origin && new URL(origin).host !== new URL(c.req.url).host) {
-      return c.json({ error: "Cross-origin request blocked" }, 403);
+    if (origin) {
+      let host: string | null = null;
+      try { host = new URL(origin).host; } catch { /* "null" (sandboxed pages) and other junk */ }
+      if (host !== new URL(c.req.url).host) return c.json({ error: "Cross-origin request blocked" }, 403);
     }
   }
   await next();

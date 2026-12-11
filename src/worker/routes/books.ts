@@ -22,6 +22,7 @@ const MIME: Record<Format, string> = {
   pdf: "application/pdf",
 };
 const MAX_UPLOAD = 100 * 1024 * 1024; // free-plan request body limit
+const STALE_PENDING_SECONDS = 15 * 60; // an unfinished upload nobody has touched for this long may be taken over
 
 const COLS = `id, title, authors, series, series_index, description, language, publisher, format, size_bytes,
   CASE WHEN cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, added_at, visibility, uploaded_by`;
@@ -39,8 +40,8 @@ const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => "\\" + m);
 
 books.get("/", async (c) => {
   const q = c.req.query("q")?.trim();
-  const limit = Math.min(Number(c.req.query("limit")) || 500, 1000);
-  const offset = Number(c.req.query("offset")) || 0;
+  const limit = Math.min(Math.max(Math.floor(Number(c.req.query("limit"))) || 500, 1), 1000);
+  const offset = Math.max(Math.floor(Number(c.req.query("offset"))) || 0, 0);
   const where = ["status = 'ready'"];
   const args: unknown[] = [];
   const acc = canSeeSql(c.get("user"), "books"); // restricted books are invisible, not merely locked
@@ -93,11 +94,19 @@ books.post("/", requireUploader, async (c) => {
   if (!FORMATS.includes(format)) return c.json({ error: "Unsupported format" }, 400);
   if (!Number.isFinite(size) || size <= 0 || size > MAX_UPLOAD) return c.json({ error: "File must be between 1 byte and 100 MB" }, 400);
 
-  const existing = await c.env.DB.prepare("SELECT id, status FROM books WHERE sha256 = ?").bind(sha).first<{ id: string; status: string }>();
+  const existing = await c.env.DB.prepare("SELECT id, status, uploaded_by, updated_at, r2_key, cover_key FROM books WHERE sha256 = ?")
+    .bind(sha).first<{ id: string; status: string; uploaded_by: string | null; updated_at: number; r2_key: string; cover_key: string | null }>();
   if (existing?.status === "ready") {
     // only point to the existing copy if this user is allowed to see it
     const seen = await canSeeBook(c.env.DB, c.get("user"), existing.id);
     return c.json({ error: "This book is already in the library", ...(seen ? { id: existing.id } : {}) }, 409);
+  }
+
+  // An unfinished upload belongs to whoever started it. Others may take it over only once it has gone quiet
+  // (abandoned), so nobody can hijack a transfer in progress. Admins can always take over.
+  const me = c.get("user");
+  if (existing && existing.uploaded_by !== me.id && me.role !== "admin" && now() - existing.updated_at < STALE_PENDING_SECONDS) {
+    return c.json({ error: "Someone else is already uploading this file. Try again in a few minutes." }, 409);
   }
 
   // uploads are public by default; only admins can choose a different visibility at upload time
@@ -113,7 +122,8 @@ books.post("/", requireUploader, async (c) => {
      VALUES (?,?, 'pending', ?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?)
      ON CONFLICT(sha256) DO UPDATE SET title=excluded.title, sort_title=excluded.sort_title, authors=excluded.authors,
        series=excluded.series, series_index=excluded.series_index, description=excluded.description,
-       language=excluded.language, publisher=excluded.publisher, visibility=excluded.visibility, uploaded_by=excluded.uploaded_by, updated_at=excluded.updated_at`,
+       language=excluded.language, publisher=excluded.publisher, visibility=excluded.visibility, uploaded_by=excluded.uploaded_by, updated_at=excluded.updated_at,
+       format=excluded.format, size_bytes=excluded.size_bytes, r2_key=excluded.r2_key, cover_key=NULL`,
   ).bind(
     id, sha, title, sortTitle(title), JSON.stringify(authors),
     b.series ? String(b.series).slice(0, 300) : null,
@@ -123,16 +133,24 @@ books.post("/", requireUploader, async (c) => {
     b.publisher ? String(b.publisher).slice(0, 300) : null,
     format, size, key, c.get("user").id, t, t, visibility,
   ).run();
+  // whatever the earlier attempt left in storage is no longer referenced
+  if (existing) c.executionCtx.waitUntil(c.env.BUCKET.delete([existing.r2_key, ...(existing.cover_key ? [existing.cover_key] : [])]).catch(() => {}));
   return c.json({ id }, 201);
 });
 
 /** Step 2: stream the file to R2 (no buffering in the Worker). */
 books.put("/:id/file", requireUploader, async (c) => {
-  const row = await c.env.DB.prepare("SELECT r2_key, format, size_bytes, status, uploaded_by FROM books WHERE id = ?")
-    .bind(c.req.param("id")).first<{ r2_key: string; format: Format; size_bytes: number; status: string; uploaded_by: string | null }>();
+  const row = await c.env.DB.prepare("SELECT r2_key, format, size_bytes, status, uploaded_by, sha256 FROM books WHERE id = ?")
+    .bind(c.req.param("id")).first<{ r2_key: string; format: Format; size_bytes: number; status: string; uploaded_by: string | null; sha256: string }>();
   if (!row || row.status !== "pending" || !canManage(c, row.uploaded_by)) return c.json({ error: "No pending upload with this id" }, 404);
   if (Number(c.req.header("content-length")) !== row.size_bytes) return c.json({ error: "Size mismatch" }, 400);
-  await c.env.BUCKET.put(row.r2_key, c.req.raw.body, { httpMetadata: { contentType: MIME[row.format] } });
+  try {
+    // R2 checks the SHA-256 itself while receiving the stream (no Worker CPU), and refuses the object on a mismatch
+    await c.env.BUCKET.put(row.r2_key, c.req.raw.body, { httpMetadata: { contentType: MIME[row.format] }, sha256: row.sha256 });
+  } catch (e: any) {
+    if (/sha-?256|checksum|digest|10037/i.test(String(e?.message ?? e))) return c.json({ error: "The file's contents don't match the fingerprint it was registered with. Please try the upload again." }, 400);
+    throw e;
+  }
   return c.json({ ok: true });
 });
 
@@ -193,9 +211,10 @@ books.patch("/:id", async (c) => {
     sets.push("title = ?", "sort_title = ?");
     vals.push(b.title.trim().slice(0, 500), sortTitle(b.title));
   }
-  if (Array.isArray(b.authors)) { sets.push("authors = ?"); vals.push(JSON.stringify(b.authors.map(String).slice(0, 20))); }
+  if (Array.isArray(b.authors)) { sets.push("authors = ?"); vals.push(JSON.stringify(b.authors.map((a: unknown) => String(a).trim().slice(0, 200)).filter(Boolean).slice(0, 20))); }
+  const CAPS = { series: 300, description: 5000, language: 20, publisher: 300 } as const;
   for (const f of ["series", "description", "language", "publisher"] as const) {
-    if (typeof b[f] === "string" || b[f] === null) { sets.push(`${f} = ?`); vals.push(b[f]?.trim() || null); }
+    if (typeof b[f] === "string" || b[f] === null) { sets.push(`${f} = ?`); vals.push(b[f]?.trim().slice(0, CAPS[f]) || null); }
   }
   if (b.seriesIndex === null || Number.isFinite(b.seriesIndex)) { sets.push("series_index = ?"); vals.push(b.seriesIndex); }
   if (!sets.length) return c.json({ error: "Nothing to update" }, 400);
@@ -205,11 +224,19 @@ books.patch("/:id", async (c) => {
 });
 
 books.delete("/:id", async (c) => {
-  const row = await c.env.DB.prepare("SELECT r2_key, cover_key, uploaded_by FROM books WHERE id = ?").bind(c.req.param("id"))
-    .first<{ r2_key: string; cover_key: string | null; uploaded_by: string | null }>();
-  if (!row || !(await canSeeBook(c.env.DB, c.get("user"), c.req.param("id")))) return c.json({ error: "Not found" }, 404);
-  if (!canManage(c, row.uploaded_by)) return c.json({ error: "You can only delete books you uploaded" }, 403);
-  await c.env.BUCKET.delete([row.r2_key, ...(row.cover_key ? [row.cover_key] : [])]);
-  await c.env.DB.prepare("DELETE FROM books WHERE id = ?").bind(c.req.param("id")).run();
+  const id = c.req.param("id");
+  const row = await c.env.DB.prepare("SELECT r2_key, cover_key, uploaded_by, status FROM books WHERE id = ?").bind(id)
+    .first<{ r2_key: string; cover_key: string | null; uploaded_by: string | null; status: string }>();
+  if (!row) return c.json({ error: "Not found" }, 404);
+  if (row.status === "ready") {
+    if (!(await canSeeBook(c.env.DB, c.get("user"), id))) return c.json({ error: "Not found" }, 404);
+    if (!canManage(c, row.uploaded_by)) return c.json({ error: "You can only delete books you uploaded" }, 403);
+  } else if (!canManage(c, row.uploaded_by)) {
+    return c.json({ error: "Not found" }, 404); // unfinished uploads exist only for their owner and admins
+  }
+  // Row first: if storage then fails we are left with a stray file (visible on the Storage page), never a
+  // published book whose file is gone.
+  await c.env.DB.prepare("DELETE FROM books WHERE id = ?").bind(id).run();
+  try { await c.env.BUCKET.delete([row.r2_key, ...(row.cover_key ? [row.cover_key] : [])]); } catch (e) { console.error("R2 delete failed", e); }
   return c.json({ ok: true });
 });

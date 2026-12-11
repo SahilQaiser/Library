@@ -10,7 +10,11 @@ const ACTIVE_ELEMENTS = "script, iframe, frame, frameset, object, embed, applet,
 const URL_ATTRS = new Set(["href", "xlink:href", "src", "data", "action", "formaction", "poster", "background", "ping"]);
 const SCRIPTY_URL = /^(javascript|vbscript|livescript|data:text\/html|data:application\/xhtml)/i;
 
-export function sanitizeMarkup(str: string, type: string): string {
+/** "Text/HTML; charset=utf-8" -> "text/html". The loader passes the book's own media-type string through untouched. */
+const baseType = (t: unknown) => String(t ?? "").split(";")[0]!.trim().toLowerCase();
+
+export function sanitizeMarkup(str: string, rawType: string): string {
+  const type = baseType(rawType);
   const html = type === "text/html";
   const mime = (html ? "text/html" : type) as DOMParserSupportedType;
   let doc = new DOMParser().parseFromString(str, mime);
@@ -37,7 +41,12 @@ export function hardenBook(book: any) {
   target.addEventListener("load", (e: CustomEvent) => { if (e.detail?.isScript) e.detail.allow = false; });
   target.addEventListener("data", (e: CustomEvent) => {
     const d = e.detail;
-    if (!MARKUP.has(d.type)) return;
-    d.data = Promise.resolve(d.data).then((s) => (typeof s === "string" ? sanitizeMarkup(s, d.type) : s));
+    if (!MARKUP.has(baseType(d.type))) return;
+    // Chapters whose media type the loader recognises arrive as text. Any other spelling of the same type
+    // ("text/html; charset=utf-8", odd casing) arrives as the raw bytes (a Blob), so read those too.
+    d.data = Promise.resolve(d.data).then(async (s) => {
+      const text = typeof s === "string" ? s : s instanceof Blob ? await s.text() : null;
+      return text === null ? s : sanitizeMarkup(text, d.type);
+    });
   });
 }

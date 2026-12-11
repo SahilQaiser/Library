@@ -27,7 +27,9 @@ const ownerName = (name: string | null, email: string) => name?.trim() || email.
 function listVisibleSql(c: C, alias = "s") {
   const u = c.get("user");
   return {
-    sql: `(${alias}.user_id = ? OR (${alias}.is_public = 1 AND (${alias}.premium_only = 0 OR ? = 1)))`,
+    // someone else's shared list stops being visible as soon as its owner is disabled
+    sql: `(${alias}.user_id = ? OR (${alias}.is_public = 1 AND (${alias}.premium_only = 0 OR ? = 1)
+          AND NOT EXISTS (SELECT 1 FROM users ou WHERE ou.id = ${alias}.user_id AND ou.disabled = 1)))`,
     args: [u.id, isPremium(u) ? 1 : 0] as unknown[],
   };
 }

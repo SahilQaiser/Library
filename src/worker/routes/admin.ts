@@ -57,6 +57,8 @@ admin.patch("/users/:id", async (c) => {
   const res = await c.env.DB.prepare(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
   if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
   if (b.disabled) await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
+  // premium lists can only be shared by premium members: losing premium un-shares them
+  if (b.premium === false) await c.env.DB.prepare("UPDATE shelves SET is_public = 0, premium_only = 0 WHERE user_id = ? AND premium_only = 1").bind(id).run();
   return c.json({ ok: true });
 });
 
@@ -123,4 +125,17 @@ admin.get("/storage", async (c) => {
   };
   storageCache = { at: Date.now(), data };
   return c.json(data);
+});
+
+/** Remove unfinished uploads that have sat untouched for an hour, and any files they left in storage. */
+admin.post("/purge-pending", async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT id, r2_key, cover_key FROM books WHERE status = 'pending' AND updated_at < ?")
+    .bind(now() - 3600).all<{ id: string; r2_key: string; cover_key: string | null }>();
+  if (!results.length) return c.json({ removed: 0 });
+  await c.env.DB.batch(results.map((r) => c.env.DB.prepare("DELETE FROM books WHERE id = ? AND status = 'pending'").bind(r.id)));
+  for (const r of results) {
+    try { await c.env.BUCKET.delete([r.r2_key, ...(r.cover_key ? [r.cover_key] : [])]); } catch (e) { console.error("R2 delete failed", e); }
+  }
+  storageCache = null; // the next Storage view must re-measure
+  return c.json({ removed: results.length });
 });

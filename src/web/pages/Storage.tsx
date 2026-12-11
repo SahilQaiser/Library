@@ -154,6 +154,16 @@ export default function Storage() {
     queryKey: ["storage"], queryFn: () => api<Usage>("/api/admin/storage"), placeholderData: (p) => p, refetchOnWindowFocus: false,
   });
   const refresh = () => qc.fetchQuery({ queryKey: ["storage"], queryFn: () => api<Usage>("/api/admin/storage?refresh=1") }).then((d) => qc.setQueryData(["storage"], d));
+  const [clearing, setClearing] = useState(false);
+  const [cleared, setCleared] = useState("");
+  const clearPending = async () => {
+    setClearing(true); setCleared("");
+    try {
+      const { removed } = await api<{ removed: number }>("/api/admin/purge-pending", { method: "POST" });
+      setCleared(removed ? `Removed ${removed} unfinished ${removed === 1 ? "upload" : "uploads"}.` : "Nothing to clear: those uploads are still recent. Try again in an hour.");
+      await refresh();
+    } catch (e: any) { setCleared(e.message); } finally { setClearing(false); }
+  };
   const tipA = useTip();
   const tipB = useTip();
   const [when, setWhen] = useState("");
@@ -260,7 +270,13 @@ export default function Storage() {
             <div className="mt-2"><Meter used={database.used} quota={database.quota} label="Database used" height={10} /></div>
           </>
         )}
-        {library.pending > 0 && <p className="mt-4 text-sm text-muted">{library.pending} unfinished {library.pending === 1 ? "upload" : "uploads"} may be using space without appearing in the library.</p>}
+        {library.pending > 0 && (
+          <div className="mt-4 flex flex-wrap items-center gap-3 rounded-md bg-sunken p-3 text-sm">
+            <span className="min-w-0 flex-1 text-muted">{library.pending} unfinished {library.pending === 1 ? "upload" : "uploads"} may be using space without appearing in the library.</span>
+            <button className="btn-ghost !py-1.5 text-sm" disabled={clearing} onClick={clearPending}>{clearing ? "Clearing…" : "Clear old ones"}</button>
+          </div>
+        )}
+        {cleared && <p className="mt-3 text-sm text-muted">{cleared}</p>}
       </section>
 
       <p className="text-xs text-muted">

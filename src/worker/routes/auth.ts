@@ -30,16 +30,26 @@ auth.post("/login", async (c) => {
   const ok = await verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
 
   if (!user || !ok || user.disabled) {
-    const failures = (attempt?.failures ?? 0) + 1;
-    const lockedUntil = failures >= MAX_FAILURES ? now() + LOCK_SECONDS : 0;
+    // One atomic statement: parallel guesses each count, so they can't all slip under the limit together.
+    // Failures older than the lock window are forgotten.
+    const t = now();
+    const cutoff = t - LOCK_SECONDS;
     await c.env.DB.prepare(
-      `INSERT INTO login_attempts (key, failures, locked_until, updated_at) VALUES (?,?,?,?)
-       ON CONFLICT(key) DO UPDATE SET failures = excluded.failures, locked_until = excluded.locked_until, updated_at = excluded.updated_at`,
-    ).bind(key, lockedUntil ? 0 : failures, lockedUntil, now()).run();
+      `INSERT INTO login_attempts (key, failures, locked_until, updated_at) VALUES (?, 1, 0, ?)
+       ON CONFLICT(key) DO UPDATE SET
+         failures = CASE WHEN updated_at < ? THEN 1 WHEN failures + 1 >= ? THEN 0 ELSE failures + 1 END,
+         locked_until = CASE WHEN updated_at >= ? AND failures + 1 >= ? THEN ? ELSE locked_until END,
+         updated_at = excluded.updated_at`,
+    ).bind(key, t, cutoff, MAX_FAILURES, cutoff, MAX_FAILURES, t + LOCK_SECONDS).run();
     return c.json({ error: "Invalid email or password" }, 401);
   }
 
-  await c.env.DB.prepare("DELETE FROM login_attempts WHERE key = ?").bind(key).run();
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM login_attempts WHERE key = ?").bind(key),
+    // housekeeping: nothing else ever removes these
+    c.env.DB.prepare("DELETE FROM login_attempts WHERE updated_at < ?").bind(now() - 24 * 3600),
+    c.env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now()),
+  ]);
   await createSession(c, user.id);
   return c.json({ ok: true });
 });

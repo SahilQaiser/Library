@@ -17,6 +17,18 @@ app.use("*", async (c, next) => {
   c.res.headers.set("x-content-type-options", "nosniff");
 });
 app.use("*", originCheck);
+// Write endpoints take JSON only. A plain HTML form can't send application/json, so forged form posts
+// (text/plain, urlencoded, multipart) are refused even if everything else were bypassed. The two raw-file
+// upload routes are the only exception.
+const RAW_UPLOAD = /^\/api\/books\/[^/]+\/(file|cover)$/;
+app.use("/api/*", async (c, next) => {
+  const m = c.req.method;
+  if ((m === "POST" || m === "PUT" || m === "PATCH" || m === "DELETE") && !RAW_UPLOAD.test(new URL(c.req.url).pathname)) {
+    const hasBody = Number(c.req.header("content-length") ?? 0) > 0 || !!c.req.header("transfer-encoding");
+    if (hasBody && !/^application\/json\b/i.test(c.req.header("content-type") ?? "")) return c.json({ error: "Expected application/json" }, 415);
+  }
+  await next();
+});
 app.route("/api/auth", auth);
 app.route("/api/admin", admin);
 app.route("/api/books", books);
