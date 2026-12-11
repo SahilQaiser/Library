@@ -18,15 +18,33 @@ const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 const sortKey = (t: string) => t.toLowerCase().replace(/^(the|a|an)\s+/, "").trim();
 
 // ---------- loading ----------
-async function visibleBooks(c: C) {
+/**
+ * The books this viewer may see, limited to the ones that can belong to a group: books with a series name,
+ * plus books inside a bundle. Plain standalone books never take part in grouping, so they are not loaded.
+ * `scope.bundleIds` narrows it further to particular bundles (and `series: false` drops series books).
+ */
+type Scope = { bundleIds: string[]; series: boolean } | "grouped";
+async function visibleBooks(c: C, scope: Scope = "grouped") {
   const acc = canSeeSql(c.get("user"), "b");
+  const seriesCond = "(b.series IS NOT NULL AND TRIM(b.series) != '')";
+  const sc = scope === "grouped" || scope.bundleIds.length > 80 ? null : scope; // >80 would exceed D1's bound-parameter limit
+  let grouping: string;
+  const gArgs: unknown[] = [];
+  if (!sc) grouping = `(${seriesCond} OR b.id IN (SELECT book_id FROM bundle_books))`;
+  else {
+    const parts: string[] = [];
+    if (sc.series) parts.push(seriesCond);
+    if (sc.bundleIds.length) { parts.push(`b.id IN (SELECT book_id FROM bundle_books WHERE bundle_id IN (${sc.bundleIds.map(() => "?").join(",")}))`); gArgs.push(...sc.bundleIds); }
+    if (!parts.length) return [];
+    grouping = `(${parts.join(" OR ")})`;
+  }
   const { results } = await c.env.DB.prepare(
-    `SELECT b.id, b.title, b.sort_title, b.authors, b.series, b.series_index, b.description, b.language, b.publisher, b.format,
+    `SELECT b.id, b.title, b.sort_title, b.authors, b.series, b.series_index, b.language, b.publisher, b.format,
             b.size_bytes, b.visibility, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, b.added_at,
             COALESCE(p.percent, 0) AS percent
        FROM books b LEFT JOIN progress p ON p.book_id = b.id AND p.user_id = ?
-      WHERE b.status = 'ready' AND ${acc.sql}`,
-  ).bind(c.get("user").id, ...acc.args).all<any>();
+      WHERE b.status = 'ready' AND ${acc.sql} AND ${grouping}`,
+  ).bind(c.get("user").id, ...acc.args, ...gArgs).all<any>();
   return results.map((r) => ({ ...shape(r), percent: Number(r.percent), sortTitle: String(r.sort_title) }));
 }
 type VBook = Awaited<ReturnType<typeof visibleBooks>>[number];
@@ -68,7 +86,7 @@ function seriesGroup(key: string, books: VBook[]): Group {
 }
 
 async function loadGroup(c: C, ref: string, books?: VBook[]): Promise<Group | null> {
-  const all = books ?? (await visibleBooks(c));
+  const all = books ?? (await visibleBooks(c, ref.startsWith("series:") ? { bundleIds: [], series: true } : { bundleIds: [ref], series: false }));
   if (ref.startsWith("series:")) {
     const key = norm(ref.slice(7));
     const list = key ? all.filter((b) => b.series && norm(b.series) === key) : [];
@@ -112,9 +130,9 @@ export async function resolveBundleEntries(c: C, refs: string[]) {
   const out = new Map<string, ReturnType<typeof summarize>>();
   if (!refs.length) return out;
   const admin = c.get("user").role === "admin";
-  const books = await visibleBooks(c);
-  const vmap = new Map(books.map((b) => [b.id, b]));
   const wanted = new Set(refs);
+  const books = await visibleBooks(c, { bundleIds: refs.filter((r) => !r.startsWith("series:")), series: refs.some((r) => r.startsWith("series:")) });
+  const vmap = new Map(books.map((b) => [b.id, b]));
   for (const b of await explicitBundles(c)) {
     if (!wanted.has(b.id)) continue;
     const g = bundleGroup(b, vmap);
