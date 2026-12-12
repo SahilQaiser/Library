@@ -49,9 +49,19 @@ before(async () => {
     compatibilityDate: "2026-11-01", compatibilityFlags: ["nodejs_compat"],
     d1Databases: { DB: "test-db" }, r2Buckets: { BUCKET: "test-bucket" },
     serviceBindings: { ASSETS: async () => new Response("asset") },
-    // the metadata lookup talks to Open Library; tests answer in its place
+    bindings: { HARDCOVER_TOKEN: "hc-token", GOOGLE_BOOKS_KEY: "g-key" },
+    // the metadata lookup talks to outside services; tests answer in their place
     outboundService: async (req) => {
       const u = new URL(req.url);
+      if (u.hostname === "api.hardcover.app") {
+        assert.equal(req.headers.get("authorization"), "Bearer hc-token");
+        return Response.json({ data: { search: { results: { hits: [{ document: { title: "Zxlookup", author_names: ["Ann Author"], release_year: 1999, series_names: ["Zxsaga"], featured_series: { position: 2 }, description: "From Hardcover.", isbns: ["9780000000002"] } }] } } } });
+      }
+      if (u.hostname === "www.googleapis.com") {
+        assert.equal(u.searchParams.get("key"), "g-key");
+        if ((u.searchParams.get("q") ?? "").includes("Zxfail")) return new Response("quota", { status: 429 });
+        return Response.json({ items: [{ volumeInfo: { title: "Zxlookup", authors: ["Ann Author"], publisher: "G Pub", publishedDate: "1999-05-01", language: "en", description: "<p>From <b>Google</b>.</p>", industryIdentifiers: [{ type: "ISBN_13", identifier: "9780000000002" }] } }] });
+      }
       if (u.pathname === "/search.json") return Response.json({ docs: [{ key: "/works/OL1W", title: "Zxlookup", subtitle: "A Tale", author_name: ["Ann Author"], first_publish_year: 1999, publisher: ["Pub House"], language: ["eng"], isbn: ["9780000000002"], cover_i: 1 }, { key: "/bad/key", title: "Odd", language: ["eng", "fre"] }], _q: u.search });
       if (u.pathname === "/works/OL1W.json") return Response.json({ description: { value: "A long story." } });
       return new Response("nope", { status: 404 });
@@ -341,12 +351,23 @@ test("metadata lookup: uploaders only, input checked, results shaped", async () 
   assert.equal((await get(null, "/api/lookup?title=x")).status, 401);
   assert.equal((await get("uploader", "/api/lookup")).status, 400);
   const r = await (await get("uploader", "/api/lookup?title=Zxlookup&author=Ann")).json();
-  assert.equal(r.results[0].title, "Zxlookup: A Tale");
-  assert.deepEqual(r.results[0].authors, ["Ann Author"]);
-  assert.equal(r.results[0].language, "en");
-  assert.equal(r.results[0].key, "/works/OL1W");
-  assert.equal(r.results[1].language, null, "ambiguous languages are not guessed");
-  assert.equal(r.results[1].key, null, "an unexpected key is never passed on");
+  assert.deepEqual(r.results.map((x) => x.source), ["hardcover", "google", "openlibrary", "openlibrary"], "series-aware source first");
+  assert.equal(r.results[0].series, "Zxsaga");
+  assert.equal(r.results[0].seriesIndex, 2);
+  assert.equal(r.results[1].description, "From Google.", "markup is stripped from descriptions");
+  assert.equal(r.results[1].language, "en");
+  const ol = r.results[2];
+  assert.equal(ol.title, "Zxlookup: A Tale");
+  assert.deepEqual(ol.authors, ["Ann Author"]);
+  assert.equal(ol.language, "en");
+  assert.equal(ol.key, "/works/OL1W");
+  assert.equal(r.results[3].language, null, "ambiguous languages are not guessed");
+  assert.equal(r.results[3].key, null, "an unexpected key is never passed on");
+  // one source failing doesn't lose the others
+  const part = await (await get("uploader", "/api/lookup?title=Zxfail")).json();
+  assert.deepEqual(part.failed, ["google"]);
+  assert.ok(part.results.length > 0);
+  assert.deepEqual(await (await get("uploader", "/api/lookup/sources")).json(), { openlibrary: true, google: true, hardcover: true });
   const d = await (await get("uploader", "/api/lookup/description?key=/works/OL1W")).json();
   assert.equal(d.description, "A long story.");
   assert.equal((await get("uploader", "/api/lookup/description?key=/etc/passwd")).status, 400);

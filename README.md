@@ -26,6 +26,15 @@ npm run create-admin -- --email you@example.com --remote
 
 Then open the `*.workers.dev` URL and sign in. Add users under **Users** (they get a temporary password and must change it at first login).
 
+## Optional: richer metadata lookup
+
+"Find details online" always searches Open Library. Two more sources switch on when their keys are set as secrets:
+
+- **Hardcover** (series names and volume numbers): create a free account, copy your API token from the account's API page, then `npx wrangler secret put HARDCOVER_TOKEN`.
+- **Google Books** (descriptions): create an API key for the Books API in Google Cloud, then `npx wrangler secret put GOOGLE_BOOKS_KEY`. Google gives no free quota without a key.
+
+For local development put the same names in `.dev.vars` (`HARDCOVER_TOKEN=...`). Nothing breaks if a key is missing.
+
 ## Notes
 
 - Uploads go through the Worker (streamed straight into R2, no buffering) and are limited to **100 MB** per file on the free plan.

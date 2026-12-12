@@ -92,6 +92,7 @@ export default function BookDetail() {
                 {reset.isPending ? "Resetting…" : "Reset progress"}
               </button>
             )}
+            <a href={`https://www.goodreads.com/search?q=${encodeURIComponent([b.title, b.authors[0]].filter(Boolean).join(" "))}`} target="_blank" rel="noopener noreferrer" className="block py-1 text-center text-sm text-link hover:underline">Find on Goodreads ↗</a>
             <a href={`/files/${b.id}?download=1`} className="block py-1 text-center text-sm text-link hover:underline sm:hidden">Download file</a>
             {err && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{err}</p>}
           </div>
