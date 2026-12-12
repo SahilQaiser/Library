@@ -2,14 +2,14 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { requireReady, requireUploader } from "../auth/middleware";
 
-// Looks up book details so uploaders can fill in or correct metadata. Sources: Hardcover (series, newer books),
-// Google Books (descriptions), Open Library (broad, no key). Hardcover and Google Books need a key (see README / secrets).
+// Looks up book details so uploaders can fill in or correct metadata. Sources: Google Books (descriptions, needs a key)
+// and Open Library (broad, no key).
 // The lookups run here, not in the browser: members' devices never contact an outside service, and only the
 // title/author/ISBN that was typed is sent (nothing about the person or the library).
 export const lookup = new Hono<AppEnv>();
 lookup.use("*", requireReady, requireUploader);
 
-type Source = "hardcover" | "google" | "openlibrary";
+type Source = "google" | "openlibrary";
 interface Candidate {
   source: Source; key: string | null; title: string; authors: string[]; year: number | null; publisher: string | null;
   language: string | null; isbn: string | null; series: string | null; seriesIndex: number | null; description: string | null;
@@ -67,36 +67,10 @@ async function googleBooks(key: string, q: { title: string; author: string; isbn
   });
 }
 
-// ---- Hardcover (needs HARDCOVER_TOKEN): GraphQL search; knows series and volume numbers ----
-async function hardcover(token: string, q: { title: string; author: string; isbn: string }): Promise<Candidate[]> {
-  const term = q.isbn || [q.title, q.author].filter(Boolean).join(" ");
-  const res = await fetch("https://api.hardcover.app/v1/graphql", {
-    method: "POST", signal: timeout(),
-    headers: { ...UA, "content-type": "application/json", authorization: /^bearer /i.test(token) ? token : `Bearer ${token}` },
-    body: JSON.stringify({ query: "query($q: String!) { search(query: $q, query_type: \"Book\", per_page: 6, page: 1) { results } }", variables: { q: term } }),
-  });
-  if (!res.ok) throw new Error(`Hardcover ${res.status}`);
-  const data: any = await res.json();
-  if (data.errors?.length) throw new Error("Hardcover rejected the request");
-  let results = data?.data?.search?.results;
-  if (typeof results === "string") { try { results = JSON.parse(results); } catch { results = null; } }
-  return ((results?.hits ?? []) as any[]).slice(0, 6).map((h): Candidate => {
-    const d = h.document ?? {};
-    const pos = d.featured_series?.position ?? d.featured_series_position ?? null;
-    const idx = pos != null && Number.isFinite(Number(pos)) ? Number(pos) : null;
-    return {
-      source: "hardcover", key: null, title: clean([d.title, d.subtitle].filter(Boolean).join(": "), 500),
-      authors: (d.author_names ?? []).slice(0, 10).map((a: string) => clean(a)), year: Number.isInteger(d.release_year) ? d.release_year : yearOf(d.release_date),
-      publisher: null, language: null, isbn: d.isbns?.[0] ? clean(d.isbns[0], 20) : null,
-      series: clean(d.featured_series?.series?.name ?? d.series_names?.[0], 300) || null, seriesIndex: idx, description: text(d.description, 5000),
-    };
-  });
-}
-
 /** Which outside sources are set up (so the page can say so). */
-lookup.get("/sources", (c) => c.json({ openlibrary: true, google: !!c.env.GOOGLE_BOOKS_KEY, hardcover: !!c.env.HARDCOVER_TOKEN }));
+lookup.get("/sources", (c) => c.json({ openlibrary: true, google: !!c.env.GOOGLE_BOOKS_KEY }));
 
-/** GET /api/lookup?title=&author=&isbn= -> candidates from every configured source, best-informed first. */
+/** GET /api/lookup?title=&author=&isbn= -> candidates from every configured source, . */
 lookup.get("/", async (c) => {
   const title = clean(c.req.query("title"));
   const author = clean(c.req.query("author"));
@@ -104,7 +78,6 @@ lookup.get("/", async (c) => {
   if (!title && !isbn) return c.json({ error: "Enter a title or an ISBN" }, 400);
   const q = { title, author, isbn };
   const jobs: { source: Source; run: Promise<Candidate[]> }[] = [];
-  if (c.env.HARDCOVER_TOKEN) jobs.push({ source: "hardcover", run: hardcover(c.env.HARDCOVER_TOKEN, q) });
   if (c.env.GOOGLE_BOOKS_KEY) jobs.push({ source: "google", run: googleBooks(c.env.GOOGLE_BOOKS_KEY, q) });
   jobs.push({ source: "openlibrary", run: openLibrary(q) });
   const settled = await Promise.allSettled(jobs.map((j) => j.run));

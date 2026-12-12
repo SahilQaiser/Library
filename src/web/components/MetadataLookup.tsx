@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 
-type Source = "hardcover" | "google" | "openlibrary";
+type Source = "google" | "openlibrary";
 interface Candidate {
   source: Source; key: string | null; title: string; authors: string[]; year: number | null; publisher: string | null; language: string | null;
   isbn: string | null; series: string | null; seriesIndex: number | null; description: string | null;
 }
-const SOURCE_NAME: Record<Source, string> = { hardcover: "Hardcover", google: "Google Books", openlibrary: "Open Library" };
+const SOURCE_NAME: Record<Source, string> = { google: "Google Books", openlibrary: "Open Library" };
 export interface FoundDetails { title: string; authors: string[]; publisher: string | null; language: string | null; description: string | null; series: string | null; seriesIndex: number | null }
 
 /**
@@ -21,9 +21,9 @@ export default function MetadataLookup({ title, authors, onPick }: { title: stri
   const [results, setResults] = useState<Candidate[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState("");
-  const [sources, setSources] = useState<{ hardcover: boolean; google: boolean } | null>(null);
+  const [sources, setSources] = useState<{ google: boolean } | null>(null);
   const [failed, setFailed] = useState<Source[]>([]);
-  useEffect(() => { if (open && !sources) api<{ hardcover: boolean; google: boolean }>("/api/lookup/sources").then(setSources).catch(() => {}); }, [open, sources]);
+  useEffect(() => { if (open && !sources) api<{ google: boolean }>("/api/lookup/sources").then(setSources).catch(() => {}); }, [open, sources]);
 
   async function search() {
     setBusy("search"); setErr(""); setResults(null); setFailed([]);
@@ -58,7 +58,7 @@ export default function MetadataLookup({ title, authors, onPick }: { title: stri
         <input className="input" placeholder="or ISBN" inputMode="numeric" value={q.isbn} maxLength={20} onChange={(e) => setQ({ ...q, isbn: e.target.value })} aria-label="ISBN to look up" />
         <button type="button" className="btn !py-1.5" onClick={() => void search()} disabled={busy === "search" || (!q.title.trim() && !q.isbn.trim())}>{busy === "search" ? "Searching…" : "Search"}</button>
       </div>
-      <p className="mt-1 text-xs text-muted">Searching {["Hardcover", "Google Books", "Open Library"].filter((n) => n === "Open Library" || (n === "Hardcover" ? sources?.hardcover : sources?.google)).join(", ")}. Only the words above are sent. You can still edit everything before saving.{sources && (!sources.hardcover || !sources.google) ? ` (${[!sources.hardcover && "Hardcover", !sources.google && "Google Books"].filter(Boolean).join(" and ")} not set up.)` : ""}</p>
+      <p className="mt-1 text-xs text-muted">Searching {sources?.google ? "Google Books, " : ""}Open Library. Only the words above are sent. You can still edit everything before saving.{sources && !sources.google ? " (Google Books isn’t set up.)" : ""}</p>
       {err && <p role="alert" className="mt-2 text-red-700 dark:text-red-400">{err}</p>}
       {failed.length > 0 && results && <p className="mt-2 text-xs text-muted">{failed.map((f) => SOURCE_NAME[f]).join(", ")} didn’t answer; showing the rest.</p>}
       {results && results.length === 0 && <p className="mt-2 text-muted">No matches. Try fewer words, or the ISBN.</p>}

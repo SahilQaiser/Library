@@ -3,8 +3,7 @@ export interface Env {
   BUCKET: R2Bucket;
   ASSETS: Fetcher;
   // optional overrides for the storage page (defaults are the Cloudflare free-plan limits)
-  // optional keys for the metadata lookup (wrangler secret put ...); without them only Open Library is used
-  HARDCOVER_TOKEN?: string;
+  // optional keys for the metadata lookup (wrangler secret put ...); without it only Open Library is used
   GOOGLE_BOOKS_KEY?: string;
   R2_QUOTA_GB?: string;
   D1_QUOTA_MB?: string;
