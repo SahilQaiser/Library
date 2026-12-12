@@ -62,6 +62,7 @@ export async function clearOfflineData(): Promise<void> {
   if (typeof caches === "undefined") return;
   await Promise.all([caches.delete(BOOKS), caches.delete(API_CACHE)]).catch(() => {});
   localStorage.removeItem(QUEUE);
+  localStorage.removeItem("outbox.v1");
   localStorage.removeItem("auth.lastUser");
 }
 

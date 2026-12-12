@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { makeBook } from "../../../vendor/foliate-js/view.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,6 +7,7 @@ import { hardenBook } from "../lib/harden";
 import { readWithProgress } from "../lib/download";
 import { THEMES, FONTS, MARGINS, DEFAULTS, loadSettings, applySettings, deviceName, type Settings, type ThemeName } from "../lib/readerSettings";
 import { HL_COLORS } from "../lib/highlights";
+import { applyBookmarks, cancelQueuedBookmark, isLocal, runOrQueue, useOutbox } from "../lib/outbox";
 import { queuedProgress, sendProgress } from "../lib/offline";
 import { useBookSearch } from "../lib/useBookSearch";
 import { useHighlights } from "../lib/useHighlights";
@@ -325,22 +326,29 @@ export default function Reader() {
     queryKey: ["bookmarks", id],
     queryFn: () => api<{ bookmarks: Bookmark[] }>(`/api/bookmarks?bookId=${id}`),
   });
-  const marks = marksQ.data?.bookmarks ?? [];
+  const outbox = useOutbox(); // bookmarks made offline, not yet sent
+  const serverMarks = marksQ.data?.bookmarks;
+  const marks = useMemo(() => applyBookmarks(serverMarks ?? [], outbox, id), [serverMarks, outbox, id]);
   const reloadMarks = () => qc.invalidateQueries({ queryKey: ["bookmarks", id] });
   const isPdf = format === "pdf";
   const pageWord = isPdf ? "Page" : "≈ Page";
   const here = marks.filter((m) => isPdf && m.page && cur.current?.page ? m.page === cur.current.page : m.locator === cur.current?.locator || Math.abs(m.percent - percent) <= (cur.current?.tol ?? 0.004));
   const isMarked = here.length > 0;
   const addMark = useMutation({
-    mutationFn: () => api("/api/bookmarks", { method: "POST", json: {
-      bookId: id, locator: cur.current!.locator, percent: cur.current!.percent,
-      label: cur.current!.chapter, excerpt: cur.current!.excerpt,
-      page: cur.current!.page, pageTotal: cur.current!.pageTotal } }),
-    onSuccess: () => { reloadMarks(); setToast("Bookmark added"); },
+    mutationFn: () => {
+      const c = cur.current!;
+      const body = { locator: c.locator, percent: c.percent, label: c.chapter, excerpt: c.excerpt, page: c.page, pageTotal: c.pageTotal };
+      return runOrQueue({ t: "bm-add", cid: crypto.randomUUID(), bookId: id!, body, at: Math.floor(Date.now() / 1000) }, () => api("/api/bookmarks", { method: "POST", json: { bookId: id, ...body } }));
+    },
+    onSuccess: (r) => { reloadMarks(); setToast(r.queued ? "Bookmark added (will sync when you're online)" : "Bookmark added"); },
     onError: () => setToast("Couldn't save the bookmark. Check your connection."),
   });
   const delMark = useMutation({
-    mutationFn: (ids: string[]) => Promise.all(ids.map((x) => api(`/api/bookmarks/${x}`, { method: "DELETE" }))),
+    mutationFn: (ids: string[]) => Promise.all(ids.map((x) => {
+      // a bookmark that was only ever queued is simply forgotten
+      if (isLocal(x) && cancelQueuedBookmark(x.slice("local:".length))) return Promise.resolve();
+      return runOrQueue({ t: "bm-del", bookId: id!, id: x }, () => api(`/api/bookmarks/${x}`, { method: "DELETE" }));
+    })),
     onSuccess: () => { reloadMarks(); setToast("Bookmark removed"); },
     onError: () => setToast("Couldn't remove the bookmark. Check your connection."),
   });

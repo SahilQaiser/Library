@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { Overlayer } from "../../../vendor/foliate-js/overlayer.js";
 import { compare as compareCfi } from "../../../vendor/foliate-js/epubcfi.js";
+import { applyHighlights, isLocal, localHighlightId, runOrQueue, useOutbox } from "./outbox";
 import { HL_COLORS, type Highlight, type HlColor, type Selection } from "./highlights";
 
 /**
@@ -27,7 +28,9 @@ export function useHighlights({ bookId, viewRef, ready, onError }: {
     queryKey: ["highlights", bookId], queryFn: () => api<{ highlights: Highlight[] }>(`/api/highlights?bookId=${bookId}`),
     enabled: ready, retry: false,
   });
-  const list = q.data?.highlights ?? [];
+  const ops = useOutbox(); // changes made offline, not yet sent
+  const server = q.data?.highlights;
+  const list = useMemo(() => applyHighlights(server ?? [], ops, bookId), [server, ops, bookId]);
   listRef.current = list;
   const sorted = [...list].sort((a, b) => {
     const pa = parsePdf(a.cfi), pb = parsePdf(b.cfi);
@@ -40,23 +43,36 @@ export function useHighlights({ bookId, viewRef, ready, onError }: {
   const saveFailed = () => onError("Couldn't save the highlight. Check your connection.");
   const clearSelection = () => { sel?.doc.getSelection()?.removeAllRanges(); setSel(null); };
 
+  const post = (v: { cfi: string; text: string; color: HlColor }) => api<{ highlight: Highlight }>("/api/highlights", { method: "POST", json: { bookId, ...v } });
   const add = useMutation({
-    mutationFn: (v: { cfi: string; text: string; color: HlColor }) => api<{ highlight: Highlight }>("/api/highlights", { method: "POST", json: { bookId, ...v } }),
+    mutationFn: (v: { cfi: string; text: string; color: HlColor }) => runOrQueue({ t: "hl-add", bookId: bookId!, ...v, at: Math.floor(Date.now() / 1000) }, () => post(v)),
     onSuccess: () => { clearSelection(); reload(); },
     onError: saveFailed,
   });
   const addWithNote = useMutation({
-    mutationFn: (v: { cfi: string; text: string }) => api<{ highlight: Highlight }>("/api/highlights", { method: "POST", json: { bookId, color: "yellow", ...v } }),
-    onSuccess: ({ highlight }) => { clearSelection(); reload(); setActiveId(highlight.id); },
+    mutationFn: (v: { cfi: string; text: string }) => runOrQueue({ t: "hl-add", bookId: bookId!, ...v, color: "yellow", at: Math.floor(Date.now() / 1000) }, () => post({ ...v, color: "yellow" })),
+    onSuccess: (r, v) => { clearSelection(); reload(); setActiveId(r.queued ? localHighlightId(v.cfi) : r.value.highlight.id); },
     onError: saveFailed,
   });
   const patch = useMutation({
-    mutationFn: (v: { id: string; color?: HlColor; note?: string }) => api(`/api/highlights/${v.id}`, { method: "PATCH", json: { color: v.color, note: v.note } }),
+    mutationFn: async (v: { id: string; color?: HlColor; note?: string }) => {
+      const h = listRef.current.find((x) => x.id === v.id);
+      if (!h) return;
+      const op = { t: "hl-patch", bookId: bookId!, cfi: h.cfi, color: v.color, note: v.note } as const;
+      if (isLocal(v.id)) return runOrQueue(op, () => Promise.reject(new TypeError("queued")));
+      return runOrQueue(op, () => api(`/api/highlights/${v.id}`, { method: "PATCH", json: { color: v.color, note: v.note } }));
+    },
     onSuccess: () => reload(),
     onError: saveFailed,
   });
   const remove = useMutation({
-    mutationFn: (id: string) => api(`/api/highlights/${id}`, { method: "DELETE" }),
+    mutationFn: async (id: string) => {
+      const h = listRef.current.find((x) => x.id === id);
+      if (!h) return;
+      const op = { t: "hl-del", bookId: bookId!, cfi: h.cfi } as const;
+      if (isLocal(id)) return runOrQueue(op, () => Promise.reject(new TypeError("queued")));
+      return runOrQueue(op, () => api(`/api/highlights/${id}`, { method: "DELETE" }));
+    },
     onSuccess: () => { setActiveId(null); reload(); },
     onError: () => onError("Couldn't remove the highlight. Check your connection."),
   });

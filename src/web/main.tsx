@@ -6,6 +6,7 @@ import { AuthProvider } from "./lib/auth";
 import { ApiError } from "./lib/api";
 import App from "./App";
 import { replayProgress } from "./lib/offline";
+import { flushOutbox } from "./lib/outbox";
 import "./index.css";
 
 // Retry network blips and server errors a couple of times, but never a 4xx (retrying a 404 or 403 just delays the message).
@@ -29,5 +30,9 @@ createRoot(document.getElementById("root")!).render(
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => {}); });
 }
-window.addEventListener("online", () => { void replayProgress(); });
-void replayProgress();
+const syncNow = async () => {
+  void replayProgress();
+  if (await flushOutbox()) { void qc.invalidateQueries({ queryKey: ["bookmarks"] }); void qc.invalidateQueries({ queryKey: ["highlights"] }); }
+};
+window.addEventListener("online", () => { void syncNow(); });
+void syncNow();
