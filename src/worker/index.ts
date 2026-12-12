@@ -12,6 +12,7 @@ import { bundles } from "./routes/bundles";
 import { categories } from "./routes/categories";
 import { highlights } from "./routes/highlights";
 import { requests } from "./routes/requests";
+import { lookup } from "./routes/lookup";
 
 const app = new Hono<AppEnv>();
 
@@ -42,6 +43,7 @@ app.route("/api/bundles", bundles);
 app.route("/api/categories", categories);
 app.route("/api/highlights", highlights);
 app.route("/api/requests", requests);
+app.route("/api/lookup", lookup);
 app.route("/", files); // /files/:id, /covers/:id
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
 

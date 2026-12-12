@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type Book } from "../lib/api";
+import MetadataLookup from "./MetadataLookup";
 import CategoryPicker from "./CategoryPicker";
 
 /** Admin-only form to fix a book's details, e.g. series name and volume number so volumes group correctly. */
@@ -45,6 +46,7 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
   return (
     <form className="card mt-6 max-w-prose space-y-3 p-4" onSubmit={(e) => { e.preventDefault(); if (f.title.trim()) save.mutate(); }}>
       <h2 className="font-serif text-lg font-bold">Edit details</h2>
+      <MetadataLookup title={f.title} authors={f.authors} onPick={(d) => setF((x) => ({ ...x, title: d.title || x.title, authors: d.authors.length ? d.authors.join(", ") : x.authors, publisher: d.publisher ?? x.publisher, language: d.language ?? x.language, description: d.description ?? x.description }))} />
       <label className={field}><span className="text-muted">Title</span><input className="input" value={f.title} onChange={set("title")} maxLength={500} required /></label>
       <label className={field}><span className="text-muted">Authors (comma separated)</span><input className="input" value={f.authors} onChange={set("authors")} /></label>
       <div className="grid grid-cols-3 gap-3">

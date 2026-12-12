@@ -35,7 +35,7 @@ self.addEventListener("fetch", (e) => {
   }
 
   if (p.startsWith("/api/")) {
-    if (p.startsWith("/api/admin") || (p.startsWith("/api/auth/") && p !== "/api/auth/me")) return;
+    if (p.startsWith("/api/admin") || p.startsWith("/api/lookup") || (p.startsWith("/api/auth/") && p !== "/api/auth/me")) return;
     e.respondWith((async () => {
       const cache = await caches.open(API);
       try {
