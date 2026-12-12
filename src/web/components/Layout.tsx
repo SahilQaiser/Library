@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useDarkMode } from "../lib/theme";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../lib/api";
 import { useOnline } from "../lib/offline";
 
 function Menu({ label, children, align = "right" }: { label: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right" }) {
@@ -33,6 +35,8 @@ export default function Layout() {
   const [params] = useSearchParams();
   const [dark, setDark] = useDarkMode();
   const online = useOnline();
+  const openReqs = useQuery({ queryKey: ["requests-open"], queryFn: () => api<{ count: number }>("/api/requests/open-count"), enabled: user?.role === "admin" && online, refetchInterval: 120_000 });
+  const waiting = openReqs.data?.count ?? 0;
   // opened with no network: land on the saved books rather than a library that can't load
   useEffect(() => { if (!navigator.onLine && pathname === "/") nav("/offline", { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const q = pathname === "/" ? params.get("q") ?? "" : "";
@@ -56,6 +60,7 @@ export default function Layout() {
           <nav className="hidden items-center sm:flex">
             <NavLink to="/" end className={link}>My Books</NavLink>
             <NavLink to="/offline" className={link}>Offline</NavLink>
+            <NavLink to="/requests" className={link}>Request a book{waiting > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white">{waiting}</span>}</NavLink>
             {user?.canUpload && <NavLink to="/upload" className={link}>Upload</NavLink>}
           </nav>
           <div className="relative min-w-0 flex-1 sm:max-w-md sm:flex-none sm:basis-96">
@@ -96,6 +101,7 @@ export default function Layout() {
                   )}
                   <button className={`${item} sm:hidden`} onClick={() => { setDark(!dark); close(); }}>{dark ? "☀ Light mode" : "☾ Dark mode"}</button>
                   <Link to="/offline" className={`${item} sm:hidden`} onClick={close}>Saved for offline</Link>
+                  <Link to="/requests" className={`${item} sm:hidden`} onClick={close}>Request a book{waiting > 0 ? ` (${waiting})` : ""}</Link>
                   <Link to="/change-password" className={item} onClick={close}>Change password</Link>
                   <button className={item} onClick={async () => { close(); await logout(); nav("/login"); }}>Sign out</button>
                 </>
@@ -110,6 +116,9 @@ export default function Layout() {
         </div>
       )}
       <main className="mx-auto max-w-6xl px-5 py-8 sm:px-4 sm:py-6"><Outlet /></main>
+      <footer className="mx-auto max-w-6xl px-5 pb-10 pt-2 text-center text-sm text-muted sm:px-4">
+        Can’t find your favorite book? <Link to="/requests" className="text-link hover:underline">Request it here</Link>
+      </footer>
     </div>
   );
 }

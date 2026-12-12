@@ -10,6 +10,7 @@ import Bundle from "./pages/Bundle";
 import Upload from "./pages/Upload";
 import Users from "./pages/Users";
 import Storage from "./pages/Storage";
+import Requests from "./pages/Requests";
 import Offline from "./pages/Offline";
 import Categories from "./pages/Categories";
 
@@ -49,6 +50,7 @@ export default function App() {
             <Route path="/book/:id" element={<BookDetail />} />
             <Route path="/bundle/:ref" element={<Bundle />} />
             <Route path="/offline" element={<Offline />} />
+            <Route path="/requests" element={<Requests />} />
             <Route element={<Protected uploader />}>
               <Route path="/upload" element={<Upload />} />
             </Route>

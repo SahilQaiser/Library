@@ -301,3 +301,30 @@ test("resetting progress only clears the caller's own position", async () => {
   assert.equal((await (await get("member", `/api/progress/${BOOKS.pub.id}`)).json()).progress, null);
   assert.equal((await (await get("premium", `/api/progress/${BOOKS.pub.id}`)).json()).progress.percent, 0.7);
 });
+
+test("book requests: members see only their own; only admins answer or count them", async () => {
+  const mk = await send("member", "POST", "/api/requests", { title: "Zxwanted Book", author: "Someone" });
+  assert.equal(mk.status, 201);
+  assert.equal((await send("member", "POST", "/api/requests", { title: "   " })).status, 400);
+  const mine = (await (await get("member", "/api/requests")).json()).requests;
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].requester, undefined, "a member's own list doesn't need requester details");
+  // another member sees nothing of it, even when asking for everything
+  assert.deepEqual((await (await get("premium", "/api/requests?scope=all")).json()).requests, []);
+  assert.equal((await text(await get("premium", "/api/requests"))).includes("Zxwanted"), false);
+  // admin sees everyone's, with the requester
+  const all = (await (await get("admin", "/api/requests?scope=all")).json()).requests;
+  assert.equal(all.length, 1);
+  assert.ok(all[0].requester);
+  assert.equal((await (await get("admin", "/api/requests/open-count")).json()).count, 1);
+  assert.equal((await (await get("member", "/api/requests/open-count")).json()).count, 0);
+  const id = mine[0].id;
+  assert.equal((await send("member", "PATCH", `/api/requests/${id}`, { status: "added" })).status, 403);
+  assert.equal((await send("premium", "DELETE", `/api/requests/${id}`)).status, 404, "someone else can't withdraw it");
+  assert.equal((await send("admin", "PATCH", `/api/requests/${id}`, { status: "declined", adminNote: "Not available" })).status, 200);
+  const after = (await (await get("member", "/api/requests")).json()).requests[0];
+  assert.equal(after.status, "declined");
+  assert.equal(after.adminNote, "Not available");
+  assert.equal((await send("member", "DELETE", `/api/requests/${id}`)).status, 404, "only open requests can be withdrawn");
+  assert.equal((await send("admin", "DELETE", `/api/requests/${id}`)).status, 200);
+});

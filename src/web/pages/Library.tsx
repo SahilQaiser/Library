@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book, type BundleEntry, type Category } from "../lib/api";
 import { BundleCard, BundleRow } from "../components/BundleCard";
@@ -267,7 +267,7 @@ export default function Library() {
               </div>
             ) : (
               <div className="card px-6 py-14 text-center text-muted sm:p-10">
-                {q ? "No books match your search."
+                {q ? <>No books match your search. <Link to={`/requests?title=${encodeURIComponent(q)}`} className="font-medium text-link hover:underline">Request “{q}”</Link></>
                   : shelf.kind === "reading" ? "Nothing in progress. Open a book and it will show up here."
                   : shelf.kind === "read" ? "Books you finish will appear here."
                   : shelf.kind === "list" && one.isError ? "This list isn’t available. It may have been made private or deleted."
