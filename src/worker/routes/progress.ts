@@ -49,3 +49,9 @@ progress.put("/:bookId", async (c) => {
   ).bind(c.get("user").id, c.req.param("bookId"), locator, Math.min(Math.max(percent, 0), 1), String(b.device ?? "").slice(0, 80) || null, updatedAt).run();
   return c.json({ ok: true });
 });
+
+/** Start the book over: forget my reading position in it (bookmarks and highlights are kept). */
+progress.delete("/:bookId", async (c) => {
+  await c.env.DB.prepare("DELETE FROM progress WHERE user_id = ? AND book_id = ?").bind(c.get("user").id, c.req.param("bookId")).run();
+  return c.json({ ok: true });
+});

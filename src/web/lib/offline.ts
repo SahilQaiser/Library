@@ -89,6 +89,9 @@ type Queued = Record<string, { locator: string; percent: number; updatedAt: numb
 const readQueue = (): Queued => { try { return JSON.parse(localStorage.getItem(QUEUE) ?? "{}"); } catch { return {}; } };
 const writeQueue = (q: Queued) => { try { localStorage.setItem(QUEUE, JSON.stringify(q)); } catch { /* storage full: progress will sync next time */ } };
 
+/** Drop any reading position waiting to be sent for this book (it was just reset). */
+export function forgetQueuedProgress(bookId: string) { const q = readQueue(); if (q[bookId]) { delete q[bookId]; writeQueue(q); } }
+
 export const queuedProgress = (bookId: string) => readQueue()[bookId] ?? null;
 
 /** Send reading progress; if the network is unavailable, remember it and retry when it returns. */

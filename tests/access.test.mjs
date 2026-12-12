@@ -293,3 +293,11 @@ test("private highlights and progress belong to their owner only", async () => {
   assert.equal((await send("admin", "DELETE", `/api/highlights/${id}`)).status, 200); // deletes nothing: not theirs
   assert.equal((await (await get("grantee", `/api/highlights?bookId=${BOOKS.priv.id}`)).json()).highlights.length, 1);
 });
+
+test("resetting progress only clears the caller's own position", async () => {
+  await send("member", "PUT", `/api/progress/${BOOKS.pub.id}`, { locator: "x", percent: 0.4 });
+  await send("premium", "PUT", `/api/progress/${BOOKS.pub.id}`, { locator: "y", percent: 0.7 });
+  assert.equal((await send("member", "DELETE", `/api/progress/${BOOKS.pub.id}`)).status, 200);
+  assert.equal((await (await get("member", `/api/progress/${BOOKS.pub.id}`)).json()).progress, null);
+  assert.equal((await (await get("premium", `/api/progress/${BOOKS.pub.id}`)).json()).progress.percent, 0.7);
+});

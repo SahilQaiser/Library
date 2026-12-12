@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book, type BundleLink } from "../lib/api";
+import { forgetQueuedProgress } from "../lib/offline";
 import { useAuth } from "../lib/auth";
 import Cover from "../components/Cover";
 import ListPicker, { type ListInfo } from "../components/ListPicker";
@@ -42,6 +43,15 @@ export default function BookDetail() {
     onSuccess: () => { setErr(""); refreshLists(); },
     onError: (e: any) => setErr(e.message || "Couldn't update your list. Please try again."),
   });
+  const reset = useMutation({
+    mutationFn: () => api(`/api/progress/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      forgetQueuedProgress(id!);
+      setErr("");
+      for (const k of ["progress", "bundles", "bundle", "books"]) qc.invalidateQueries({ queryKey: [k] });
+    },
+    onError: (e: any) => setErr(e.message || "Couldn't reset your progress. Please try again."),
+  });
   const del = useMutation({
     mutationFn: () => api(`/api/books/${id}`, { method: "DELETE" }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["books"] }); qc.invalidateQueries({ queryKey: ["progress"] }); qc.invalidateQueries({ queryKey: ["bundles"] }); nav("/"); },
@@ -76,6 +86,12 @@ export default function BookDetail() {
               </div>
             </div>
             <OfflineButton book={b} />
+            {pct > 0 && (
+              <button className="block w-full py-1 text-center text-sm text-muted hover:underline" disabled={reset.isPending}
+                onClick={() => { if (confirm(`Reset your reading progress in "${b.title}" to 0%? Your bookmarks and highlights are kept.`)) reset.mutate(); }}>
+                {reset.isPending ? "Resetting…" : "Reset progress"}
+              </button>
+            )}
             <a href={`/files/${b.id}?download=1`} className="block py-1 text-center text-sm text-link hover:underline sm:hidden">Download file</a>
             {err && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{err}</p>}
           </div>
