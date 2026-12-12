@@ -35,12 +35,20 @@ export async function saveBook(book: Book, onProgress: (fraction: number) => voi
   if (book.hasCover) {
     try { const c = await fetch(`/covers/${book.id}`); if (c.ok) await cache.put(`/covers/${book.id}`, c); } catch { /* the book works without its cover */ }
   }
-  // load the pages the reader opens, so the service worker keeps a copy of each
-  await Promise.allSettled([
-    fetch(`/api/books/${book.id}`), fetch(`/api/progress/${book.id}`),
-    fetch(`/api/bookmarks?bookId=${book.id}`), fetch(`/api/highlights?bookId=${book.id}`),
+  // keep a copy of what the reader and the offline page ask for, so they work with no network
+  // (written here directly: the service worker may not control this page yet on a first visit)
+  await warmApi([
+    "/api/auth/me", `/api/books/${book.id}`, `/api/progress/${book.id}`,
+    `/api/bookmarks?bookId=${book.id}`, `/api/highlights?bookId=${book.id}`,
   ]);
   void navigator.storage?.persist?.(); // ask the browser not to clear saved books when space runs low
+}
+
+/** Fetch these read-only API paths and keep the answers for when the network is gone. */
+export async function warmApi(paths: string[]): Promise<void> {
+  if (typeof caches === "undefined") return;
+  const cache = await caches.open(API_CACHE);
+  await Promise.allSettled(paths.map(async (p) => { const r = await fetch(p); if (r.ok) await cache.put(p, r); }));
 }
 
 export async function removeBook(id: string): Promise<void> {
@@ -54,6 +62,7 @@ export async function clearOfflineData(): Promise<void> {
   if (typeof caches === "undefined") return;
   await Promise.all([caches.delete(BOOKS), caches.delete(API_CACHE)]).catch(() => {});
   localStorage.removeItem(QUEUE);
+  localStorage.removeItem("auth.lastUser");
 }
 
 export const useOnline = () => {

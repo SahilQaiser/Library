@@ -33,6 +33,8 @@ export default function Layout() {
   const [params] = useSearchParams();
   const [dark, setDark] = useDarkMode();
   const online = useOnline();
+  // opened with no network: land on the saved books rather than a library that can't load
+  useEffect(() => { if (!navigator.onLine && pathname === "/") nav("/offline", { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const q = pathname === "/" ? params.get("q") ?? "" : "";
 
   const search = (value: string) => {

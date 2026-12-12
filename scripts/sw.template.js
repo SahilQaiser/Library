@@ -28,7 +28,7 @@ self.addEventListener("fetch", (e) => {
 
   if ((p.startsWith("/files/") || p.startsWith("/covers/")) && !url.searchParams.has("download")) {
     e.respondWith((async () => {
-      const hit = await (await caches.open(BOOKS)).match(p);
+      const hit = await (await caches.open(BOOKS)).match(p, { ignoreVary: true });
       return hit ?? fetch(req);
     })());
     return;
@@ -43,7 +43,7 @@ self.addEventListener("fetch", (e) => {
         if (res.ok) cache.put(req, res.clone());
         return res;
       } catch {
-        return (await cache.match(req)) ?? Response.error();
+        return (await cache.match(req, { ignoreVary: true })) ?? Response.error();
       }
     })());
     return;
@@ -57,7 +57,7 @@ self.addEventListener("fetch", (e) => {
         if (res.ok) cache.put("/", res.clone());
         return res;
       } catch {
-        return (await cache.match("/")) ?? Response.error();
+        return (await cache.match("/", { ignoreVary: true })) ?? Response.error();
       }
     })());
     return;
@@ -66,7 +66,7 @@ self.addEventListener("fetch", (e) => {
   // built assets (hashed names never change) and everything else static: cache first, fill on first use
   e.respondWith((async () => {
     const cache = await caches.open(SHELL);
-    const hit = await cache.match(req);
+    const hit = await cache.match(req, { ignoreVary: true });
     if (hit) {
       if (!p.startsWith("/assets/")) fetch(req).then((r) => r.ok && cache.put(req, r)).catch(() => {}); // refresh unhashed files quietly
       return hit;
