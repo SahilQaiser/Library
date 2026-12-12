@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
+import { clearOfflineData } from "../lib/offline";
 import { api, type User } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
@@ -20,6 +21,7 @@ export default function Login() {
     setBusy(true); setError("");
     try {
       await api("/api/auth/login", { method: "POST", json: { email, password } });
+      await clearOfflineData(); // never show the previous person's saved pages
       const { user } = await api<{ user: User }>("/api/auth/me");
       qc.setQueryData(["me"], user);
       nav(user.mustChangePassword ? "/change-password" : "/", { replace: true });

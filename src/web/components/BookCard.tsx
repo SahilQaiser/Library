@@ -1,9 +1,11 @@
 import { Link } from "react-router-dom";
 import type { Book } from "../lib/api";
 import Cover from "./Cover";
+import { useSavedBooks } from "../lib/offline";
 import ListPicker from "./ListPicker";
 
 export default function BookCard({ book }: { book: Book }) {
+  const saved = useSavedBooks().ids.has(book.id);
   const pct = book.percent !== undefined ? Math.round(book.percent * 100) : null;
   return (
     <div className="group">
@@ -13,6 +15,7 @@ export default function BookCard({ book }: { book: Book }) {
           {book.visibility && book.visibility !== "public" && (
             <span className="absolute right-1.5 top-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[11px]" title={book.visibility === "premium" ? "Premium members only" : "Restricted"}>{book.visibility === "premium" ? "⭐" : "🔒"}</span>
           )}
+          {saved && <span className="absolute left-1.5 top-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[11px] text-white" title="Saved for offline reading">⤓</span>}
           <span className="absolute bottom-1.5 right-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-white">{book.format}</span>
         </Link>
         <div className="absolute bottom-1.5 left-1.5 z-10"><ListPicker bookId={book.id} title={book.title} compact /></div>

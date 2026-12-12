@@ -6,6 +6,7 @@ import { useAuth } from "../lib/auth";
 import Cover from "../components/Cover";
 import ListPicker, { type ListInfo } from "../components/ListPicker";
 import AccessPanel from "../components/AccessPanel";
+import OfflineButton from "../components/OfflineButton";
 import BookEditor from "../components/BookEditor";
 import { bundleHref } from "../components/BundleCard";
 
@@ -74,6 +75,7 @@ export default function BookDetail() {
                 <a href={`/files/${b.id}?download=1`} className="hidden text-sm text-link hover:underline sm:inline">Download</a>
               </div>
             </div>
+            <OfflineButton book={b} />
             <a href={`/files/${b.id}?download=1`} className="block py-1 text-center text-sm text-link hover:underline sm:hidden">Download file</a>
             {err && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{err}</p>}
           </div>

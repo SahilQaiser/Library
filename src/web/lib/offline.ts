@@ -1,0 +1,101 @@
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { notifyUnauthorized, type Book } from "./api";
+import { readWithProgress } from "./download";
+
+/**
+ * Offline reading. A book is "saved" when its file is in the `offline-books` cache; the service worker
+ * (scripts/sw.template.js) serves /files/:id and /covers/:id from there, and keeps the last good answer of
+ * read-only API calls so the library, book pages and reading progress still open without a network.
+ */
+const BOOKS = "offline-books";
+const API_CACHE = "api-cache";
+
+export const offlineSupported = () => typeof caches !== "undefined" && "serviceWorker" in navigator;
+
+export async function savedIds(): Promise<Set<string>> {
+  if (!offlineSupported()) return new Set();
+  const keys = await (await caches.open(BOOKS)).keys();
+  return new Set(keys.map((k) => new URL(k.url).pathname).filter((p) => p.startsWith("/files/")).map((p) => p.slice("/files/".length)));
+}
+
+/** Download a book (and its cover and details) onto this device. */
+export async function saveBook(book: Book, onProgress: (fraction: number) => void): Promise<void> {
+  const cache = await caches.open(BOOKS);
+  const res = await fetch(`/files/${book.id}`, { cache: "no-store" });
+  if (res.status === 401) { notifyUnauthorized(); throw new Error("Please sign in again"); }
+  if (!res.ok) throw new Error("Could not download the book");
+  const blob = await readWithProgress(res, book.sizeBytes, onProgress, () => false);
+  if (!blob) throw new Error("Download cancelled");
+  try {
+    await cache.put(`/files/${book.id}`, new Response(blob, { headers: { "content-type": res.headers.get("content-type") ?? "application/octet-stream" } }));
+  } catch {
+    throw new Error("Not enough storage space on this device");
+  }
+  if (book.hasCover) {
+    try { const c = await fetch(`/covers/${book.id}`); if (c.ok) await cache.put(`/covers/${book.id}`, c); } catch { /* the book works without its cover */ }
+  }
+  // load the pages the reader opens, so the service worker keeps a copy of each
+  await Promise.allSettled([
+    fetch(`/api/books/${book.id}`), fetch(`/api/progress/${book.id}`),
+    fetch(`/api/bookmarks?bookId=${book.id}`), fetch(`/api/highlights?bookId=${book.id}`),
+  ]);
+  void navigator.storage?.persist?.(); // ask the browser not to clear saved books when space runs low
+}
+
+export async function removeBook(id: string): Promise<void> {
+  const cache = await caches.open(BOOKS);
+  await cache.delete(`/files/${id}`);
+  await cache.delete(`/covers/${id}`);
+}
+
+/** Forget everything kept for offline use (signing out, or switching accounts). */
+export async function clearOfflineData(): Promise<void> {
+  if (typeof caches === "undefined") return;
+  await Promise.all([caches.delete(BOOKS), caches.delete(API_CACHE)]).catch(() => {});
+  localStorage.removeItem(QUEUE);
+}
+
+export const useOnline = () => {
+  const [on, setOn] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const up = () => setOn(true), down = () => setOn(false);
+    window.addEventListener("online", up); window.addEventListener("offline", down);
+    return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); };
+  }, []);
+  return on;
+};
+
+/** The set of saved book ids; `refresh` after saving or removing one. */
+export function useSavedBooks() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["offline-saved"], queryFn: savedIds, staleTime: Infinity, gcTime: Infinity, networkMode: "always" });
+  return { ids: q.data ?? new Set<string>(), loading: q.isLoading, refresh: () => qc.invalidateQueries({ queryKey: ["offline-saved"] }) };
+}
+
+// ---- reading progress that couldn't be sent (no network) is kept and sent later ----
+const QUEUE = "progress.queue";
+type Queued = Record<string, { locator: string; percent: number; updatedAt: number; device?: string }>;
+const readQueue = (): Queued => { try { return JSON.parse(localStorage.getItem(QUEUE) ?? "{}"); } catch { return {}; } };
+const writeQueue = (q: Queued) => { try { localStorage.setItem(QUEUE, JSON.stringify(q)); } catch { /* storage full: progress will sync next time */ } };
+
+export const queuedProgress = (bookId: string) => readQueue()[bookId] ?? null;
+
+/** Send reading progress; if the network is unavailable, remember it and retry when it returns. */
+export async function sendProgress(bookId: string, body: { locator: string; percent: number; updatedAt: number; device?: string }, keepalive = false) {
+  try {
+    const r = await fetch(`/api/progress/${bookId}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive });
+    if (r.status === 401) { notifyUnauthorized(); return; }
+    if (r.status >= 500) throw new Error("server");
+    const q = readQueue();
+    if (q[bookId] && q[bookId]!.updatedAt <= body.updatedAt) { delete q[bookId]; writeQueue(q); }
+  } catch {
+    const q = readQueue();
+    if (!q[bookId] || q[bookId]!.updatedAt <= body.updatedAt) { q[bookId] = body; writeQueue(q); }
+  }
+}
+
+export async function replayProgress() {
+  const q = readQueue();
+  for (const [id, body] of Object.entries(q)) await sendProgress(id, body);
+}

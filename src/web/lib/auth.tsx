@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { clearOfflineData } from "./offline";
 import { api, ApiError, setUnauthorizedHandler, type User } from "./api";
 
 interface Ctx { user: User | null; loading: boolean; failed: boolean; retry: () => void; refresh: () => Promise<void>; logout: () => Promise<void>; }
@@ -31,6 +32,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refresh: () => qc.invalidateQueries({ queryKey: ["me"] }),
     logout: async () => {
       await api("/api/auth/logout", { method: "POST" }).catch(() => {});
+      await clearOfflineData(); // saved books and cached pages belong to this account, not the next person on the device
       qc.clear();
       qc.setQueryData(["me"], null);
     },

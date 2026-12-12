@@ -7,6 +7,7 @@ import { hardenBook } from "../lib/harden";
 import { readWithProgress } from "../lib/download";
 import { THEMES, FONTS, MARGINS, DEFAULTS, loadSettings, applySettings, deviceName, type Settings, type ThemeName } from "../lib/readerSettings";
 import { HL_COLORS } from "../lib/highlights";
+import { queuedProgress, sendProgress } from "../lib/offline";
 import { useBookSearch } from "../lib/useBookSearch";
 import { useHighlights } from "../lib/useHighlights";
 import HighlightUI from "../components/HighlightUI";
@@ -100,10 +101,10 @@ export default function Reader() {
 
     const flush = (keepalive = false) => {
       if (!pending) return;
-      const body = JSON.stringify({ ...pending, device: deviceName() });
+      const body = { ...pending, device: deviceName() };
       pending = null;
       clearTimeout(timer);
-      fetch(`/api/progress/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body, keepalive }).then((r) => { if (r.status === 401) notifyUnauthorized(); }).catch(() => {});
+      void sendProgress(id!, body, keepalive); // kept for later if the network is down
     };
     const onHidden = () => { if (document.visibilityState === "hidden") flush(true); };
     document.addEventListener("visibilitychange", onHidden);
@@ -129,12 +130,15 @@ export default function Reader() {
         step("downloading");
         const bc = blobRef.current;
         const cached = bc && bc.id === id ? bc.blob : null;
-        const [{ book }, { progress }, res] = await Promise.all([
+        const [{ book }, { progress: serverProgress }, res] = await Promise.all([
           api(`/api/books/${id}`),
           api(`/api/progress/${id}`),
           cached ? Promise.resolve(null) : fetch(`/files/${id}`),
         ]);
         if (disposed) return;
+        // progress saved while offline and not yet sent may be newer than the server's
+        const queued = queuedProgress(id!);
+        const progress = queued && (!serverProgress || queued.updatedAt >= serverProgress.updatedAt) ? queued : serverProgress;
         if (res?.status === 401) notifyUnauthorized();
         if (res && !res.ok) throw new Error("Could not download the book");
         setTitle(book.title);

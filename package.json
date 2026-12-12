@@ -5,11 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/gen-sw.mjs",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "test": "vite build && node --test \"tests/*.test.mjs\"",
+    "test": "vite build && node scripts/gen-sw.mjs && node --test \"tests/*.test.mjs\"",
     "db:migrate:local": "wrangler d1 migrations apply library --local",
     "db:migrate:remote": "wrangler d1 migrations apply library --remote",
     "create-admin": "node scripts/create-admin.mjs"

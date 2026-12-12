@@ -5,11 +5,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider } from "./lib/auth";
 import { ApiError } from "./lib/api";
 import App from "./App";
+import { replayProgress } from "./lib/offline";
 import "./index.css";
 
 // Retry network blips and server errors a couple of times, but never a 4xx (retrying a 404 or 403 just delays the message).
 const qc = new QueryClient({
-  defaultOptions: { queries: { refetchOnWindowFocus: false, retry: (n, e) => n < 2 && !(e instanceof ApiError && e.status < 500) } },
+  defaultOptions: { mutations: { networkMode: "always" }, queries: { networkMode: "always", refetchOnWindowFocus: false, retry: (n, e) => n < 2 && !(e instanceof ApiError && e.status < 500) } },
 });
 
 createRoot(document.getElementById("root")!).render(
@@ -23,3 +24,10 @@ createRoot(document.getElementById("root")!).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+
+// offline support (production only: in development the service worker would hide your changes)
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => {}); });
+}
+window.addEventListener("online", () => { void replayProgress(); });
+void replayProgress();

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useDarkMode } from "../lib/theme";
+import { useOnline } from "../lib/offline";
 
 function Menu({ label, children, align = "right" }: { label: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right" }) {
   const [open, setOpen] = useState(false);
@@ -31,6 +32,7 @@ export default function Layout() {
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const [dark, setDark] = useDarkMode();
+  const online = useOnline();
   const q = pathname === "/" ? params.get("q") ?? "" : "";
 
   const search = (value: string) => {
@@ -51,6 +53,7 @@ export default function Layout() {
           </Link>
           <nav className="hidden items-center sm:flex">
             <NavLink to="/" end className={link}>My Books</NavLink>
+            <NavLink to="/offline" className={link}>Offline</NavLink>
             {user?.canUpload && <NavLink to="/upload" className={link}>Upload</NavLink>}
           </nav>
           <div className="relative min-w-0 flex-1 sm:max-w-md sm:flex-none sm:basis-96">
@@ -90,6 +93,7 @@ export default function Layout() {
                     </>
                   )}
                   <button className={`${item} sm:hidden`} onClick={() => { setDark(!dark); close(); }}>{dark ? "☀ Light mode" : "☾ Dark mode"}</button>
+                  <Link to="/offline" className={`${item} sm:hidden`} onClick={close}>Saved for offline</Link>
                   <Link to="/change-password" className={item} onClick={close}>Change password</Link>
                   <button className={item} onClick={async () => { close(); await logout(); nav("/login"); }}>Sign out</button>
                 </>
@@ -98,6 +102,11 @@ export default function Layout() {
           </div>
         </div>
       </header>
+      {!online && (
+        <div className="border-b border-amber-300 bg-amber-100 px-4 py-1.5 text-center text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+          You’re offline. <Link to="/offline" className="font-medium underline">Read your saved books</Link>
+        </div>
+      )}
       <main className="mx-auto max-w-6xl px-5 py-8 sm:px-4 sm:py-6"><Outlet /></main>
     </div>
   );
