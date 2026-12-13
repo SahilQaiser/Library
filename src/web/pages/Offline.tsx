@@ -41,7 +41,7 @@ export default function Offline() {
                 <div className="line-clamp-1 text-xs text-muted">{book ? `${book.authors.join(", ") || "Unknown author"} · ${book.format.toUpperCase()} · ${size(book.sizeBytes)}` : id}</div>
               </div>
               <Link to={`/read/${id}`} className="btn !px-3 !py-1.5 text-sm">Read</Link>
-              <button className="text-sm text-muted hover:underline" onClick={async () => { await removeBook(id); await saved.refresh(); }}>Remove</button>
+              <button className="min-h-10 px-2 text-sm text-muted hover:underline" onClick={async () => { await removeBook(id); await saved.refresh(); }}>Remove</button>
             </li>
           ))}
         </ul>

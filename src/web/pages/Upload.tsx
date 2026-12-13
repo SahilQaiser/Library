@@ -191,8 +191,8 @@ export default function Upload() {
               <span className={`shrink-0 ${color[i.status]}`}>{i.status === "error" || i.status === "duplicate" ? i.msg : i.status === "review" ? "ready to review" : i.status}</span>
             </div>
             {i.status === "review" && i.form && (
-              <div className="mt-3 flex gap-3">
-                {i.coverUrl ? <img src={i.coverUrl} alt="" className="h-28 w-20 shrink-0 rounded object-cover" /> : <div className="grid h-28 w-20 shrink-0 place-items-center rounded bg-sunken text-xs text-muted">No cover</div>}
+              <div className="mt-3 flex flex-col gap-3 sm:flex-row">
+                {i.coverUrl ? <img src={i.coverUrl} alt="" className="h-28 w-20 shrink-0 rounded object-cover" /> : <div className="grid h-16 w-full shrink-0 sm:h-28 sm:w-20 place-items-center rounded bg-sunken text-xs text-muted">No cover</div>}
                 <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
                   <div className="sm:col-span-2"><MetadataLookup title={i.form.title} authors={i.form.authors} onPick={(d) => setItems((xs) => xs.map((x) => (x.id === i.id && x.form ? { ...x, form: { ...x.form, title: d.title || x.form.title, authors: d.authors.length ? d.authors.join(", ") : x.form.authors, publisher: d.publisher ?? x.form.publisher, language: d.language ?? x.form.language, description: d.description ?? x.form.description, series: d.series ?? x.form.series, seriesIndex: d.seriesIndex != null ? String(d.seriesIndex) : x.form.seriesIndex } } : x)))} /></div>
                   <label className="sm:col-span-2"><span className="text-xs text-muted">Title</span><input className="input" value={i.form.title} maxLength={500} onChange={(e) => setField(i.id, "title", e.target.value)} /></label>
@@ -207,11 +207,10 @@ export default function Upload() {
               </div>
             )}
             {i.status === "review" && (
-              <div className="mt-2 flex gap-4">
-                <button className="text-link hover:underline" onClick={() => void startUploads([i.id])}>Upload</button>
-                {i.pct < 1 && <span className="text-xs text-muted">Sending file… {Math.round(i.pct * 100)}%</span>}
-                {i.pct >= 1 && <span className="text-xs text-muted">File sent, waiting for you to confirm.</span>}
-                <button className="text-muted hover:underline" onClick={() => discard(i.id)}>Remove</button>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button className="btn !py-2.5 sm:!py-1.5" onClick={() => void startUploads([i.id])}>Upload</button>
+                <button className="btn-ghost !py-2.5 sm:!py-1.5" onClick={() => discard(i.id)}>Remove</button>
+                <span className="w-full text-xs text-muted sm:w-auto">{i.pct < 1 ? `Sending file… ${Math.round(i.pct * 100)}%` : "File sent, waiting for you to confirm."}</span>
               </div>
             )}
             {i.status === "error" && i.file && (

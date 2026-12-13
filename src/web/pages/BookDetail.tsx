@@ -86,14 +86,16 @@ export default function BookDetail() {
               </div>
             </div>
             <OfflineButton book={b} />
-            {pct > 0 && (
-              <button className="block w-full py-1 text-center text-sm text-muted hover:underline" disabled={reset.isPending}
-                onClick={() => { if (confirm(`Reset your reading progress in "${b.title}" to 0%? Your bookmarks and highlights are kept.`)) reset.mutate(); }}>
-                {reset.isPending ? "Resetting…" : "Reset progress"}
-              </button>
-            )}
-            <a href={`https://www.goodreads.com/search?q=${encodeURIComponent([b.title, b.authors[0]].filter(Boolean).join(" "))}`} target="_blank" rel="noopener noreferrer" className="block py-1 text-center text-sm text-link hover:underline">Find on Goodreads ↗</a>
-            <a href={`/files/${b.id}?download=1`} className="block py-1 text-center text-sm text-link hover:underline sm:hidden">Download file</a>
+            <div className="flex gap-2 text-sm sm:block sm:space-y-1 [&>*]:flex [&>*]:min-h-11 [&>*]:flex-1 [&>*]:basis-0 [&>*]:items-center [&>*]:justify-center [&>*]:rounded-md [&>*]:border [&>*]:border-line [&>*]:bg-surface [&>*]:px-2 [&>*]:text-center [&>*]:leading-tight sm:[&>*]:min-h-0 sm:[&>*]:justify-start sm:[&>*]:border-0 sm:[&>*]:bg-transparent sm:[&>*]:px-0 sm:[&>*]:py-1 sm:[&>*]:text-left [&>*]:active:bg-sunken">
+              {pct > 0 && (
+                <button className="text-muted hover:underline" disabled={reset.isPending}
+                  onClick={() => { if (confirm(`Reset your reading progress in "${b.title}" to 0%? Your bookmarks and highlights are kept.`)) reset.mutate(); }}>
+                  {reset.isPending ? "Resetting…" : "↺ Reset progress"}
+                </button>
+              )}
+              <a href={`https://www.goodreads.com/search?q=${encodeURIComponent([b.title, b.authors[0]].filter(Boolean).join(" "))}`} target="_blank" rel="noopener noreferrer" className="text-link hover:underline">Goodreads ↗</a>
+              <a href={`/files/${b.id}?download=1`} className="text-link hover:underline sm:hidden">⤓ Download</a>
+            </div>
             {err && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{err}</p>}
           </div>
         </div>

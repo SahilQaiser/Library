@@ -506,13 +506,13 @@ export default function Reader() {
       <aside className={`absolute inset-y-0 left-0 z-40 flex w-80 max-w-[85%] flex-col border-r shadow-2xl transition-transform duration-200 ${panel === "toc" ? "translate-x-0" : "invisible -translate-x-full"}`}
              style={{ background: t.bg, color: t.fg, borderColor: `${t.fg}22` }}>
         <div className="flex items-center justify-between border-b px-3 py-3" style={{ borderColor: `${t.fg}22` }}>
-          <div className="flex gap-1">
+          <div className="flex min-w-0 gap-0 overflow-x-auto [&>button]:px-1.5 [&>button]:text-[13px]">
             <button className={`${btn} ${tab === "toc" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("toc")}>Contents</button>
             <button className={`${btn} ${tab === "marks" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("marks")}>Bookmarks{marks.length ? ` (${marks.length})` : ""}</button>
             <button className={`${btn} ${tab === "search" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("search")}>Search</button>
             {<button className={`${btn} ${tab === "hl" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("hl")}>Notes{hl.list.length ? ` (${hl.list.length})` : ""}</button>}
           </div>
-          <button className={btn} onClick={() => setPanel(null)} aria-label="Close">✕</button>
+          <button className={`${btn} ml-1 shrink-0`} onClick={() => setPanel(null)} aria-label="Close">✕</button>
         </div>
         {!!info.pageTotal && (
           <form onSubmit={goPage} className="flex items-center gap-2 border-b px-3 py-2 text-sm" style={{ borderColor: `${t.fg}22` }}>

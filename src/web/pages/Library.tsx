@@ -298,13 +298,15 @@ export default function Library() {
             )}
         </section>
       </div>
+      {selecting && <div className="h-36 sm:h-24" aria-hidden />}
       {selecting && (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-page/95 px-4 py-3 shadow-2xl backdrop-blur" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 text-sm">
             <strong>{picked.size} selected</strong>
             <button className="text-link hover:underline" onClick={() => setPicked(new Set(visibleIds))}>Select all {visibleIds.length} shown</button>
             {picked.size > 0 && <button className="text-muted hover:underline" onClick={() => setPicked(new Set())}>Clear</button>}
-            <span className="ml-auto flex flex-wrap items-center gap-2">
+            <button className="btn-ghost ml-auto !py-1.5 sm:order-last sm:ml-0" onClick={stopSelecting}>Done</button>
+            <span className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto [&>select]:min-w-0 [&>select]:flex-1 sm:[&>select]:flex-none">
               {(cats.data?.categories.length ?? 0) === 0 ? <span className="text-muted">No categories yet. An admin can create them first.</span> : (
                 <>
                   <select className="input !w-auto !py-1.5 text-sm" value="" disabled={!picked.size || bulk.isPending} aria-label="Add selected books to a category"
@@ -319,7 +321,6 @@ export default function Library() {
                   </select>
                 </>
               )}
-              <button className="btn-ghost !py-1.5" onClick={stopSelecting}>Done</button>
             </span>
             {note && <p role="status" className="w-full text-muted">{note}</p>}
           </div>

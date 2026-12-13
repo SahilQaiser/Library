@@ -10,7 +10,7 @@ export default function OfflineButton({ book }: { book: Book }) {
   const [err, setErr] = useState("");
   if (!offlineSupported()) return null;
   const isSaved = saved.ids.has(book.id);
-  const mb = (book.sizeBytes / 1048576).toFixed(book.sizeBytes < 10485760 ? 1 : 0);
+  const size = book.sizeBytes >= 1048576 ? `${(book.sizeBytes / 1048576).toFixed(book.sizeBytes < 10485760 ? 1 : 0)} MB` : `${Math.max(1, Math.round(book.sizeBytes / 1024))} KB`;
 
   async function save() {
     setBusy(true); setErr(""); setPct(0);
@@ -30,7 +30,7 @@ export default function OfflineButton({ book }: { book: Book }) {
       ) : (
         <button className="relative w-full overflow-hidden rounded-md border border-line bg-surface px-3 py-3 font-medium transition hover:bg-sunken disabled:opacity-80 sm:py-2" disabled={busy} onClick={() => void save()}>
           {busy && <span className="absolute inset-y-0 left-0 bg-accent/20" style={{ width: `${pct * 100}%` }} />}
-          <span className="relative">{busy ? `Saving… ${Math.round(pct * 100)}%` : `⤓ Save for offline · ${mb} MB`}</span>
+          <span className="relative">{busy ? `Saving… ${Math.round(pct * 100)}%` : `⤓ Save for offline · ${size}`}</span>
         </button>
       )}
       {err && <p role="alert" className="mt-1 text-sm text-red-700 dark:text-red-400">{err}</p>}
