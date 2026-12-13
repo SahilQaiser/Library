@@ -3,7 +3,13 @@ import type { BundleEntry } from "../lib/api";
 import Cover from "./Cover";
 import ListPicker from "./ListPicker";
 
-export const bundleHref = (ref: string) => `/bundle/${encodeURIComponent(ref)}`;
+// A series name can contain "/" or "?", and Cloudflare rewrites an encoded slash in a page address (a reload or shared
+// link would then break), so series are addressed by their name in URL-safe base64. Other refs are plain ids.
+const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64 = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
+export const bundleHref = (ref: string) => (ref.startsWith("series:") ? `/bundle/s.${b64(ref.slice(7))}` : `/bundle/${encodeURIComponent(ref)}`);
+/** The bundle ref for the `:ref` part of a /bundle/ address (older links used the plain ref). */
+export const refFromParam = (p: string) => { if (!p.startsWith("s.")) return p; try { return `series:${unb64(p.slice(2))}`; } catch { return p; } };
 const volumes = (n: number) => `${n} ${n === 1 ? "volume" : "volumes"}`;
 
 /** A stack of up to three covers, front cover first. */

@@ -3,9 +3,10 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book } from "../lib/api";
 import Cover from "../components/Cover";
-import { CoverStack } from "../components/BundleCard";
+import { CoverStack, refFromParam } from "../components/BundleCard";
 import AccessPanel from "../components/AccessPanel";
 import ListPicker from "../components/ListPicker";
+import DownloadZip from "../components/DownloadZip";
 
 interface Volume extends Book { label: string | null; position: number }
 interface Detail {
@@ -17,7 +18,7 @@ interface Detail {
 const vis = (v?: string) => (v === "premium" ? "⭐ Premium members" : v === "private" ? "🔒 Selected people" : "");
 
 export default function Bundle() {
-  const { ref = "" } = useParams();
+  const ref = refFromParam(useParams().ref ?? "");
   const [params, setParams] = useSearchParams();
   const editing = params.get("edit") === "1";
   const { data, isLoading, isError } = useQuery({
@@ -36,14 +37,15 @@ export default function Bundle() {
     <div>
       <Link to="/" className="mb-4 inline-block text-sm text-link hover:underline">← All books</Link>
       <div className="flex flex-col gap-8 sm:flex-row">
-        <div className="mx-auto w-44 shrink-0 space-y-3 sm:mx-0 sm:w-56">
+        <div className="mx-auto w-full max-w-64 shrink-0 space-y-3 sm:mx-0 sm:w-56">
           <CoverStack covers={volumes.slice(0, 3).map((v) => ({ id: v.id, title: v.title, hasCover: v.hasCover }))} />
           {next && (
             <Link to={`/read/${next.id}${q}`} className="btn w-full !py-2.5 text-base">
               {allRead ? "Read again from Vol. 1" : startedAny ? `Continue · ${next.label ?? `Volume ${next.position + 1}`}` : "Start reading"}
             </Link>
           )}
-          <ListPicker bundleRef={bundle.ref} title={bundle.title} />
+          <div className="[&_.btn-ghost]:w-full"><ListPicker bundleRef={bundle.ref} title={bundle.title} /></div>
+          <DownloadZip title={bundle.title} books={volumes} />
           {bundle.editable && !editing && <button className="btn-ghost w-full" onClick={() => setParams({ edit: "1" })}>Edit bundle</button>}
         </div>
 
