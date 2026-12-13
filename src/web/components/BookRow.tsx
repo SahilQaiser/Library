@@ -4,10 +4,12 @@ import Cover from "./Cover";
 import ListPicker from "./ListPicker";
 
 /** Compact table-style row for the "list" view. */
-export default function BookRow({ book }: { book: Book }) {
+export default function BookRow({ book, pick }: { book: Book; pick?: { on: boolean; toggle: () => void } }) {
   const pct = book.percent !== undefined ? Math.round(book.percent * 100) : null;
   return (
-    <div className="flex items-center gap-4 border-b border-line px-4 py-4 last:border-0 hover:bg-sunken/60 sm:gap-3 sm:px-3 sm:py-3">
+    <div className={`flex items-center gap-4 border-b border-line px-4 py-4 last:border-0 hover:bg-sunken/60 sm:gap-3 sm:px-3 sm:py-3 ${pick?.on ? "bg-accent/10" : ""}`}
+         onClickCapture={pick ? (e) => { e.preventDefault(); e.stopPropagation(); pick.toggle(); } : undefined}>
+      {pick && <input type="checkbox" className="h-5 w-5 shrink-0 accent-[var(--c-accent)]" checked={pick.on} readOnly aria-label={`Select ${book.title}`} />}
       <Link to={`/book/${book.id}`} className="w-12 shrink-0"><Cover book={book} className="!shadow-sm" /></Link>
       <div className="min-w-0 flex-1">
         <Link to={`/book/${book.id}`} className="line-clamp-2 font-semibold leading-snug text-link hover:underline">{book.title}{book.visibility && book.visibility !== "public" && <span className="ml-1.5 text-xs" title={book.visibility === "premium" ? "Premium members only" : "Restricted"}>{book.visibility === "premium" ? "⭐" : "🔒"}</span>}</Link>

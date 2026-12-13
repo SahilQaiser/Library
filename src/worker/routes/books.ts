@@ -235,6 +235,37 @@ books.put("/:id/categories", async (c) => {
   return c.json({ ok: true });
 });
 
+/**
+ * Add and/or remove categories on many books at once. Admins can change any book; uploaders only their own
+ * (other ids are skipped, not an error). Unknown ids are ignored, so nothing here can reveal whether a book exists.
+ */
+books.post("/bulk-categories", requireUploader, async (c) => {
+  const b = await c.req.json<{ bookIds?: unknown; add?: unknown; remove?: unknown }>().catch(() => ({}) as any);
+  const list = (v: unknown, max: number) => (Array.isArray(v) ? [...new Set(v.map(String))].slice(0, max) : []);
+  const bookIds = list(b.bookIds, 500), add = list(b.add, 20), remove = list(b.remove, 20);
+  if (!bookIds.length || (!add.length && !remove.length)) return c.json({ error: "Choose some books and a category" }, 400);
+  const me = c.get("user");
+  const chunks: string[][] = [];
+  for (let i = 0; i < bookIds.length; i += 50) chunks.push(bookIds.slice(i, i + 50)); // D1 allows 100 bound values per statement
+  const mark = (ids: string[]) => ids.map(() => "?").join(",");
+  const own = me.role === "admin" ? "" : " AND uploaded_by = ?";
+  const ownArgs = me.role === "admin" ? [] : [me.id];
+  // only books that exist, are published and that this person may change
+  const allowed: string[] = [];
+  for (const ch of chunks) {
+    const { results } = await c.env.DB.prepare(`SELECT id FROM books WHERE status = 'ready' AND id IN (${mark(ch)})${own}`).bind(...ch, ...ownArgs).all<{ id: string }>();
+    allowed.push(...results.map((r) => r.id));
+  }
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < allowed.length; i += 50) {
+    const ch = allowed.slice(i, i + 50);
+    for (const cid of add) stmts.push(c.env.DB.prepare(`INSERT OR IGNORE INTO book_categories (book_id, category_id) SELECT b.id, c.id FROM books b, categories c WHERE c.id = ? AND b.id IN (${mark(ch)})`).bind(cid, ...ch));
+    for (const cid of remove) stmts.push(c.env.DB.prepare(`DELETE FROM book_categories WHERE category_id = ? AND book_id IN (${mark(ch)})`).bind(cid, ...ch));
+  }
+  if (stmts.length) await c.env.DB.batch(stmts);
+  return c.json({ updated: allowed.length, skipped: bookIds.length - allowed.length });
+});
+
 /** The editable details in a request body, as SQL assignments (only fields that are present and valid). */
 function metaUpdates(b: any) {
   const sets: string[] = [];

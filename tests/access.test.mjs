@@ -367,3 +367,33 @@ test("metadata lookup: uploaders only, input checked, results shaped", async () 
   assert.equal((await get("uploader", "/api/lookup/description?key=/etc/passwd")).status, 400);
   assert.equal((await get("admin", "/api/lookup?isbn=978-0-00-000000-2")).status, 200);
 });
+
+test("bulk categories: admins change any book, uploaders only their own, members nothing", async () => {
+  await db.prepare(`INSERT INTO books (id, sha256, status, title, sort_title, authors, format, size_bytes, r2_key, uploaded_by, added_at, updated_at, visibility)
+                    VALUES ('bk-own-0009', ?, 'ready', 'Zxown Tome', 'zxown tome', '[]', 'epub', 5, 'books/own.epub', ?, ?, ?, 'public')`).bind(sha("own"), USERS.uploader.id, T, T).run();
+  await db.prepare("INSERT INTO categories (id, name, created_at) VALUES ('cat-2','Zxbulk',?)").bind(T).run();
+  const cats = async (id) => (await db.prepare("SELECT category_id FROM book_categories WHERE book_id = ?").bind(id).all()).results.map((r) => r.category_id).sort();
+  assert.equal((await send("member", "POST", "/api/books/bulk-categories", { bookIds: [BOOKS.pub.id], add: ["cat-2"] })).status, 403);
+  // uploader: own book changes, someone else's is skipped
+  const up = await (await send("uploader", "POST", "/api/books/bulk-categories", { bookIds: ["bk-own-0009", BOOKS.pub.id], add: ["cat-2"] })).json();
+  assert.deepEqual([up.updated, up.skipped], [1, 1]);
+  assert.deepEqual(await cats("bk-own-0009"), ["cat-2"]);
+  assert.ok(!(await cats(BOOKS.pub.id)).includes("cat-2"));
+  // admin: any ready book (not drafts), several categories added in one go, harmless repeats
+  const ad = await (await send("admin", "POST", "/api/books/bulk-categories", { bookIds: [BOOKS.pub.id, BOOKS.priv.id, BOOKS.draft.id, "no-such-book"], add: ["cat-2", "cat-1", "no-such-cat"] })).json();
+  assert.deepEqual([ad.updated, ad.skipped], [2, 2]);
+  assert.deepEqual(await cats(BOOKS.priv.id), ["cat-1", "cat-2"]);
+  assert.deepEqual(await cats(BOOKS.draft.id), []);
+  assert.equal((await send("admin", "POST", "/api/books/bulk-categories", { bookIds: [BOOKS.pub.id], add: ["cat-2"] })).status, 200);
+  // removing
+  await send("admin", "POST", "/api/books/bulk-categories", { bookIds: [BOOKS.pub.id, BOOKS.priv.id, "bk-own-0009"], remove: ["cat-2"] });
+  assert.ok(!(await cats(BOOKS.priv.id)).includes("cat-2"));
+  assert.deepEqual(await cats("bk-own-0009"), []);
+  assert.equal((await send("admin", "POST", "/api/books/bulk-categories", { bookIds: [], add: ["cat-2"] })).status, 400);
+  // more than D1's 100-value limit in one request still works
+  const many = Array.from({ length: 300 }, (_, i) => `bk-none-${i}`).concat(BOOKS.pub.id);
+  assert.equal((await send("admin", "POST", "/api/books/bulk-categories", { bookIds: many, add: ["cat-2"] })).status, 200);
+  await db.prepare("DELETE FROM books WHERE id = 'bk-own-0009'").run();
+  await db.prepare("DELETE FROM book_categories WHERE category_id = 'cat-2'").run();
+  await db.prepare("DELETE FROM categories WHERE id = 'cat-2'").run();
+});

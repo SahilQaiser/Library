@@ -4,12 +4,13 @@ import Cover from "./Cover";
 import { useSavedBooks } from "../lib/offline";
 import ListPicker from "./ListPicker";
 
-export default function BookCard({ book }: { book: Book }) {
+export default function BookCard({ book, pick }: { book: Book; pick?: { on: boolean; toggle: () => void } }) {
   const saved = useSavedBooks().ids.has(book.id);
   const pct = book.percent !== undefined ? Math.round(book.percent * 100) : null;
   return (
-    <div className="group">
-      <div className="relative">
+    <div className="group" onClickCapture={pick ? (e) => { e.preventDefault(); e.stopPropagation(); pick.toggle(); } : undefined}>
+      <div className={`relative ${pick?.on ? "rounded-md ring-4 ring-accent" : ""}`}>
+        {pick && <span className={`absolute left-1.5 top-1.5 z-20 grid h-6 w-6 place-items-center rounded-full border-2 text-sm font-bold ${pick.on ? "border-accent bg-accent text-white" : "border-white bg-black/50 text-transparent"}`} aria-hidden>✓</span>}
         <Link to={`/book/${book.id}`} className="block" tabIndex={-1} aria-hidden>
           <Cover book={book} className="transition group-hover:-translate-y-0.5 group-hover:shadow-xl" />
           {book.visibility && book.visibility !== "public" && (

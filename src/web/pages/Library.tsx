@@ -33,6 +33,9 @@ export default function Library() {
   const [sort, setSort] = useState<"title" | "added">("added");
   const [view, setView] = useState<"grid" | "list">(() => (localStorage.getItem("library.view") as "grid" | "list") || "grid");
   const [error, setError] = useState("");
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [note, setNote] = useState("");
   useEffect(() => { setError(""); }, [listId, status]); // a message about one shelf shouldn't follow you to another
   const [group, setGroup] = useState(() => localStorage.getItem("library.group") !== "off");
   const setGroupPersist = (v: boolean) => { setGroup(v); localStorage.setItem("library.group", v ? "on" : "off"); };
@@ -97,7 +100,7 @@ export default function Library() {
   const title = shelf.kind === "all" ? "All books" : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : (current?.name ?? "List");
   // volumes of a bundle/series are shown as one card (unless searching, or grouping is switched off)
   const bundleList = bundlesQ.data?.bundles ?? [];
-  const grouped = shelf.kind === "all" && !q && !uploader && !category && group && bundleList.length > 0;
+  const grouped = shelf.kind === "all" && !q && !uploader && !category && group && bundleList.length > 0 && !selecting;
   const uploaderName = useQuery({
     queryKey: ["users"], queryFn: () => api<{ users: { id: string; email: string; name: string | null }[] }>("/api/admin/users"),
     enabled: !!uploader && user?.role === "admin",
@@ -119,6 +122,20 @@ export default function Library() {
   const loading = source.isLoading || (shelf.kind === "all" && group && bundlesQ.isLoading);
   // a failed request is not an empty library: say so, and let the user retry
   const failedLoad = !loading && source.isError && !items?.length && !(shelf.kind === "list" && one.isError);
+  const canBulk = (user?.role === "admin" || user?.canUpload) && shelf.kind === "all";
+  const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const pickFor = (b: Book) => (selecting ? { on: picked.has(b.id), toggle: () => toggle(b.id) } : undefined);
+  const visibleIds = (items ?? []).flatMap((i) => (i.type === "book" ? [i.book.id] : []));
+  const bulk = useMutation({
+    mutationFn: (v: { add?: string[]; remove?: string[] }) => api<{ updated: number; skipped: number }>("/api/books/bulk-categories", { method: "POST", json: { bookIds: [...picked], ...v } }),
+    onSuccess: (r, v) => {
+      const name = (cats.data?.categories ?? []).find((c) => c.id === (v.add ?? v.remove)![0])?.name ?? "the category";
+      setNote(`${v.add ? "Added to" : "Removed from"} “${name}”: ${r.updated} book${r.updated === 1 ? "" : "s"}${r.skipped ? ` (${r.skipped} skipped, not yours to change)` : ""}.`);
+      for (const k of ["books", "categories", "book"]) qc.invalidateQueries({ queryKey: [k] });
+    },
+    onError: (e: any) => setNote(e.message),
+  });
+  const stopSelecting = () => { setSelecting(false); setPicked(new Set()); setNote(""); };
   const newBundle = async () => {
     const t = prompt("Title for the new bundle (e.g. the name of the whole work)");
     if (!t?.trim()) return;
@@ -238,6 +255,7 @@ export default function Library() {
                     <input type="checkbox" className="h-4 w-4 accent-[var(--c-accent)]" checked={group} onChange={(e) => setGroupPersist(e.target.checked)} /> Group volumes
                   </label>
                 ) : null}
+                {canBulk && <button className={`btn-ghost !py-2 text-sm sm:!py-1 ${selecting ? "!border-accent" : ""}`} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>{selecting ? "Done" : "☑ Select"}</button>}
                 {shelf.kind === "all" && user?.role === "admin" && <button className="btn-ghost !py-2 text-sm sm:!py-1" onClick={newBundle}>＋ Bundle</button>}
               </div>
               {shelf.kind === "all" && (
@@ -257,8 +275,8 @@ export default function Library() {
           {loading ? <p className="text-muted">Loading…</p>
             : items?.length ? (
               view === "grid"
-                ? <div className={grid}>{items.map((i) => (i.type === "book" ? <BookCard key={i.book.id} book={i.book} /> : <BundleCard key={i.entry.ref} entry={i.entry} />))}</div>
-                : <div className="card overflow-hidden">{items.map((i) => (i.type === "book" ? <BookRow key={i.book.id} book={i.book} /> : <BundleRow key={i.entry.ref} entry={i.entry} />))}</div>
+                ? <div className={grid}>{items.map((i) => (i.type === "book" ? <BookCard key={i.book.id} book={i.book} pick={pickFor(i.book)} /> : <BundleCard key={i.entry.ref} entry={i.entry} />))}</div>
+                : <div className="card overflow-hidden">{items.map((i) => (i.type === "book" ? <BookRow key={i.book.id} book={i.book} pick={pickFor(i.book)} /> : <BundleRow key={i.entry.ref} entry={i.entry} />))}</div>
             ) : failedLoad ? (
               <div role="alert" className="card px-6 py-12 text-center">
                 <p className="font-serif text-lg font-bold">We couldn’t load this just now</p>
@@ -277,6 +295,33 @@ export default function Library() {
             )}
         </section>
       </div>
+      {selecting && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-page/95 px-4 py-3 shadow-2xl backdrop-blur" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            <strong>{picked.size} selected</strong>
+            <button className="text-link hover:underline" onClick={() => setPicked(new Set(visibleIds))}>Select all {visibleIds.length} shown</button>
+            {picked.size > 0 && <button className="text-muted hover:underline" onClick={() => setPicked(new Set())}>Clear</button>}
+            <span className="ml-auto flex flex-wrap items-center gap-2">
+              {(cats.data?.categories.length ?? 0) === 0 ? <span className="text-muted">No categories yet. An admin can create them first.</span> : (
+                <>
+                  <select className="input !w-auto !py-1.5 text-sm" value="" disabled={!picked.size || bulk.isPending} aria-label="Add selected books to a category"
+                    onChange={(e) => e.target.value && bulk.mutate({ add: [e.target.value] })}>
+                    <option value="">＋ Add to category…</option>
+                    {cats.data!.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                  <select className="input !w-auto !py-1.5 text-sm" value="" disabled={!picked.size || bulk.isPending} aria-label="Remove selected books from a category"
+                    onChange={(e) => e.target.value && bulk.mutate({ remove: [e.target.value] })}>
+                    <option value="">− Remove from category…</option>
+                    {cats.data!.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </>
+              )}
+              <button className="btn-ghost !py-1.5" onClick={stopSelecting}>Done</button>
+            </span>
+            {note && <p role="status" className="w-full text-muted">{note}</p>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
