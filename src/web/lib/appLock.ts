@@ -22,8 +22,14 @@ const HIDDEN = "applock.hidden";
 
 // ---- locked state, shared with the lock screen ----
 let locked = false;
+let who = ""; // the account being watched
 const subs = new Set<() => void>();
-const setLocked = (v: boolean) => { if (locked !== v) { locked = v; subs.forEach((s) => s()); } };
+const flagKey = (u: string) => `applock.locked.${u}`;
+// the locked state is also kept on disk, so reloading the page can't be used to get past the lock
+const setLocked = (v: boolean) => {
+  if (who) { if (v) localStorage.setItem(flagKey(who), "1"); else localStorage.removeItem(flagKey(who)); }
+  if (locked !== v) { locked = v; subs.forEach((s) => s()); }
+};
 export const useLocked = () => useSyncExternalStore((s) => { subs.add(s); return () => { subs.delete(s); }; }, () => locked);
 export const lockNow = () => setLocked(true);
 
@@ -55,6 +61,7 @@ export function setTimeoutMinutes(userId: string, timeout: number) {
 export function removeLock(userId: string) {
   localStorage.removeItem(cfgKey(userId));
   localStorage.removeItem(failKey(userId));
+  localStorage.removeItem(flagKey(userId));
   setLocked(false);
 }
 
@@ -79,14 +86,15 @@ export const unlock = () => { localStorage.removeItem(HIDDEN); setLocked(false);
 
 /** Start watching the page for this account; returns a stop function. Locks when the app was left long enough. */
 export function startWatching(userId: string): () => void {
+  who = userId;
   const cfg = () => getConfig(userId);
   const away = () => { const t = Number(localStorage.getItem(HIDDEN) ?? 0); return t ? Date.now() - t : Infinity; };
   const shouldLock = () => { const c = cfg(); return !!c && away() >= c.timeout * 60_000; };
-  setLocked(!!cfg() && shouldLock()); // opening the app counts as coming back to it
+  setLocked(!!cfg() && (localStorage.getItem(flagKey(userId)) === "1" || shouldLock())); // opening the app counts as coming back to it
   const onHide = () => { if (document.visibilityState === "hidden" && cfg() && !locked) localStorage.setItem(HIDDEN, String(Date.now())); };
   const onShow = () => { if (document.visibilityState === "visible" && cfg() && !locked && localStorage.getItem(HIDDEN) && shouldLock()) setLocked(true); };
   const onVis = () => (document.visibilityState === "hidden" ? onHide() : onShow());
   document.addEventListener("visibilitychange", onVis);
   window.addEventListener("pagehide", onHide);
-  return () => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener("pagehide", onHide); };
+  return () => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener("pagehide", onHide); who = ""; };
 }
