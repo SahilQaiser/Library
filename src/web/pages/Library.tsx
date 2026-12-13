@@ -100,7 +100,7 @@ export default function Library() {
   const title = shelf.kind === "all" ? "All books" : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : (current?.name ?? "List");
   // volumes of a bundle/series are shown as one card (unless searching, or grouping is switched off)
   const bundleList = bundlesQ.data?.bundles ?? [];
-  const grouped = shelf.kind === "all" && !q && !uploader && !category && group && bundleList.length > 0 && !selecting;
+  const grouped = shelf.kind === "all" && !q && group && bundleList.length > 0 && !selecting;
   const uploaderName = useQuery({
     queryKey: ["users"], queryFn: () => api<{ users: { id: string; email: string; name: string | null }[] }>("/api/admin/users"),
     enabled: !!uploader && user?.role === "admin",
@@ -110,8 +110,11 @@ export default function Library() {
     const covered = new Set(bundleList.flatMap((b) => b.memberIds));
     const key = (i: Item) => (i.type === "book" ? i.book.title : i.entry.title);
     const added = (i: Item) => (i.type === "book" ? i.book.addedAt : i.entry.addedAt);
+    // with a category or uploader filter, show a bundle when any of its volumes matches, and its other matching books loose
+    const filtered = !!category || !!uploader;
+    const matching = new Set((all.data?.books ?? []).map((b) => b.id));
     items = all.data
-      ? [...bundleList.map((entry): Item => ({ type: "bundle", entry })), ...all.data.books.filter((b) => !covered.has(b.id)).map((book): Item => ({ type: "book", book }))]
+      ? [...bundleList.filter((e) => !filtered || e.memberIds.some((id) => matching.has(id))).map((entry): Item => ({ type: "bundle", entry })), ...all.data.books.filter((b) => !covered.has(b.id)).map((book): Item => ({ type: "book", book }))]
           .sort((a, b) => (sort === "added" ? added(b) - added(a) : sortName(key(a)).localeCompare(sortName(key(b)))))
       : undefined;
   } else if (shelf.kind === "list") {
