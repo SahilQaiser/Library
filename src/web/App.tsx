@@ -12,6 +12,8 @@ import Users from "./pages/Users";
 import Storage from "./pages/Storage";
 import Requests from "./pages/Requests";
 import Offline from "./pages/Offline";
+import Settings from "./pages/Settings";
+import AppLock from "./components/AppLock";
 import Categories from "./pages/Categories";
 
 const Reader = lazy(() => import("./pages/Reader")); // keeps foliate-js out of the main bundle
@@ -40,6 +42,7 @@ function Protected({ admin = false, uploader = false }: { admin?: boolean; uploa
 export default function App() {
   return (
     <Suspense fallback={<div className="p-8 text-muted">Loading…</div>}>
+      <AppLock />
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/change-password" element={<ChangePassword />} />
@@ -50,6 +53,7 @@ export default function App() {
             <Route path="/book/:id" element={<BookDetail />} />
             <Route path="/bundle/:ref" element={<Bundle />} />
             <Route path="/offline" element={<Offline />} />
+            <Route path="/settings" element={<Settings />} />
             <Route path="/requests" element={<Requests />} />
             <Route element={<Protected uploader />}>
               <Route path="/upload" element={<Upload />} />

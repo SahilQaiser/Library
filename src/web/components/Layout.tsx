@@ -4,6 +4,7 @@ import { useAuth } from "../lib/auth";
 import { useDarkMode } from "../lib/theme";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
+import { lockEnabled, lockNow, removeLock } from "../lib/appLock";
 import { useOnline } from "../lib/offline";
 
 function Menu({ label, children, align = "right" }: { label: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right" }) {
@@ -102,8 +103,10 @@ export default function Layout() {
                   <button className={`${item} sm:hidden`} onClick={() => { setDark(!dark); close(); }}>{dark ? "☀ Light mode" : "☾ Dark mode"}</button>
                   <Link to="/offline" className={`${item} sm:hidden`} onClick={close}>Saved for offline</Link>
                   <Link to="/requests" className={`${item} sm:hidden`} onClick={close}>Request a book{waiting > 0 ? ` (${waiting})` : ""}</Link>
+                  {user && lockEnabled(user.id) && <button className={item} onClick={() => { close(); lockNow(); }}>🔒 Lock now</button>}
+                  <Link to="/settings" className={item} onClick={close}>Settings (PIN lock)</Link>
                   <Link to="/change-password" className={item} onClick={close}>Change password</Link>
-                  <button className={item} onClick={async () => { close(); await logout(); nav("/login"); }}>Sign out</button>
+                  <button className={item} onClick={async () => { close(); if (user) removeLock(user.id); await logout(); nav("/login"); }}>Sign out</button>
                 </>
               )}
             </Menu>

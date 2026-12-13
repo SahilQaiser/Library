@@ -43,8 +43,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await api("/api/auth/logout", { method: "POST" }).catch(() => {});
       localStorage.removeItem(LAST_USER);
       await clearOfflineData(); // saved books and cached pages belong to this account, not the next person on the device
-      qc.clear();
+      // sign the UI out first, then drop everything else cached for this person (clearing "me" itself would detach the provider)
       qc.setQueryData(["me"], null);
+      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
     },
   };
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
