@@ -75,26 +75,25 @@ export default function BookDetail() {
           <div className="col-start-1 row-start-1"><Cover book={b} className="!shadow-xl" /></div>
           <div className="col-span-2 row-start-2 space-y-3 sm:col-auto sm:row-auto">
             <Link to={`/read/${b.id}${rq}`} className="btn w-full !py-3 text-base sm:!py-2.5">{pct > 0 ? `Continue reading · ${pct}%` : "Read now"}</Link>
-            <div className="grid grid-cols-2 gap-3 sm:block sm:space-y-3 [&_.btn-ghost]:w-full sm:[&_.btn-ghost]:w-auto">
+            <div className="grid grid-cols-2 gap-3 sm:block sm:space-y-3 [&_.btn-ghost]:w-full">
               <button className={`w-full rounded-md border px-3 py-3 font-medium transition sm:py-2 ${want?.has ? "border-accent bg-accent/10 text-accent" : "border-line bg-surface hover:bg-sunken"}`}
                 disabled={toggleWant.isPending} onClick={() => toggleWant.mutate()}>
                 {want?.has ? "✓ Want to Read" : "Want to Read"}
               </button>
-              <div className="flex items-center justify-between gap-2 [&>div]:flex-1 sm:[&>div]:flex-none">
+              <div className="[&>div]:w-full">
                 <ListPicker bookId={b.id} title={b.title} />
-                <a href={`/files/${b.id}?download=1`} className="hidden text-sm text-link hover:underline sm:inline">Download</a>
               </div>
             </div>
             <OfflineButton book={b} />
-            <div className="flex gap-2 text-sm sm:block sm:space-y-1 [&>*]:flex [&>*]:min-h-11 [&>*]:flex-1 [&>*]:basis-0 [&>*]:items-center [&>*]:justify-center [&>*]:rounded-md [&>*]:border [&>*]:border-line [&>*]:bg-surface [&>*]:px-2 [&>*]:text-center [&>*]:leading-tight sm:[&>*]:min-h-0 sm:[&>*]:justify-start sm:[&>*]:border-0 sm:[&>*]:bg-transparent sm:[&>*]:px-0 sm:[&>*]:py-1 sm:[&>*]:text-left [&>*]:active:bg-sunken">
+            <div className="grid grid-flow-col auto-cols-fr gap-2 text-sm sm:gap-1.5 sm:text-[11px] [&>*]:flex [&>*]:min-h-11 [&>*]:items-center [&>*]:justify-center [&>*]:rounded-md [&>*]:border [&>*]:border-line [&>*]:bg-surface [&>*]:px-1 sm:[&>*]:px-0.5 [&>*]:text-center [&>*]:leading-tight sm:[&>*]:min-h-9 [&>*]:active:bg-sunken hover:[&>*]:bg-sunken">
               {pct > 0 && (
-                <button className="text-muted hover:underline" disabled={reset.isPending} aria-label="Reset progress" title="Reset progress"
+                <button className="text-muted" disabled={reset.isPending} aria-label="Reset progress" title="Reset progress"
                   onClick={() => { if (confirm(`Reset your reading progress in "${b.title}" to 0%? Your bookmarks and highlights are kept.`)) reset.mutate(); }}>
                   {reset.isPending ? "Resetting…" : "↺ Reset"}
                 </button>
               )}
-              <a href={`https://www.goodreads.com/search?q=${encodeURIComponent([b.title, b.authors[0]].filter(Boolean).join(" "))}`} target="_blank" rel="noopener noreferrer" className="text-link hover:underline">Goodreads ↗</a>
-              <a href={`/files/${b.id}?download=1`} className="text-link hover:underline sm:hidden">⤓ Download</a>
+              <a href={`https://www.goodreads.com/search?q=${encodeURIComponent([b.title, b.authors[0]].filter(Boolean).join(" "))}`} target="_blank" rel="noopener noreferrer" className="text-link">Goodreads<span className="sm:hidden">&nbsp;↗</span></a>
+              <a href={`/files/${b.id}?download=1`} className="text-link">⤓ Download</a>
             </div>
             {err && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{err}</p>}
           </div>
