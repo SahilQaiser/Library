@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useDarkMode } from "../lib/theme";
@@ -45,6 +45,15 @@ export default function Layout() {
   // opened with no network: land on the saved books rather than a library that can't load
   useEffect(() => { if (!navigator.onLine && pathname === "/") nav("/offline", { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const q = pathname === "/" ? params.get("q") ?? "" : "";
+  // Like an Android app: a main destination starts a fresh stack, so Back from it leaves instead of walking back through every page visited
+  const top = (to: string, then?: () => void) => (e: MouseEvent<HTMLElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault(); then?.();
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (idx <= 0) { nav(to, { replace: true }); return; }
+    window.addEventListener("popstate", () => nav(to, { replace: true }), { once: true });
+    window.history.go(-idx);
+  };
 
   const search = (value: string) => {
     const next = new URLSearchParams(pathname === "/" ? params : undefined);
@@ -58,15 +67,15 @@ export default function Layout() {
     <div className="min-h-full">
       <header className="sticky top-0 z-20 border-b border-line bg-page">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-3 sm:gap-4 sm:px-4 sm:py-2.5">
-          <Link to="/" className="flex shrink-0 items-center gap-2 font-serif text-xl font-bold tracking-tight">
+          <Link to="/" onClick={top("/")} className="flex shrink-0 items-center gap-2 font-serif text-xl font-bold tracking-tight">
             <img src="/icon.svg" alt="" width={28} height={28} className="h-7 w-7 rounded-md" />
             <span className="hidden sm:inline">Library</span>
           </Link>
           <nav className="hidden items-center sm:flex">
-            <NavLink to="/" end className={link}>My Books</NavLink>
-            <NavLink to="/offline" className={link}>Offline</NavLink>
-            <NavLink to="/requests" className={link}>Request a book{waiting > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white">{waiting}</span>}</NavLink>
-            {user?.canUpload && <NavLink to="/upload" className={link}>Upload</NavLink>}
+            <NavLink to="/" end onClick={top("/")} className={link}>My Books</NavLink>
+            <NavLink to="/offline" onClick={top("/offline")} className={link}>Offline</NavLink>
+            <NavLink to="/requests" onClick={top("/requests")} className={link}>Request a book{waiting > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white">{waiting}</span>}</NavLink>
+            {user?.canUpload && <NavLink to="/upload" onClick={top("/upload")} className={link}>Upload</NavLink>}
           </nav>
           <div className="relative min-w-0 flex-1 sm:max-w-md sm:flex-none sm:basis-96">
             <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted">⌕</span>
@@ -96,8 +105,8 @@ export default function Layout() {
                 <>
                   <div className="border-b border-line px-5 py-2 text-sm text-muted sm:px-4 sm:text-xs">{user?.name && <div className="font-semibold text-ink sm:hidden">{user.name}</div>}{user?.email}</div>
                   <div className={heading}>Library</div>
-                  <Link to="/offline" className={`${item} sm:hidden`} onClick={close}>Saved for offline</Link>
-                  <Link to="/requests" className={`${item} sm:hidden`} onClick={close}>Request a book{waiting > 0 ? ` (${waiting})` : ""}</Link>
+                  <Link to="/offline" className={`${item} sm:hidden`} onClick={top("/offline", close)}>Saved for offline</Link>
+                  <Link to="/requests" className={`${item} sm:hidden`} onClick={top("/requests", close)}>Request a book{waiting > 0 ? ` (${waiting})` : ""}</Link>
                   {user?.canUpload && user.role !== "admin" && <Link to="/upload" className={item} onClick={close}>Upload books</Link>}
                   {user?.role === "admin" && (
                     <>

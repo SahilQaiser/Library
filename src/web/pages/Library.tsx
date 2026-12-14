@@ -41,7 +41,8 @@ export default function Library() {
   const [group, setGroup] = useState(() => localStorage.getItem("library.group") !== "off");
   const setGroupPersist = (v: boolean) => { setGroup(v); localStorage.setItem("library.group", v ? "on" : "off"); };
   const setViewPersist = (v: "grid" | "list") => { setView(v); localStorage.setItem("library.view", v); };
-  const go = (p: Record<string, string>) => setParams(q ? { ...p, q } : p);
+  // switching shelf/category is not a new page: replace, so Back leaves the library instead of stepping through filters
+  const go = (p: Record<string, string>) => setParams(q ? { ...p, q } : p, { replace: true });
 
   const lists = useQuery({ queryKey: ["lists", "all"], queryFn: () => api<{ lists: ListInfo[] }>("/api/lists") });
   const one = useQuery({
