@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book, type BundleEntry, type Category } from "../lib/api";
 import { BundleCard, BundleRow } from "../components/BundleCard";
 import BookCard from "../components/BookCard";
+import BulkEdit from "../components/BulkEdit";
 import BookRow from "../components/BookRow";
 import type { ListInfo } from "../components/ListPicker";
 import { useAuth } from "../lib/auth";
@@ -50,6 +51,7 @@ export default function Library() {
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [note, setNote] = useState("");
+  const [bulkEditing, setBulkEditing] = useState(false);
   useEffect(() => { setError(""); }, [listId, status]); // a message about one shelf shouldn't follow you to another
   const [group, setGroup] = useState(() => localStorage.getItem("library.group") !== "off");
   const setGroupPersist = (v: boolean) => { setGroup(v); localStorage.setItem("library.group", v ? "on" : "off"); };
@@ -422,6 +424,18 @@ export default function Library() {
           )}
         </section>
       </div>
+      {bulkEditing && (
+        <BulkEdit
+          ids={(all.data?.books ?? []).map((b) => b.id).filter((id) => picked.has(id))} isAdmin={user?.role === "admin"}
+          onClose={() => setBulkEditing(false)}
+          onDone={(r) => {
+            setBulkEditing(false);
+            setNote(`Updated ${r.updated} book${r.updated === 1 ? "" : "s"}${r.skipped ? ` (${r.skipped} skipped: not yours to change)` : ""}.`);
+            setPicked(new Set());
+            for (const k of ["books", "bundles", "bundle", "bundle-for", "categories", "listBooks", "progress"]) qc.invalidateQueries({ queryKey: [k] });
+          }}
+        />
+      )}
       {selecting && <div className="h-36 sm:h-24" aria-hidden />}
       {selecting && (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-page/95 px-4 py-3 shadow-2xl backdrop-blur" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
@@ -439,6 +453,9 @@ export default function Library() {
                 onClick={() => { if (confirm(`Mark ${picked.size} book${picked.size === 1 ? "" : "s"} as read? Anything you’d put on Want to Read comes off it.`)) markRead.mutate(); }}>✓ Mark as read</button>
               <button className="btn-ghost !py-1.5 text-sm" disabled={!picked.size || resetMany.isPending}
                 onClick={() => { if (confirm(`Reset your reading progress in ${picked.size} book${picked.size === 1 ? "" : "s"} to 0%? Bookmarks and highlights are kept.`)) resetMany.mutate(); }}>↺ Reset progress</button>
+              {canBulk && (
+                <button className="btn-ghost !py-1.5 text-sm" disabled={!picked.size} onClick={() => setBulkEditing(true)}>✎ Edit details…</button>
+              )}
               {!canBulk ? null : (cats.data?.categories.length ?? 0) === 0 ? <span className="text-muted">No categories yet. An admin can create them first.</span> : (
                 <>
                   <select className="input !w-auto !py-1.5 text-sm" value="" disabled={!picked.size || bulk.isPending} aria-label="Add selected books to a category"

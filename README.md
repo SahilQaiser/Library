@@ -10,6 +10,8 @@ A private, self-hosted ebook library that runs on Cloudflare (Workers + D1 + R2)
 - Your own **lists** (favourites and so on), private, shared with everyone, or premium-only. **Select mode** works on every shelf and list: remove several books from a list, mark them read, or reset their progress in one go.
 - **Bundles and series.** Books that share a series name group automatically into one card, ordered by volume number. Admins can also build bundles by hand, with custom labels. A bundle can be downloaded as one **ZIP** file.
 - **Categories** (admin-managed) with filters, an "Uncategorized" view, and **bulk assignment**: tick many books, then add or remove a category in one go. A series card shows "3 of 12 volumes" when a filter hides some.
+- **Bulk edit** (admins, and uploaders for their own books): in select mode on All books, **Edit details…** changes many books at once: who can see them (admins only), authors (add or replace), series (with automatic volume numbers in the order shown) and language. Only the fields you fill in change.
+- **Browse by language:** a Languages section lists each language with a count. "ur", "Urdu" and "ur-PK" count as one.
 - **Continue shortcut:** a series you have started shows "Continue · Vol. N", which opens the volume you were reading, or the next unfinished one.
 - **Duplicate finder** (admins, account menu → Duplicates): finds the same book uploaded twice in different files (same title and an overlapping author, never different volumes of a series), and lets you keep one.
 - **Book requests:** members ask for a book they can't find; admins mark it added or decline it. A badge on the nav link shows how many are waiting.

@@ -302,6 +302,72 @@ books.put("/:id/categories", async (c) => {
 });
 
 /**
+ * Change details on many books at once. Admins can change any book; uploaders only their own (others are skipped, not an
+ * error). Only the fields that are present change. Visibility is admin-only; "private" here means admins only, and clears
+ * any list of named people, so nobody keeps access they were given for an earlier setting.
+ */
+books.post("/bulk-edit", requireUploader, async (c) => {
+  const b = await c.req.json<any>().catch(() => ({}));
+  const ids: string[] = Array.isArray(b.bookIds) ? [...new Set<string>(b.bookIds.map(String))].slice(0, 500) : [];
+  if (!ids.length) return c.json({ error: "Choose some books" }, 400);
+  const me = c.get("user");
+  const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) || null : v === null ? null : undefined);
+
+  const visibility = b.visibility as Visibility | undefined;
+  if (visibility !== undefined) {
+    if (me.role !== "admin") return c.json({ error: "Only admins can change who sees a book" }, 403);
+    if (!VISIBILITIES.includes(visibility)) return c.json({ error: "Invalid visibility" }, 400);
+  }
+  const authorsMode = b.authors?.mode === "add" ? "add" : b.authors?.mode === "set" ? "set" : null;
+  const names: string[] = authorsMode && Array.isArray(b.authors?.names)
+    ? [...new Set<string>(b.authors.names.map((n: unknown) => String(n).trim().slice(0, 200)).filter(Boolean))].slice(0, 20) : [];
+  if (authorsMode === "add" && !names.length) return c.json({ error: "Enter at least one author to add" }, 400);
+  const series = b.series === undefined ? undefined : text(b.series?.name, 300); // undefined = leave alone, null = clear
+  const startAt = Number.isFinite(Number(b.series?.startAt)) ? Number(b.series.startAt) : 1;
+  const numbering = series !== undefined && series !== null && b.series?.number === true;
+  const language = b.language === undefined ? undefined : text(b.language, 20);
+  if (visibility === undefined && !authorsMode && series === undefined && language === undefined) return c.json({ error: "Nothing to change" }, 400);
+
+  // only books that exist, are published and that this person may change (kept in the order given, for numbering)
+  const own = me.role === "admin" ? "" : " AND uploaded_by = ?";
+  const rows = new Map<string, { id: string; authors: string }>();
+  for (let i = 0; i < ids.length; i += 50) {
+    const part = ids.slice(i, i + 50);
+    const { results } = await c.env.DB.prepare(`SELECT id, authors FROM books WHERE status = 'ready' AND id IN (${part.map(() => "?").join(",")})${own}`)
+      .bind(...part, ...(me.role === "admin" ? [] : [me.id])).all<{ id: string; authors: string }>();
+    for (const r of results) rows.set(r.id, r);
+  }
+  const allowed = ids.filter((id) => rows.has(id));
+  const t = now();
+  const stmts: D1PreparedStatement[] = [];
+  allowed.forEach((id, n) => {
+    const sets: string[] = [], vals: unknown[] = [];
+    if (visibility !== undefined) { sets.push("visibility = ?"); vals.push(visibility); }
+    if (authorsMode) {
+      let list = names;
+      if (authorsMode === "add") {
+        const have = JSON.parse(rows.get(id)!.authors || "[]") as string[];
+        const lower = new Set(have.map((a) => a.toLowerCase()));
+        list = [...have, ...names.filter((a) => !lower.has(a.toLowerCase()))].slice(0, 20);
+      }
+      sets.push("authors = ?"); vals.push(JSON.stringify(list));
+    }
+    if (series !== undefined) {
+      sets.push("series = ?"); vals.push(series);
+      if (series === null) { sets.push("series_index = NULL"); } else if (numbering) { sets.push("series_index = ?"); vals.push(startAt + n); }
+    }
+    if (language !== undefined) { sets.push("language = ?"); vals.push(language); }
+    sets.push("updated_at = ?"); vals.push(t);
+    stmts.push(c.env.DB.prepare(`UPDATE books SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id));
+    if (visibility === "private") stmts.push(c.env.DB.prepare("DELETE FROM book_access WHERE book_id = ?").bind(id));
+  });
+  for (let i = 0; i < stmts.length; i += 100) await c.env.DB.batch(stmts.slice(i, i + 100));
+  const what = [visibility !== undefined && `visibility → ${visibility}`, authorsMode && `authors (${authorsMode})`, series !== undefined && (series === null ? "series cleared" : `series “${series}”`), language !== undefined && "language"].filter(Boolean).join(", ");
+  if (allowed.length) void logActivity(c, "book.bulk_edit", { type: "books", id: null, label: `${allowed.length} book${allowed.length === 1 ? "" : "s"}` }, what);
+  return c.json({ updated: allowed.length, skipped: ids.length - allowed.length });
+});
+
+/**
  * Add and/or remove categories on many books at once. Admins can change any book; uploaders only their own
  * (other ids are skipped, not an error). Unknown ids are ignored, so nothing here can reveal whether a book exists.
  */

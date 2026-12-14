@@ -10,7 +10,7 @@ interface SignIn { id: string; kind: "signin" | "failed"; userAgent: string | nu
 interface SignInPage { entries: SignIn[]; next: string | null }
 
 const VERB: Record<string, string> = {
-  "book.upload": "uploaded", "book.edit": "edited", "book.delete": "deleted", "book.cover": "changed the cover of", "book.access": "changed who can see",
+  "book.upload": "uploaded", "book.edit": "edited", "book.delete": "deleted", "book.cover": "changed the cover of", "book.bulk_edit": "edited", "book.access": "changed who can see",
   "book.categories": "set the categories of", "book.bulk_categories": "changed categories on",
   "user.create": "created the user", "user.update": "updated the user", "user.reset_password": "reset the password of",
   "category.create": "created the category", "category.rename": "renamed a category to", "category.delete": "deleted the category",

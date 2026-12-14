@@ -545,6 +545,38 @@ test("browse by language: every spelling of a language counts as one, restricted
   await db.prepare("DELETE FROM books WHERE id LIKE 'lg-%'").run();
 });
 
+test("bulk edit: only what you may change, visibility admin-only, authors add/replace, series numbered in order", async () => {
+  const add = (id, by, vis = "public", authors = "[]") => db.prepare(
+    `INSERT INTO books (id, sha256, status, title, sort_title, authors, format, size_bytes, r2_key, uploaded_by, added_at, updated_at, visibility)
+     VALUES (?,?,'ready',?,?,?,'epub',5,?,?,?,?,?)`).bind(id, sha(id), `Zxbulk ${id}`, `zxbulk ${id}`, authors, `books/${id}`, by, T, T, vis).run();
+  await add("be-a", "u-uploader", "public", '["Ann Writer"]'); await add("be-b", "u-uploader"); await add("be-c", null);
+  const row = async (id) => db.prepare("SELECT authors, series, series_index, language, visibility FROM books WHERE id = ?").bind(id).first();
+  assert.equal((await send("member", "POST", "/api/books/bulk-edit", { bookIds: ["be-a"], series: { name: "X" } })).status, 403, "members can't");
+  assert.equal((await send("uploader", "POST", "/api/books/bulk-edit", { bookIds: ["be-a"], visibility: "private" })).status, 403, "visibility is for admins");
+  assert.equal((await send("admin", "POST", "/api/books/bulk-edit", { bookIds: ["be-a"] })).status, 400, "nothing to change");
+  // an uploader: own books change, someone else's is skipped
+  const up = await (await send("uploader", "POST", "/api/books/bulk-edit", { bookIds: ["be-a", "be-b", "be-c"], language: "Urdu" })).json();
+  assert.deepEqual(up, { updated: 2, skipped: 1 });
+  assert.equal((await row("be-a")).language, "Urdu"); assert.equal((await row("be-c")).language, null);
+  // an admin: add an author (no duplicate of one already there), then replace, then series with numbering in the order given
+  await send("admin", "POST", "/api/books/bulk-edit", { bookIds: ["be-a", "be-b"], authors: { mode: "add", names: ["ann writer", "Bo Newer"] } });
+  assert.deepEqual(JSON.parse((await row("be-a")).authors), ["Ann Writer", "Bo Newer"]);
+  assert.deepEqual(JSON.parse((await row("be-b")).authors), ["ann writer", "Bo Newer"]);
+  await send("admin", "POST", "/api/books/bulk-edit", { bookIds: ["be-b", "be-a", "be-c"], authors: { mode: "set", names: ["Only One"] }, series: { name: "Zxsaga2", number: true, startAt: 5 } });
+  assert.deepEqual(JSON.parse((await row("be-a")).authors), ["Only One"]);
+  assert.deepEqual([await row("be-b"), await row("be-a"), await row("be-c")].map((r) => r.series_index), [5, 6, 7], "numbered in the order given");
+  assert.equal((await row("be-c")).series, "Zxsaga2");
+  await send("admin", "POST", "/api/books/bulk-edit", { bookIds: ["be-a"], series: { name: null } });
+  assert.equal((await row("be-a")).series, null); assert.equal((await row("be-a")).series_index, null);
+  // private means admins only: named people lose access, so they can't keep what an earlier setting gave them
+  await db.prepare("INSERT INTO book_access (book_id, user_id) VALUES ('be-c', ?)").bind(USERS.grantee.id).run();
+  await send("admin", "POST", "/api/books/bulk-edit", { bookIds: ["be-c"], visibility: "private" });
+  assert.equal((await row("be-c")).visibility, "private");
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM book_access WHERE book_id = 'be-c'").first()).n, 0);
+  assert.equal((await get("grantee", "/api/books/be-c")).status, 404);
+  await db.prepare("DELETE FROM books WHERE id LIKE 'be-%'").run();
+});
+
 test("duplicate finder: admins only; same title + overlapping author, never other volumes or other authors", async () => {
   assert.equal((await get("member", "/api/admin/duplicates")).status, 403);
   const add = (id, title, authors, idx = null, fmt = "pdf") => db.prepare(
