@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api, ApiError } from "../lib/api";
-import { extract, detectFormat } from "../lib/extract";
+import { api, ApiError, putCover } from "../lib/api";
+import { extract, detectFormat, toWebp } from "../lib/extract";
 import { useEffect } from "react";
 import MetadataLookup from "../components/MetadataLookup";
 import CategoryPicker from "../components/CategoryPicker";
@@ -9,7 +9,7 @@ import { useAuth } from "../lib/auth";
 
 type Status = "queued" | "reading" | "review" | "uploading" | "done" | "duplicate" | "error";
 interface Form { title: string; authors: string; series: string; seriesIndex: string; language: string; publisher: string; description: string }
-interface Item { id: number; name: string; status: Status; pct: number; msg?: string; file?: File; form?: Form; cover?: Blob | null; coverUrl?: string; sha256?: string; format?: string; cats?: string[]; bookId?: string; }
+interface Item { id: number; name: string; status: Status; pct: number; msg?: string; file?: File; form?: Form; cover?: Blob | null; coverUrl?: string; coverEdited?: boolean; sha256?: string; format?: string; cats?: string[]; bookId?: string; }
 
 const MAX = 100 * 1024 * 1024; // Workers free-plan request body limit
 
@@ -113,6 +113,8 @@ export default function Upload() {
     patch(id, { status: "uploading" });
     const bookId = await xfers.current.get(id);
     if (!bookId) return; // the transfer failed and has already said so
+    // a cover chosen during review replaces the extracted one (sent now, once the background transfer is finished)
+    if (it.coverEdited && it.cover) { try { await putCover(bookId, it.cover); } catch { /* publish with the extracted cover */ } }
     try {
       await api(`/api/books/${bookId}/commit`, { method: "POST", json: { ...meta, visibility: visRef.current } });
     } catch (e: any) {
@@ -192,7 +194,19 @@ export default function Upload() {
             </div>
             {i.status === "review" && i.form && (
               <div className="mt-3 flex flex-col gap-3 sm:flex-row">
-                {i.coverUrl ? <img src={i.coverUrl} alt="" className="h-28 w-20 shrink-0 rounded object-cover" /> : <div className="grid h-16 w-full shrink-0 sm:h-28 sm:w-20 place-items-center rounded bg-sunken text-xs text-muted">No cover</div>}
+                <div className="flex shrink-0 items-center gap-3 sm:w-20 sm:flex-col sm:items-stretch sm:gap-1.5">
+                  {i.coverUrl ? <img src={i.coverUrl} alt="" className="h-28 w-20 shrink-0 rounded object-cover" /> : <div className="grid h-16 w-24 shrink-0 place-items-center rounded bg-sunken text-xs text-muted sm:h-28 sm:w-20">No cover</div>}
+                  <label className="cursor-pointer text-center text-xs text-link hover:underline">
+                    {i.coverUrl ? "Change cover" : "Add cover"}
+                    <input type="file" accept="image/*" className="sr-only" onChange={async (e) => {
+                      const file = e.target.files?.[0]; e.target.value = "";
+                      if (!file) return;
+                      const small = await toWebp(file);
+                      if (!small) { setItems((xs) => xs.map((x) => (x.id === i.id ? { ...x, msg: "Couldn’t read that image" } : x))); return; }
+                      setItems((xs) => xs.map((x) => { if (x.id !== i.id) return x; if (x.coverUrl) URL.revokeObjectURL(x.coverUrl); return { ...x, cover: small, coverUrl: URL.createObjectURL(small), coverEdited: true, msg: undefined }; }));
+                    }} />
+                  </label>
+                </div>
                 <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
                   <div className="sm:col-span-2"><MetadataLookup title={i.form.title} authors={i.form.authors} onPick={(d) => setItems((xs) => xs.map((x) => (x.id === i.id && x.form ? { ...x, form: { ...x.form, title: d.title || x.form.title, authors: d.authors.length ? d.authors.join(", ") : x.form.authors, publisher: d.publisher ?? x.form.publisher, language: d.language ?? x.form.language, description: d.description ?? x.form.description, series: d.series ?? x.form.series, seriesIndex: d.seriesIndex != null ? String(d.seriesIndex) : x.form.seriesIndex } } : x)))} /></div>
                   <label className="sm:col-span-2"><span className="text-xs text-muted">Title</span><input className="input" value={i.form.title} maxLength={500} onChange={(e) => setField(i.id, "title", e.target.value)} /></label>

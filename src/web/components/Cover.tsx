@@ -7,11 +7,11 @@ function hue(s: string) {
   return h;
 }
 
-export default function Cover({ book, className = "" }: { book: Pick<Book, "id" | "title" | "authors" | "hasCover">; className?: string }) {
+export default function Cover({ book, className = "" }: { book: Pick<Book, "id" | "title" | "authors" | "hasCover" | "coverV">; className?: string }) {
   return (
     <div className={`relative aspect-[2/3] overflow-hidden rounded-[3px] bg-sunken shadow-md ring-1 ring-black/10 ${className}`}>
       {book.hasCover ? (
-        <img src={`/covers/${book.id}`} alt={`Cover of ${book.title}`} loading="lazy" className="h-full w-full object-cover" />
+        <img src={`/covers/${book.id}${book.coverV ? `?v=${book.coverV}` : ""}`} alt={`Cover of ${book.title}`} loading="lazy" className="h-full w-full object-cover" />
       ) : (
         <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-center text-white"
              style={{ background: `linear-gradient(160deg, hsl(${hue(book.title)} 35% 38%), hsl(${(hue(book.title) + 40) % 360} 35% 26%))` }}>

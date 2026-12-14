@@ -41,15 +41,22 @@ const list = (x: any): string[] => {
   return arr.map(text).filter((s): s is string => !!s);
 };
 
-async function toWebp(blob: Blob, maxWidth = 400): Promise<Blob | null> {
+/**
+ * Shrink a picture to cover size (at most 480 x 720) and re-encode it as WebP. Done in the browser, so a
+ * 10 MB photo is never sent anywhere: only the small result is, and the original is simply dropped.
+ */
+export async function toWebp(blob: Blob, maxWidth = 480, maxHeight = 720): Promise<Blob | null> {
   try {
     const bmp = await createImageBitmap(blob);
-    const scale = Math.min(1, maxWidth / bmp.width);
+    const scale = Math.min(1, maxWidth / bmp.width, maxHeight / bmp.height);
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(bmp.width * scale);
     canvas.height = Math.round(bmp.height * scale);
     canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    return await new Promise((res) => canvas.toBlob(res, "image/webp", 0.82));
+    bmp.close?.();
+    const encode = (q: number) => new Promise<Blob | null>((res) => canvas.toBlob(res, "image/webp", q));
+    const out = await encode(0.82);
+    return out && out.size > 150 * 1024 ? ((await encode(0.65)) ?? out) : out; // a busy scan can still be big: squeeze it harder
   } catch {
     return null;
   }

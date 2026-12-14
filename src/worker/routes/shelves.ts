@@ -216,7 +216,7 @@ shelves.get("/:id/books", async (c) => {
   const acc = canSeeSql(c.get("user"), "b");
   const { results } = await c.env.DB.prepare(
     `SELECT b.id, b.title, b.authors, b.series, b.series_index, b.description, b.language, b.publisher, b.format, b.size_bytes, b.visibility,
-            CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, b.added_at
+            CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, b.cover_v, b.added_at
        FROM shelf_books sb JOIN books b ON b.id = sb.book_id
       WHERE sb.shelf_id = ? AND b.status = 'ready' AND ${acc.sql} ORDER BY sb.added_at DESC`,
   ).bind(id, ...acc.args).all();

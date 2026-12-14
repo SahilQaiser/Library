@@ -27,13 +27,13 @@ const MAX_UPLOAD = 100 * 1024 * 1024; // free-plan request body limit
 const STALE_PENDING_SECONDS = 15 * 60; // an unfinished upload nobody has touched for this long may be taken over
 
 const COLS = `id, title, authors, series, series_index, description, language, publisher, format, size_bytes,
-  CASE WHEN cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, added_at, visibility, uploaded_by`;
+  CASE WHEN cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, cover_v, added_at, visibility, uploaded_by`;
 
 export const shape = (r: any) => ({
   id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[],
   series: r.series, seriesIndex: r.series_index, description: r.description,
   language: r.language, publisher: r.publisher, format: r.format as Format,
-  sizeBytes: r.size_bytes, hasCover: !!r.has_cover, addedAt: r.added_at, visibility: (r.visibility ?? "public") as Visibility,
+  sizeBytes: r.size_bytes, hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0), addedAt: r.added_at, visibility: (r.visibility ?? "public") as Visibility,
   ...(r.percent !== undefined ? { percent: r.percent } : {}),
 });
 
@@ -169,14 +169,50 @@ books.put("/:id/file", requireUploader, async (c) => {
   return c.json({ ok: true });
 });
 
+/** Which image type these bytes really are (never trust the header), or null if it isn't a picture we serve. */
+function imageType(b: Uint8Array): "image/webp" | "image/png" | "image/jpeg" | null {
+  const at = (i: number, s: string) => [...s].every((ch, k) => b[i + k] === ch.charCodeAt(0));
+  if (b.length > 12 && at(0, "RIFF") && at(8, "WEBP")) return "image/webp";
+  if (b.length > 8 && b[0] === 0x89 && at(1, "PNG")) return "image/png";
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  return null;
+}
+
+/**
+ * Set a book's cover. While a book is still being uploaded this stores the extracted cover; afterwards (admins, or the
+ * uploader of that book) it replaces the cover. The browser has already shrunk the image, so the original is never stored.
+ */
 books.put("/:id/cover", requireUploader, async (c) => {
-  const row = await c.env.DB.prepare("SELECT sha256, status, uploaded_by FROM books WHERE id = ?").bind(c.req.param("id")).first<{ sha256: string; status: string; uploaded_by: string | null }>();
-  if (!row || row.status !== "pending" || !canManage(c, row.uploaded_by)) return c.json({ error: "No pending upload with this id" }, 404);
+  const id = c.req.param("id");
+  const row = await c.env.DB.prepare("SELECT sha256, status, uploaded_by, cover_key FROM books WHERE id = ?").bind(id)
+    .first<{ sha256: string; status: string; uploaded_by: string | null; cover_key: string | null }>();
+  if (!row || !canManage(c, row.uploaded_by)) return c.json({ error: "Not found" }, 404);
+  const ready = row.status === "ready";
+  if (ready && !(await canSeeBook(c.env.DB, c.get("user"), id))) return c.json({ error: "Not found" }, 404);
   const len = Number(c.req.header("content-length"));
   if (!len || len > 2 * 1024 * 1024) return c.json({ error: "Cover must be under 2 MB" }, 400);
-  const key = `covers/${row.sha256}.webp`;
-  await c.env.BUCKET.put(key, c.req.raw.body, { httpMetadata: { contentType: "image/webp" } });
-  await c.env.DB.prepare("UPDATE books SET cover_key = ?, updated_at = ? WHERE id = ?").bind(key, now(), c.req.param("id")).run();
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  const type = bytes.length <= 2 * 1024 * 1024 ? imageType(bytes) : null;
+  if (!type) return c.json({ error: "That isn't a usable image (use JPEG, PNG or WebP)" }, 400);
+  const t = now();
+  const key = ready ? `covers/${row.sha256}-${t}-${Math.random().toString(36).slice(2, 6)}.webp` : `covers/${row.sha256}.webp`;
+  await c.env.BUCKET.put(key, bytes, { httpMetadata: { contentType: type } });
+  await c.env.DB.prepare("UPDATE books SET cover_key = ?, cover_v = cover_v + 1, updated_at = ? WHERE id = ?").bind(key, t, id).run();
+  if (ready) {
+    if (row.cover_key && row.cover_key !== key) c.executionCtx.waitUntil(c.env.BUCKET.delete(row.cover_key).catch(() => {}));
+    void logActivity(c, "book.cover", { type: "book", id, label: await labelOf(c, "books", id) }, "replaced the cover");
+  }
+  return c.json({ ok: true });
+});
+
+books.delete("/:id/cover", requireUploader, async (c) => {
+  const id = c.req.param("id");
+  const row = await c.env.DB.prepare("SELECT status, uploaded_by, cover_key FROM books WHERE id = ? AND status = 'ready'").bind(id)
+    .first<{ status: string; uploaded_by: string | null; cover_key: string | null }>();
+  if (!row || !canManage(c, row.uploaded_by) || !(await canSeeBook(c.env.DB, c.get("user"), id))) return c.json({ error: "Not found" }, 404);
+  await c.env.DB.prepare("UPDATE books SET cover_key = NULL, cover_v = cover_v + 1, updated_at = ? WHERE id = ?").bind(now(), id).run();
+  if (row.cover_key) c.executionCtx.waitUntil(c.env.BUCKET.delete(row.cover_key).catch(() => {}));
+  void logActivity(c, "book.cover", { type: "book", id, label: await labelOf(c, "books", id) }, "removed the cover");
   return c.json({ ok: true });
 });
 

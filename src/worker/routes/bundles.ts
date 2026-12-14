@@ -41,7 +41,7 @@ async function visibleBooks(c: C, scope: Scope = "grouped") {
   }
   const { results } = await c.env.DB.prepare(
     `SELECT b.id, b.title, b.sort_title, b.authors, b.series, b.series_index, b.language, b.publisher, b.format,
-            b.size_bytes, b.visibility, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, b.added_at,
+            b.size_bytes, b.visibility, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, b.cover_v, b.added_at,
             COALESCE(p.percent, 0) AS percent, COALESCE(p.updated_at, 0) AS touched
        FROM books b LEFT JOIN progress p ON p.book_id = b.id AND p.user_id = ?
       WHERE b.status = 'ready' AND ${acc.sql} AND ${grouping}`,
@@ -128,7 +128,7 @@ function summarize(g: Group, admin: boolean) {
     count: v.length,
     authors: [...new Set(v.flatMap((x) => x.authors))].slice(0, 3),
     memberIds: v.map((x) => x.id),
-    covers: v.slice(0, 3).map((x) => ({ id: x.id, title: x.title, hasCover: x.hasCover })),
+    covers: v.slice(0, 3).map((x) => ({ id: x.id, title: x.title, hasCover: x.hasCover, coverV: x.coverV })),
     addedAt: Math.max(0, ...v.map((x) => x.addedAt)),
     finished, started, nextBookId: next?.id ?? null, nextLabel: next ? (next.label ?? `Volume ${next.position + 1}`) : null,
     percent: v.length ? v.reduce((a, x) => a + Math.min(x.percent, 1), 0) / v.length : 0,

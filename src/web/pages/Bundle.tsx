@@ -38,7 +38,7 @@ export default function Bundle() {
       <Link to="/" className="mb-4 inline-block text-sm text-link hover:underline">← All books</Link>
       <div className="flex flex-col gap-8 sm:flex-row">
         <div className="mx-auto w-full max-w-64 shrink-0 space-y-3 sm:mx-0 sm:w-56">
-          <CoverStack covers={volumes.slice(0, 3).map((v) => ({ id: v.id, title: v.title, hasCover: v.hasCover }))} />
+          <CoverStack covers={volumes.slice(0, 3).map((v) => ({ id: v.id, title: v.title, hasCover: v.hasCover, coverV: v.coverV }))} />
           {next && (
             <Link to={`/read/${next.id}${q}`} className="btn w-full !py-2.5 text-base">
               {allRead ? "Read again from Vol. 1" : startedAny ? `Continue · ${next.label ?? `Volume ${next.position + 1}`}` : "Start reading"}

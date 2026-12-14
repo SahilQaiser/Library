@@ -14,7 +14,7 @@ progress.get("/", async (c) => {
   const acc = canSeeSql(c.get("user"), "b");
   const { results } = await c.env.DB.prepare(
     `SELECT b.visibility, b.id, b.title, b.authors, b.series, b.series_index, b.description, b.language, b.publisher, b.format,
-            b.size_bytes, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, b.added_at, p.percent
+            b.size_bytes, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, b.cover_v, b.added_at, p.percent
        FROM progress p JOIN books b ON b.id = p.book_id
       WHERE p.user_id = ? AND b.status = 'ready' AND p.percent ${finished ? ">=" : "<"} 0.98 AND ${acc.sql}
       ORDER BY p.updated_at DESC LIMIT ?`,
@@ -23,7 +23,7 @@ progress.get("/", async (c) => {
     books: results.map((r: any) => ({
       id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]"), series: r.series, seriesIndex: r.series_index,
       description: r.description, language: r.language, publisher: r.publisher, format: r.format,
-      sizeBytes: r.size_bytes, hasCover: !!r.has_cover, addedAt: r.added_at, percent: r.percent, visibility: r.visibility,
+      sizeBytes: r.size_bytes, hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0), addedAt: r.added_at, percent: r.percent, visibility: r.visibility,
     })),
   });
 });

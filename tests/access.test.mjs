@@ -460,6 +460,32 @@ test("mark as read: only books I can see, lands on the Read shelf, leaves Want t
   await send("member", "DELETE", `/api/lists/${list.id}`);
 });
 
+test("replace and remove a cover: managers only, real images only, new version each time", async () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52]);
+  const putCover = (who, id, body, type = "image/webp") => get(who, `/api/books/${id}/cover`, { method: "PUT", headers: { "content-type": type }, body });
+  const info = async () => (await (await get("admin", `/api/books/${BOOKS.pub.id}`)).json()).book;
+  const before = (await info()).coverV;
+  assert.equal((await putCover("member", BOOKS.pub.id, png)).status, 403, "members can't");
+  assert.equal((await putCover("uploader", BOOKS.pub.id, png)).status, 404, "an uploader can't touch someone else's book");
+  assert.equal((await putCover("admin", BOOKS.pub.id, new TextEncoder().encode("<script>not an image</script>"))).status, 400);
+  assert.equal((await putCover("admin", BOOKS.pub.id, png)).status, 200);
+  const after = await info();
+  assert.equal(after.coverV, before + 1);
+  assert.equal(after.hasCover, true);
+  const img = await get("admin", `/covers/${BOOKS.pub.id}`);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get("content-type"), "image/png", "served as the type it really is");
+  await img.arrayBuffer();
+  assert.equal((await get("member", `/api/books/${BOOKS.pub.id}/cover`, { method: "DELETE" })).status, 403);
+  assert.equal((await get("admin", `/api/books/${BOOKS.pub.id}/cover`, { method: "DELETE" })).status, 200);
+  const gone = await info();
+  assert.equal(gone.hasCover, false);
+  assert.equal(gone.coverV, before + 2);
+  assert.equal((await get("admin", `/covers/${BOOKS.pub.id}`)).status, 404);
+  // put the fixture's cover back for the tests that follow
+  await db.prepare("UPDATE books SET cover_key = ? WHERE id = ?").bind(`covers/${BOOKS.pub.id}.webp`, BOOKS.pub.id).run();
+});
+
 test("duplicate finder: admins only; same title + overlapping author, never other volumes or other authors", async () => {
   assert.equal((await get("member", "/api/admin/duplicates")).status, 403);
   const add = (id, title, authors, idx = null, fmt = "pdf") => db.prepare(

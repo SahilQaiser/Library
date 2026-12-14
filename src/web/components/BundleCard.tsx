@@ -22,7 +22,7 @@ export function CoverStack({ covers, className = "" }: { covers: BundleEntry["co
       {shown.map((c, i) => (
         <div key={c.id} className="absolute bottom-0 left-0 transition-transform"
              style={{ width: `calc(100% - ${spare}px)`, transform: `translate(${i * step}px, ${-i * step}px)`, zIndex: 10 - i }}>
-          <Cover book={{ id: c.id, title: c.title, authors: [], hasCover: c.hasCover }} />
+          <Cover book={{ id: c.id, title: c.title, authors: [], hasCover: c.hasCover, coverV: c.coverV }} />
         </div>
       ))}
     </div>

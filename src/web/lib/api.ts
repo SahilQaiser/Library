@@ -35,7 +35,7 @@ export interface BundleEntry {
   ref: string; kind: "bundle" | "series"; title: string; description: string | null;
   visibility?: "public" | "premium" | "private";
   count: number; authors: string[]; memberIds: string[];
-  covers: { id: string; title: string; hasCover: boolean }[];
+  covers: { id: string; title: string; hasCover: boolean; coverV?: number }[];
   addedAt: number; finished: number; started: number; nextBookId: string | null; nextLabel: string | null; percent: number;
 }
 export interface BundleLink {
@@ -46,6 +46,16 @@ export interface Category { id: string; name: string; count?: number }
 export interface Book {
   id: string; title: string; authors: string[]; series: string | null; seriesIndex: number | null;
   description: string | null; language: string | null; publisher: string | null;
-  format: "epub" | "mobi" | "azw3" | "pdf"; sizeBytes: number; hasCover: boolean; addedAt: number; percent?: number; visibility?: "public" | "premium" | "private";
+  format: "epub" | "mobi" | "azw3" | "pdf"; sizeBytes: number; hasCover: boolean; coverV?: number; addedAt: number; percent?: number; visibility?: "public" | "premium" | "private";
   categories?: Category[]; uploader?: { id?: string; name: string } | null; canEdit?: boolean; // only on the single-book response
+}
+
+/** Send an (already shrunk) cover image for a book. Raw bytes, not JSON. */
+export async function putCover(bookId: string, image: Blob): Promise<void> {
+  const res = await fetch(`/api/books/${bookId}/cover`, { method: "PUT", credentials: "same-origin", body: image });
+  if (!res.ok) {
+    let msg = res.statusText;
+    try { msg = ((await res.json()) as { error?: string }).error ?? msg; } catch { /* keep statusText */ }
+    throw new ApiError(res.status, msg);
+  }
 }

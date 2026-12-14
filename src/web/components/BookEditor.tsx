@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, type Book } from "../lib/api";
+import { api, putCover, type Book } from "../lib/api";
+import { toWebp } from "../lib/extract";
+import { refreshOfflineCover } from "../lib/offline";
+import Cover from "./Cover";
 import MetadataLookup from "./MetadataLookup";
 import CategoryPicker from "./CategoryPicker";
 
@@ -42,10 +45,45 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
     },
   });
 
+  // the cover saves on its own (not with "Save changes"): pick an image, it is shrunk here and only the small copy is sent
+  const [coverMsg, setCoverMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const refreshAll = () => { for (const key of ["book", "books", "bundles", "bundle", "listBooks", "progress", "lists", "duplicates"]) qc.invalidateQueries({ queryKey: [key] }); };
+  const setCover = useMutation({
+    mutationFn: async (file: File) => {
+      const small = await toWebp(file);
+      if (!small) throw new Error("Couldn’t read that image. Try a JPEG, PNG or WebP.");
+      await putCover(book.id, small);
+    },
+    onSuccess: () => { setCoverMsg({ ok: true, text: "Cover updated." }); refreshAll(); void refreshOfflineCover(book.id, true); },
+    onError: (e: Error) => setCoverMsg({ ok: false, text: e.message }),
+  });
+  const dropCover = useMutation({
+    mutationFn: () => api(`/api/books/${book.id}/cover`, { method: "DELETE" }),
+    onSuccess: () => { setCoverMsg({ ok: true, text: "Cover removed." }); refreshAll(); void refreshOfflineCover(book.id, false); },
+    onError: (e: Error) => setCoverMsg({ ok: false, text: e.message }),
+  });
+  const busy = setCover.isPending || dropCover.isPending;
+
   const field = "block space-y-1 text-sm";
   return (
     <form className="card mt-6 max-w-prose space-y-3 p-4" onSubmit={(e) => { e.preventDefault(); if (f.title.trim()) save.mutate(); }}>
       <h2 className="font-serif text-lg font-bold">Edit details</h2>
+      <div className="flex items-start gap-4">
+        <Cover book={book} className="w-20 shrink-0" />
+        <div className="min-w-0 space-y-2 text-sm">
+          <span className="text-muted">Cover</span>
+          <div className="flex flex-wrap gap-2">
+            <label className={`btn-ghost cursor-pointer !py-1.5 ${busy ? "pointer-events-none opacity-50" : ""}`}>
+              {setCover.isPending ? "Uploading…" : book.hasCover ? "Replace cover…" : "Add cover…"}
+              <input type="file" accept="image/*" className="sr-only" disabled={busy}
+                     onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) { setCoverMsg(null); setCover.mutate(file); } }} />
+            </label>
+            {book.hasCover && <button type="button" className="btn-ghost !py-1.5" disabled={busy} onClick={() => confirm("Remove this cover? The book will show a plain title card instead.") && dropCover.mutate()}>Remove</button>}
+          </div>
+          <p className="text-xs text-muted">Any picture works. It’s shrunk on your device before it’s sent, and your original isn’t kept.</p>
+          {coverMsg && <p role="status" className={`text-xs ${coverMsg.ok ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>{coverMsg.text}</p>}
+        </div>
+      </div>
       <MetadataLookup title={f.title} authors={f.authors} onPick={(d) => setF((x) => ({ ...x, title: d.title || x.title, authors: d.authors.length ? d.authors.join(", ") : x.authors, publisher: d.publisher ?? x.publisher, language: d.language ?? x.language, description: d.description ?? x.description, series: d.series ?? x.series, seriesIndex: d.seriesIndex != null ? String(d.seriesIndex) : x.seriesIndex }))} />
       <label className={field}><span className="text-muted">Title</span><input className="input" value={f.title} onChange={set("title")} maxLength={500} required /></label>
       <label className={field}><span className="text-muted">Authors (comma separated)</span><input className="input" value={f.authors} onChange={set("authors")} /></label>

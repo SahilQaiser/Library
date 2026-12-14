@@ -113,3 +113,14 @@ export async function replayProgress() {
   const q = readQueue();
   for (const [id, body] of Object.entries(q)) await sendProgress(id, body);
 }
+
+/** After a cover is replaced or removed: bring the copy saved for offline reading (if there is one) up to date. */
+export async function refreshOfflineCover(bookId: string, hasCover: boolean): Promise<void> {
+  try {
+    const cache = await caches.open(BOOKS);
+    if (!(await cache.match(`/covers/${bookId}`, { ignoreVary: true }))) return;
+    if (!hasCover) { await cache.delete(`/covers/${bookId}`); return; }
+    const r = await fetch(`/covers/${bookId}`, { cache: "no-store" });
+    if (r.ok) await cache.put(`/covers/${bookId}`, r);
+  } catch { /* the saved cover is just a little out of date */ }
+}
