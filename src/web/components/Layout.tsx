@@ -30,6 +30,9 @@ function Menu({ label, children, align = "right" }: { label: ReactNode; children
     </div>
   );
 }
+function Ic({ d }: { d: string }) {
+  return <svg className="mr-3 inline-block h-5 w-5 align-[-4px] sm:h-4 sm:w-4 sm:align-[-3px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>;
+}
 const item = "block w-full px-5 py-3.5 text-left text-base hover:bg-sunken active:bg-sunken sm:px-4 sm:py-2 sm:text-sm";
 const heading = "px-5 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-muted sm:hidden";
 
@@ -86,10 +89,10 @@ export default function Layout() {
               <div className="hidden sm:block"><Menu label={<>Admin <span className="text-[10px]">▾</span></>}>
                 {(close) => (
                   <>
-                    <Link to="/upload" className={item} onClick={close}>Upload books</Link>
-                    <Link to="/admin/users" className={item} onClick={close}>Manage users</Link>
-                    <Link to="/admin/categories" className={item} onClick={close}>Categories</Link>
-                    <Link to="/admin/storage" className={item} onClick={close}>Storage</Link>
+                    <Link to="/upload" className={item} onClick={close}><Ic d="M12 21V9m0 0l-4 4m4-4l4 4M4 3h16" />Upload books</Link>
+                    <Link to="/admin/users" className={item} onClick={close}><Ic d="M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2M10 11a4 4 0 100-8 4 4 0 000 8zM21 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8" />Manage users</Link>
+                    <Link to="/admin/categories" className={item} onClick={close}><Ic d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L2 12V2h10l8.6 8.6a2 2 0 010 2.8zM7 7h.01" />Categories</Link>
+                    <Link to="/admin/storage" className={item} onClick={close}><Ic d="M3 5c0-1.1 4-2 9-2s9 .9 9 2-4 2-9 2-9-.9-9-2zm0 0v14c0 1.1 4 2 9 2s9-.9 9-2V5M3 12c0 1.1 4 2 9 2s9-.9 9-2" />Storage</Link>
                   </>
                 )}
               </Menu></div>
@@ -105,24 +108,24 @@ export default function Layout() {
                 <>
                   <div className="border-b border-line px-5 py-2 text-sm text-muted sm:px-4 sm:text-xs">{user?.name && <div className="font-semibold text-ink sm:hidden">{user.name}</div>}{user?.email}</div>
                   <div className={heading}>Library</div>
-                  <Link to="/offline" className={`${item} sm:hidden`} onClick={top("/offline", close)}>Saved for offline</Link>
-                  <Link to="/requests" className={`${item} sm:hidden`} onClick={top("/requests", close)}>Request a book{waiting > 0 ? ` (${waiting})` : ""}</Link>
-                  {user?.canUpload && user.role !== "admin" && <Link to="/upload" className={item} onClick={close}>Upload books</Link>}
+                  <Link to="/offline" className={`${item} sm:hidden`} onClick={top("/offline", close)}><Ic d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16" />Saved for offline</Link>
+                  <Link to="/requests" className={`${item} sm:hidden`} onClick={top("/requests", close)}><Ic d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />Request a book{waiting > 0 ? ` (${waiting})` : ""}</Link>
+                  {user?.canUpload && user.role !== "admin" && <Link to="/upload" className={item} onClick={close}><Ic d="M12 21V9m0 0l-4 4m4-4l4 4M4 3h16" />Upload books</Link>}
                   {user?.role === "admin" && (
                     <>
                       <div className={heading}>Admin</div>
-                      <Link to="/upload" className={`${item} sm:hidden`} onClick={close}>Upload books</Link>
-                      <Link to="/admin/users" className={`${item} sm:hidden`} onClick={close}>Manage users</Link>
-                      <Link to="/admin/categories" className={`${item} sm:hidden`} onClick={close}>Categories</Link>
-                      <Link to="/admin/storage" className={`${item} sm:hidden`} onClick={close}>Storage</Link>
+                      <Link to="/upload" className={`${item} sm:hidden`} onClick={close}><Ic d="M12 21V9m0 0l-4 4m4-4l4 4M4 3h16" />Upload books</Link>
+                      <Link to="/admin/users" className={`${item} sm:hidden`} onClick={close}><Ic d="M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2M10 11a4 4 0 100-8 4 4 0 000 8zM21 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8" />Manage users</Link>
+                      <Link to="/admin/categories" className={`${item} sm:hidden`} onClick={close}><Ic d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L2 12V2h10l8.6 8.6a2 2 0 010 2.8zM7 7h.01" />Categories</Link>
+                      <Link to="/admin/storage" className={`${item} sm:hidden`} onClick={close}><Ic d="M3 5c0-1.1 4-2 9-2s9 .9 9 2-4 2-9 2-9-.9-9-2zm0 0v14c0 1.1 4 2 9 2s9-.9 9-2V5M3 12c0 1.1 4 2 9 2s9-.9 9-2" />Storage</Link>
                     </>
                   )}
                   <div className={heading}>Account</div>
-                  <button className={`${item} sm:hidden`} onClick={() => { setDark(!dark); close(); }}>{dark ? "☀ Light mode" : "☾ Dark mode"}</button>
-                  {user && lockEnabled(user.id) && <button className={item} onClick={() => { close(); lockNow(); }}>🔒 Lock now</button>}
-                  <Link to="/settings" className={item} onClick={close}>Settings (PIN lock)</Link>
-                  <Link to="/change-password" className={item} onClick={close}>Change password</Link>
-                  <button className={`${item} border-t border-line text-red-700 dark:text-red-400`} onClick={async () => { close(); if (user) removeLock(user.id); await logout(); nav("/login"); }}>Sign out</button>
+                  <button className={`${item} sm:hidden`} onClick={() => { setDark(!dark); close(); }}><Ic d={dark ? "M12 8a4 4 0 100 8 4 4 0 000-8zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4" : "M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"} />{dark ? "Light mode" : "Dark mode"}</button>
+                  {user && lockEnabled(user.id) && <button className={item} onClick={() => { close(); lockNow(); }}><Ic d="M5 11h14v10H5zM8 11V7a4 4 0 018 0v4" />Lock now</button>}
+                  <Link to="/settings" className={item} onClick={close}><Ic d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4" />Settings (PIN lock)</Link>
+                  <Link to="/change-password" className={item} onClick={close}><Ic d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 11-7.8 7.8 5.5 5.5 0 017.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3" />Change password</Link>
+                  <button className={`${item} border-t border-line text-red-700 dark:text-red-400`} onClick={async () => { close(); if (user) removeLock(user.id); await logout(); nav("/login"); }}><Ic d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" />Sign out</button>
                 </>
               )}
             </Menu>
