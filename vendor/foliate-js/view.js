@@ -76,7 +76,7 @@ const fetchFile = async url => {
     return new File([await res.blob()], new URL(res.url).pathname)
 }
 
-export const makeBook = async file => {
+export const makeBook = async (file, opts) => {
     if (typeof file === 'string') file = await fetchFile(file)
     let book
     if (file.isDirectory) {
@@ -105,7 +105,7 @@ export const makeBook = async file => {
     }
     else if (await isPDF(file)) {
         const { makePDF } = await import('./pdf.js')
-        book = await makePDF(file)
+        book = await makePDF(file, opts)
     }
     else {
         const { isMOBI, MOBI } = await import('./mobi.js')

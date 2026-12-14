@@ -18,7 +18,10 @@ import HighlightUI from "../components/HighlightUI";
 
 interface TocItem { label: string; href: string; subitems?: TocItem[] }
 interface Bookmark { page: number | null; pageTotal: number | null; id: string; locator: string; percent: number; label: string | null; excerpt: string | null; createdAt: number }
-const toTarget = (loc: string) => (loc.startsWith("idx:") ? Number(loc.slice(4)) : loc);
+const toTarget = (loc: string) => (loc.startsWith("idx:") || loc.startsWith("sp:") ? Number(loc.slice(loc.indexOf(":") + 1)) : loc);
+// Scanned books with two book pages on each PDF sheet can be shown one page at a time. The choice is kept per book, on this device.
+const splitKey = (bookId: string) => `reader.split.${bookId}`;
+const readSplit = (bookId: string): "on" | "off" | null => { const v = localStorage.getItem(splitKey(bookId)); return v === "on" || v === "off" ? v : null; };
 interface Info { chapter?: string; chapterHref?: string; page?: string; pageNum?: number; pageTotal?: number }
 
 /** True when most of the letters in the first part of the text are in a right-to-left script. */
@@ -62,6 +65,13 @@ export default function Reader() {
   const [dl, setDl] = useState(0);
   const [title, setTitle] = useState("");
   const [fixed, setFixed] = useState(false);
+  const [splitTick, setSplitTick] = useState(0);
+  const splitPref = useMemo(() => (id ? readSplit(id) : null), [id, splitTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [offerSplit, setOfferSplit] = useState(false); // "this looks like a two-page scan" prompt
+  const splitOn = splitPref === "on";
+  const splitRef = useRef(splitOn);
+  splitRef.current = splitOn;
+  const resumeFraction = useRef<number | null>(null); // where to go after switching between whole and split pages
   const [rtl, setRtl] = useState(false); // right-to-left book (Arabic, Urdu, Kashmiri…): pages turn the other way
   const [percent, setPercent] = useState(0);
   const [info, setInfo] = useState<Info>({});
@@ -192,7 +202,8 @@ export default function Reader() {
         host.current!.append(view);
         viewRef.current = view;
         step("reading the book file");
-        const bk = await makeBook(new File([blob], `${book.title}.${book.format}`));
+        const wantSplit = book.format === "pdf" && readSplit(id!) === "on";
+        const bk = await makeBook(new File([blob], `${book.title}.${book.format}`), book.format === "pdf" ? { split: wantSplit, rightFirst: !!(book.language && isRtlLanguage(book.language)) } : undefined);
         if (book.format === "pdf" && settingsRef.current.pdfSpread === "single") bk.rendition = { ...(bk.rendition ?? {}), spread: "none" };
         if ((book.language && isRtlLanguage(book.language)) || (!bk.dir && isRtlBook(bk))) bk.dir = "rtl"; // a language set in the library wins, even over a direction the file declares // most RTL EPUBs don't declare page-progression-direction, so go by language/script
         setRtl(bk.dir === "rtl");
@@ -224,7 +235,7 @@ export default function Reader() {
           const d = e.detail;
           const p = Math.min(Math.max(d.fraction ?? 0, 0), 1);
           if (!scrubbing.current) setPercent(p);
-          const locator: string = d.cfi || `idx:${d.section?.current ?? 0}`;
+          const locator: string = d.cfi || `${splitRef.current ? "sp" : "idx"}:${d.section?.current ?? 0}`;
           const isPdf = book.format === "pdf";
           let pageNum: number | undefined = isPdf ? (d.section ? d.section.current + 1 : undefined) : (d.location ? d.location.current + 1 : undefined);
           const pageTotal: number | undefined = isPdf ? d.section?.total : d.location?.total;
@@ -303,12 +314,24 @@ export default function Reader() {
 
         const ll = lastLoc.current;
         const resume = ll && ll.id === id ? ll.locator : undefined; // reopening after a layout change
-        const loc: string | undefined = resume ?? progress?.locator;
+        let loc: string | undefined = resume ?? progress?.locator;
+        // a saved place in the other page layout (whole sheets vs split pages) can't be used as it is: go by how far through the book it was
+        let fraction: number | null = resumeFraction.current;
+        resumeFraction.current = null;
+        if (loc && book.format === "pdf" && (loc.startsWith("sp:") !== wantSplit) && (loc.startsWith("sp:") || loc.startsWith("idx:"))) {
+          fraction ??= progress?.percent ?? 0;
+          loc = undefined;
+        }
         step("rendering the first page");
         try {
-          await view.init({ lastLocation: loc?.startsWith("idx:") ? Number(loc.slice(4)) : loc, showTextStart: !loc });
+          await view.init({ lastLocation: loc ? toTarget(loc) : undefined, showTextStart: !loc });
         } catch {
           await view.init({ showTextStart: true });
+        }
+        if (fraction != null && fraction > 0.005) view.goToFraction(fraction);
+        // scanned books with two pages on every sheet: offer to show them one page at a time (never done without asking)
+        if (book.format === "pdf" && !wantSplit && readSplit(id!) === null) {
+          void bk.looksLikeSpreads?.().then((yes: boolean) => { if (yes && !disposed) setOfferSplit(true); }).catch(() => {});
         }
         if (disposed) return;
         clearTimeout(watchdog);
@@ -354,8 +377,9 @@ export default function Reader() {
       viewRef.current?.close?.();
       viewRef.current?.remove();
       viewRef.current = null;
+      setOfferSplit(false);
     };
-  }, [id, settings.pdfSpread]);
+  }, [id, settings.pdfSpread, splitOn]);
 
   // ---------- next volume (when this book is part of a bundle or series) ----------
   const groupsQ = useQuery({ queryKey: ["bundle-for", id], queryFn: () => api<{ groups: BundleLink[] }>(`/api/bundles/for-book/${id}`), retry: false });
@@ -406,7 +430,21 @@ export default function Reader() {
     if (isPdf) viewRef.current?.goTo(page - 1); else viewRef.current?.goToFraction((page - 1) / total);
     setGotoVal(""); setPanel(null);
   };
-  const openMark = (m: Bookmark) => { markJump(); viewRef.current?.goTo(toTarget(m.locator)); setPanel(null); };
+  const openMark = (m: Bookmark) => {
+    markJump();
+    // a bookmark made in the other page layout: use how far through the book it was
+    const other = isPdf && (m.locator.startsWith("sp:") ? !splitOn : m.locator.startsWith("idx:") && splitOn);
+    if (other) viewRef.current?.goToFraction(m.percent); else viewRef.current?.goTo(toTarget(m.locator));
+    setPanel(null);
+  };
+  const chooseSplit = (on: boolean) => {
+    if (!id) return;
+    localStorage.setItem(splitKey(id), on ? "on" : "off");
+    setOfferSplit(false);
+    if ((on ? "on" : "off") === (splitOn ? "on" : "off")) return;
+    resumeFraction.current = cur.current?.percent ?? percent; // keep your place when the pages are re-cut
+    setSplitTick((n) => n + 1);
+  };
 
   // ---------- actions ----------
   const shown = scrub ?? percent;
@@ -535,6 +573,16 @@ export default function Reader() {
       )}
 
       {/* jump-back chip + toast */}
+      {offerSplit && state === "ready" && (
+        <div role="dialog" aria-label="Two-page scan" className="absolute inset-x-3 bottom-24 z-30 mx-auto max-w-md rounded-xl border p-4 text-sm shadow-xl" style={chromeStyle}>
+          <p className="font-medium">This looks like a scan with two pages on each sheet.</p>
+          <p className="mt-1 opacity-70">Show it one page at a time? You can change this later in Aa.</p>
+          <div className="mt-3 flex gap-2">
+            <button className="rounded-md bg-sky-500 px-4 py-2 font-medium text-white" onClick={() => chooseSplit(true)}>Split into pages</button>
+            <button className="rounded-md border px-4 py-2" style={{ borderColor: `${t.fg}33` }} onClick={() => chooseSplit(false)}>Keep whole sheets</button>
+          </div>
+        </div>
+      )}
       {jumpBack && (
         <button onClick={back} className="absolute left-1/2 z-30 -translate-x-1/2 rounded-full bg-sky-600 px-4 py-2 text-sm text-white shadow-lg"
                 style={{ bottom: ui ? 110 : 44 }}>↩ Back to {Math.round(jumpBack.percent * 100)}%</button>
@@ -657,6 +705,12 @@ export default function Reader() {
                     <button className={seg(settings.pdfSpread === "auto")} onClick={() => set({ pdfSpread: "auto" })}>Two pages on wide screens</button>
                     <button className={seg(settings.pdfSpread === "single")} onClick={() => set({ pdfSpread: "single" })}>Single page</button>
                   </div>
+                  <div className="mb-1.5 mt-4 opacity-60">Scans with two pages on each sheet</div>
+                  <div className="flex gap-2">
+                    <button className={seg(!splitOn)} onClick={() => chooseSplit(false)}>Whole sheets</button>
+                    <button className={seg(splitOn)} onClick={() => chooseSplit(true)}>Split into pages</button>
+                  </div>
+                  <p className="mt-1.5 text-xs opacity-60">Cuts each wide sheet in half, {rtl ? "right half first" : "left half first"}. Remembered for this book on this device.</p>
                 </div>
               )}
               <label className="flex items-center justify-between">
