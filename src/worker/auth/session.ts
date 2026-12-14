@@ -4,7 +4,7 @@ import type { AppEnv } from "../env";
 
 export const COOKIE = "sid";
 const SESSION_TTL = 30 * 24 * 3600; // seconds, sliding
-const TOUCH_AFTER = 24 * 3600; // only write last_seen once a day
+const TOUCH_AFTER = 3600; // write last_seen at most once an hour
 
 export async function sha256Hex(input: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
@@ -13,15 +13,28 @@ export async function sha256Hex(input: string): Promise<string> {
 
 export const now = () => Math.floor(Date.now() / 1000);
 
+/** Coarse location from Cloudflare (country and city only; IP addresses are never stored). */
+export function where(c: Context<AppEnv>): { country: string | null; city: string | null } {
+  const cf = (c.req.raw as { cf?: { country?: string; city?: string } }).cf;
+  return { country: cf?.country?.slice(0, 8) ?? null, city: cf?.city?.slice(0, 80) ?? null };
+}
+
 export async function createSession(c: Context<AppEnv>, userId: string) {
   const raw = crypto.getRandomValues(new Uint8Array(32));
   const token = btoa(String.fromCharCode(...raw)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const t = now();
-  await c.env.DB.prepare(
-    "INSERT INTO sessions (token_hash, user_id, user_agent, created_at, last_seen_at, expires_at) VALUES (?,?,?,?,?,?)",
-  )
-    .bind(await sha256Hex(token), userId, c.req.header("user-agent")?.slice(0, 200) ?? null, t, t, t + SESSION_TTL)
-    .run();
+  const hash = await sha256Hex(token);
+  const ua = c.req.header("user-agent")?.slice(0, 200) ?? null;
+  const loc = where(c);
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      "INSERT INTO sessions (token_hash, user_id, user_agent, created_at, last_seen_at, expires_at, country, city) VALUES (?,?,?,?,?,?,?,?)",
+    ).bind(hash, userId, ua, t, t, t + SESSION_TTL, loc.country, loc.city),
+    c.env.DB.prepare("INSERT INTO security_events (id, user_id, kind, session_hash, user_agent, country, city, created_at) VALUES (?,?,?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(), userId, "signin", hash, ua, loc.country, loc.city, t),
+    // housekeeping: keep three months of history
+    c.env.DB.prepare("DELETE FROM security_events WHERE created_at < ?").bind(t - 90 * 24 * 3600),
+  ]);
   setSessionCookie(c, token);
 }
 

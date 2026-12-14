@@ -6,6 +6,9 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { lockEnabled, lockNow, removeLock } from "../lib/appLock";
 import { useOnline } from "../lib/offline";
+import SecurityAlerts from "./SecurityAlerts";
+import InstallPrompt from "./InstallPrompt";
+import { useInstall } from "../lib/install";
 
 function Menu({ label, children, align = "right" }: { label: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right" }) {
   const [open, setOpen] = useState(false);
@@ -43,6 +46,7 @@ export default function Layout() {
   const [params] = useSearchParams();
   const [dark, setDark] = useDarkMode();
   const online = useOnline();
+  const install = useInstall();
   const openReqs = useQuery({ queryKey: ["requests-open"], queryFn: () => api<{ count: number }>("/api/requests/open-count"), enabled: user?.role === "admin" && online, refetchInterval: 120_000 });
   const waiting = openReqs.data?.count ?? 0;
   // opened with no network: land on the saved books rather than a library that can't load
@@ -124,6 +128,8 @@ export default function Layout() {
                   <button className={`${item} sm:hidden`} onClick={() => { setDark(!dark); close(); }}><Ic d={dark ? "M12 8a4 4 0 100 8 4 4 0 000-8zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4" : "M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"} />{dark ? "Light mode" : "Dark mode"}</button>
                   {user && lockEnabled(user.id) && <button className={item} onClick={() => { close(); lockNow(); }}><Ic d="M5 11h14v10H5zM8 11V7a4 4 0 018 0v4" />Lock now</button>}
                   <Link to="/settings" className={item} onClick={close}><Ic d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4" />Settings (PIN lock)</Link>
+                  <Link to="/sessions" className={item} onClick={close}><Ic d="M2 5h20v12H2zM8 21h8M12 17v4" />Devices &amp; sign-ins</Link>
+                  {install.available && <button className={item} onClick={() => { close(); if (install.canPrompt) void install.install(); else alert("In Safari, tap the Share button, then “Add to Home Screen”."); }}><Ic d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16" />Install app</button>}
                   <Link to="/change-password" className={item} onClick={close}><Ic d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 11-7.8 7.8 5.5 5.5 0 017.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3" />Change password</Link>
                   <button className={`${item} border-t border-line text-red-700 dark:text-red-400`} onClick={async () => { close(); if (user) removeLock(user.id); await logout(); nav("/login"); }}><Ic d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" />Sign out</button>
                 </>
@@ -132,6 +138,8 @@ export default function Layout() {
           </div>
         </div>
       </header>
+      {online && <SecurityAlerts />}
+      {online && <InstallPrompt />}
       {!online && (
         <div className="border-b border-amber-300 bg-amber-100 px-4 py-1.5 text-center text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
           You’re offline. <Link to="/offline" className="font-medium underline">Read your saved books</Link>

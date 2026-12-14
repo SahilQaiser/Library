@@ -13,6 +13,7 @@ import Storage from "./pages/Storage";
 import Requests from "./pages/Requests";
 import Offline from "./pages/Offline";
 import Settings from "./pages/Settings";
+import Sessions from "./pages/Sessions";
 import AppLock from "./components/AppLock";
 import Categories from "./pages/Categories";
 
@@ -54,6 +55,7 @@ export default function App() {
             <Route path="/bundle/:ref" element={<Bundle />} />
             <Route path="/offline" element={<Offline />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/sessions" element={<Sessions />} />
             <Route path="/requests" element={<Requests />} />
             <Route element={<Protected uploader />}>
               <Route path="/upload" element={<Upload />} />

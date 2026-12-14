@@ -326,6 +326,41 @@ test("resetting many books at once only clears the caller's own positions", asyn
   assert.equal((await send("admin", "POST", "/api/progress/reset", { bookIds: [] })).status, 400);
 });
 
+test("devices and sign-in alerts: only your own, sign out one or all others, never this device by id", async () => {
+  const t0 = T + 1;
+  const other = sha("token-other-phone");
+  await db.batch([
+    db.prepare("INSERT INTO sessions (token_hash, user_id, user_agent, created_at, last_seen_at, expires_at, country, city) VALUES (?,?,?,?,?,?,?,?)").bind(other, USERS.member.id, "Mozilla/5.0 (Linux; Android 14) Chrome/120", t0, t0, t0 + 86400, "PK", "Karachi"),
+    db.prepare("INSERT INTO sessions (token_hash, user_id, user_agent, created_at, last_seen_at, expires_at) VALUES (?,?,?,?,?,?)").bind(sha("token-premium-2"), USERS.premium.id, "x", t0, t0, t0 + 86400),
+    db.prepare("INSERT INTO security_events (id, user_id, kind, session_hash, user_agent, country, city, created_at) VALUES ('ev1',?,'signin',?,?,?,?,?)").bind(USERS.member.id, other, "Mozilla/5.0 (Linux; Android 14) Chrome/120", "PK", "Karachi", t0),
+    db.prepare("INSERT INTO security_events (id, user_id, kind, session_hash, user_agent, created_at) VALUES ('ev2',?,'failed',NULL,'curl',?)").bind(USERS.member.id, t0),
+    db.prepare("INSERT INTO security_events (id, user_id, kind, session_hash, user_agent, created_at) VALUES ('ev3',?,'failed',NULL,'curl',?)").bind(USERS.premium.id, t0),
+  ]);
+  const mine = (await (await get("member", "/api/auth/sessions")).json()).sessions;
+  assert.equal(mine.length, 2, "an expired session and other people's sessions are not listed");
+  assert.equal(mine.filter((x) => x.current).length, 1);
+  assert.ok(!JSON.stringify(mine).includes(other), "the full token hash is never exposed");
+  const phone = mine.find((x) => !x.current);
+  assert.equal(phone.city, "Karachi");
+  // alerts: seen from the *other* session the unseen sign-in is the first device's; from here, the phone's sign-in and the failed try
+  const a = (await (await get("member", "/api/auth/alerts")).json()).alerts;
+  assert.deepEqual(a.map((x) => x.kind).sort(), ["failed", "signin"]);
+  assert.equal(JSON.stringify(a).includes("ev3"), false);
+  await new Promise((r) => setTimeout(r, 1100)); // "seen" is stamped in whole seconds, after the events above
+  assert.equal((await send("member", "POST", "/api/auth/alerts/seen")).status, 200);
+  assert.equal((await (await get("member", "/api/auth/alerts")).json()).alerts.length, 0);
+  // can't sign out this device through the per-device route, or someone else's device
+  const me = mine.find((x) => x.current);
+  assert.equal((await send("member", "DELETE", `/api/auth/sessions/${me.id}`)).status, 400);
+  const prem = (await (await get("premium", "/api/auth/sessions")).json()).sessions.find((x) => !x.current);
+  assert.equal((await send("member", "DELETE", `/api/auth/sessions/${prem.id}`)).status, 200); // no such device of mine: removes nothing
+  assert.equal((await (await get("premium", "/api/auth/sessions")).json()).sessions.length, 2);
+  assert.equal((await send("member", "DELETE", `/api/auth/sessions/${phone.id}`)).status, 200);
+  assert.equal((await (await get("member", "/api/auth/sessions")).json()).sessions.length, 1);
+  assert.equal((await send("member", "POST", "/api/auth/sessions/revoke-others")).status, 200);
+  assert.equal((await get("member", "/api/auth/me")).status, 200, "this device stays signed in");
+});
+
 test("book requests: members see only their own; only admins answer or count them", async () => {
   const mk = await send("member", "POST", "/api/requests", { title: "Zxwanted Book", author: "Someone" });
   assert.equal(mk.status, 201);

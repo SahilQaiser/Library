@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "../auth/password";
-import { clearSessionCookie, createSession, now } from "../auth/session";
+import { clearSessionCookie, createSession, now, where } from "../auth/session";
 import { requireAuth } from "../auth/middleware";
 
 const MAX_FAILURES = 5;
@@ -41,6 +41,12 @@ auth.post("/login", async (c) => {
          locked_until = CASE WHEN updated_at >= ? AND failures + 1 >= ? THEN ? ELSE locked_until END,
          updated_at = excluded.updated_at`,
     ).bind(key, t, cutoff, MAX_FAILURES, cutoff, MAX_FAILURES, t + LOCK_SECONDS).run();
+    // a wrong password on a real account is worth telling its owner about (never recorded for unknown emails or disabled accounts)
+    if (user && !user.disabled && !ok) {
+      const loc = where(c);
+      await c.env.DB.prepare("INSERT INTO security_events (id, user_id, kind, session_hash, user_agent, country, city, created_at) VALUES (?,?,?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(), user.id, "failed", null, c.req.header("user-agent")?.slice(0, 200) ?? null, loc.country, loc.city, t).run();
+    }
     return c.json({ error: "Invalid email or password" }, 401);
   }
 
@@ -63,6 +69,50 @@ auth.post("/logout", requireAuth, async (c) => {
 auth.post("/logout-all", requireAuth, async (c) => {
   await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(c.get("user").id).run();
   clearSessionCookie(c);
+  return c.json({ ok: true });
+});
+
+/** My signed-in devices. The id is a short prefix of the stored token hash (it can't be used to sign in). */
+auth.get("/sessions", requireAuth, async (c) => {
+  const { results } = await c.env.DB.prepare(
+    "SELECT token_hash, user_agent, country, city, created_at, last_seen_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen_at DESC",
+  ).bind(c.get("user").id, now()).all<any>();
+  return c.json({
+    sessions: results.map((r) => ({
+      id: r.token_hash.slice(0, 16), current: r.token_hash === c.get("sessionHash"), userAgent: r.user_agent,
+      country: r.country, city: r.city, createdAt: r.created_at, lastSeenAt: r.last_seen_at,
+    })),
+  });
+});
+
+auth.delete("/sessions/:id", requireAuth, async (c) => {
+  const id = c.req.param("id");
+  if (!/^[0-9a-f]{16}$/.test(id)) return c.json({ error: "Not found" }, 404);
+  if (c.get("sessionHash").startsWith(id)) return c.json({ error: "That is this device. Use Sign out instead." }, 400);
+  await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND substr(token_hash, 1, 16) = ?").bind(c.get("user").id, id).run();
+  return c.json({ ok: true });
+});
+
+auth.post("/sessions/revoke-others", requireAuth, async (c) => {
+  const r = await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(c.get("user").id, c.get("sessionHash")).run();
+  return c.json({ ok: true, signedOut: r.meta.changes ?? 0 });
+});
+
+/** Sign-ins on other devices, and wrong-password attempts, since this device last looked. */
+auth.get("/alerts", requireAuth, async (c) => {
+  const s = await c.env.DB.prepare("SELECT created_at, alerts_seen_at FROM sessions WHERE token_hash = ?").bind(c.get("sessionHash")).first<{ created_at: number; alerts_seen_at: number }>();
+  const since = Math.max(s?.created_at ?? 0, s?.alerts_seen_at ?? 0);
+  const { results } = await c.env.DB.prepare(
+    `SELECT kind, user_agent, country, city, created_at FROM security_events
+      WHERE user_id = ? AND created_at > ? AND (session_hash IS NULL OR session_hash != ?) ORDER BY created_at DESC LIMIT 20`,
+  ).bind(c.get("user").id, since, c.get("sessionHash")).all<any>();
+  return c.json({
+    alerts: results.map((r) => ({ kind: r.kind, userAgent: r.user_agent, country: r.country, city: r.city, at: r.created_at })),
+  });
+});
+
+auth.post("/alerts/seen", requireAuth, async (c) => {
+  await c.env.DB.prepare("UPDATE sessions SET alerts_seen_at = ? WHERE token_hash = ?").bind(now(), c.get("sessionHash")).run();
   return c.json({ ok: true });
 });
 
