@@ -21,11 +21,19 @@ interface Bookmark { page: number | null; pageTotal: number | null; id: string; 
 const toTarget = (loc: string) => (loc.startsWith("idx:") ? Number(loc.slice(4)) : loc);
 interface Info { chapter?: string; chapterHref?: string; page?: string; pageNum?: number; pageTotal?: number }
 
+/** True when most of the letters in the first part of the text are in a right-to-left script. */
+function textIsRtl(text: string): boolean {
+  const sample = text.slice(0, 3000);
+  let rtl = 0, other = 0;
+  for (const ch of sample) { if (RTL_SCRIPT.test(ch)) rtl++; else if (/\p{L}/u.test(ch)) other++; }
+  return rtl >= 20 && rtl > other * 1.5;
+}
 const RTL_LANGS = new Set(["ar", "ur", "fa", "he", "ps", "sd", "ks", "ug", "yi", "dv", "ckb", "azb", "prs", "arz", "apc", "ary", "arb"]);
 const RTL_SCRIPT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 /** Right-to-left by the book's language, or by its title when no language is given. */
-function isRtlBook(bk: any): boolean {
-  const l = bk.metadata?.language;
+function isRtlBook(bk: any, saved?: string | null): boolean {
+  // the language recorded in the library (set or corrected by the uploader) beats whatever the file itself says
+  const l = saved || bk.metadata?.language;
   const lang = String(Array.isArray(l) ? l[0] : l ?? "").toLowerCase();
   if (lang) { const [base = "", ...rest] = lang.split(/[-_]/); return RTL_LANGS.has(base) || rest.includes("arab") || rest.includes("hebr"); }
   const t = bk.metadata?.title;
@@ -178,7 +186,7 @@ export default function Reader() {
         step("reading the book file");
         const bk = await makeBook(new File([blob], `${book.title}.${book.format}`));
         if (book.format === "pdf" && settingsRef.current.pdfSpread === "single") bk.rendition = { ...(bk.rendition ?? {}), spread: "none" };
-        if (!bk.dir && isRtlBook(bk)) bk.dir = "rtl"; // most RTL EPUBs don't declare page-progression-direction, so go by language/script
+        if (!bk.dir && isRtlBook(bk, book.language)) bk.dir = "rtl"; // most RTL EPUBs don't declare page-progression-direction, so go by language/script
         setRtl(bk.dir === "rtl");
         hardenBook(bk); // untrusted uploads: strip scripts and active content from every page
         step("preparing the reader");
@@ -253,6 +261,11 @@ export default function Reader() {
 
         view.addEventListener("load", (e: CustomEvent) => {
           const doc: Document = e.detail.doc;
+          // The book's own language can be missing or wrong, so trust the text itself: mostly right-to-left script means an RTL page.
+          if (!view.isFixedLayout && textIsRtl(doc.body?.textContent ?? "")) {
+            if (doc.documentElement.dir !== "rtl") doc.documentElement.dir = "rtl";
+            if (view.book.dir !== "rtl") { view.book.dir = "rtl"; setRtl(true); }
+          }
           hl.watchDoc(view, doc, e.detail.index);
           if (view.isFixedLayout) {
             let sx = 0, sy = 0;
