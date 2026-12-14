@@ -430,6 +430,17 @@ test("activity log: admins only; records who changed what, and survives the thin
   assert.equal(si.status, 200);
 });
 
+test("device names: set and cleared per sign-in, only on your own devices", async () => {
+  const list = async (who) => (await (await get(who, "/api/auth/sessions")).json()).sessions;
+  const mine = (await list("member")).find((s) => s.current);
+  assert.equal((await send("member", "PATCH", `/api/auth/sessions/${mine.id}`, { name: "  My   Android " })).status, 200);
+  assert.equal((await list("member")).find((s) => s.current).name, "My Android");
+  assert.equal((await send("admin", "PATCH", `/api/auth/sessions/${mine.id}`, { name: "Hijack" })).status, 404, "not someone else's device");
+  assert.equal((await send("member", "PATCH", `/api/auth/sessions/${mine.id}`, { name: "" })).status, 200);
+  assert.equal((await list("member")).find((s) => s.current).name, null);
+  assert.equal((await send("member", "PATCH", `/api/auth/sessions/${mine.id}`, { name: 5 })).status, 400);
+});
+
 test("duplicate finder: admins only; same title + overlapping author, never other volumes or other authors", async () => {
   assert.equal((await get("member", "/api/admin/duplicates")).status, 403);
   const add = (id, title, authors, idx = null, fmt = "pdf") => db.prepare(

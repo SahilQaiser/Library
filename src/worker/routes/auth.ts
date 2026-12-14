@@ -75,14 +75,25 @@ auth.post("/logout-all", requireAuth, async (c) => {
 /** My signed-in devices. The id is a short prefix of the stored token hash (it can't be used to sign in). */
 auth.get("/sessions", requireAuth, async (c) => {
   const { results } = await c.env.DB.prepare(
-    "SELECT token_hash, user_agent, country, city, created_at, last_seen_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen_at DESC",
+    "SELECT token_hash, name, user_agent, country, city, created_at, last_seen_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen_at DESC",
   ).bind(c.get("user").id, now()).all<any>();
   return c.json({
     sessions: results.map((r) => ({
-      id: r.token_hash.slice(0, 16), current: r.token_hash === c.get("sessionHash"), userAgent: r.user_agent,
+      id: r.token_hash.slice(0, 16), current: r.token_hash === c.get("sessionHash"), name: r.name, userAgent: r.user_agent,
       country: r.country, city: r.city, createdAt: r.created_at, lastSeenAt: r.last_seen_at,
     })),
   });
+});
+
+auth.patch("/sessions/:id", requireAuth, async (c) => {
+  const id = c.req.param("id");
+  if (!/^[0-9a-f]{16}$/.test(id)) return c.json({ error: "Not found" }, 404);
+  const b = await c.req.json<{ name?: unknown }>().catch(() => ({} as { name?: unknown }));
+  if (b.name !== null && typeof b.name !== "string") return c.json({ error: "Give a name" }, 400);
+  const name = typeof b.name === "string" ? b.name.replace(/\s+/g, " ").trim().slice(0, 40) || null : null; // empty = back to the automatic label
+  const r = await c.env.DB.prepare("UPDATE sessions SET name = ? WHERE user_id = ? AND substr(token_hash, 1, 16) = ?").bind(name, c.get("user").id, id).run();
+  if (!r.meta.changes) return c.json({ error: "Not found" }, 404);
+  return c.json({ ok: true, name });
 });
 
 auth.delete("/sessions/:id", requireAuth, async (c) => {

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api } from "../lib/api";
 import { ago, deviceLabel, placeLabel } from "../lib/device";
 
-interface Sess { id: string; current: boolean; userAgent: string | null; country: string | null; city: string | null; createdAt: number; lastSeenAt: number }
+interface Sess { id: string; current: boolean; name: string | null; userAgent: string | null; country: string | null; city: string | null; createdAt: number; lastSeenAt: number }
 
 /** Where this account is signed in, with a way to sign any device out. */
 export default function Sessions() {
@@ -19,6 +19,13 @@ export default function Sessions() {
   const others = useMutation({
     mutationFn: () => api<{ signedOut: number }>("/api/auth/sessions/revoke-others", { method: "POST" }),
     onSuccess: (r) => { setMsg({ ok: true, text: `Signed out ${r.signedOut} other device${r.signedOut === 1 ? "" : "s"}.` }); refresh(); },
+    onError: (e: any) => setMsg({ ok: false, text: e.message }),
+  });
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const rename = useMutation({
+    mutationFn: (v: { id: string; name: string }) => api(`/api/auth/sessions/${v.id}`, { method: "PATCH", json: { name: v.name } }),
+    onSuccess: () => { setEditing(null); refresh(); },
     onError: (e: any) => setMsg({ ok: false, text: e.message }),
   });
   const list = q.data?.sessions ?? [];
@@ -37,12 +44,23 @@ export default function Sessions() {
         {list.map((s) => (
           <li key={s.id} className="card flex items-start justify-between gap-3 p-4">
             <div className="min-w-0">
-              <div className="font-medium">{deviceLabel(s.userAgent)}{s.current && <span className="ml-2 rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent">This device</span>}</div>
+              {editing === s.id ? (
+                <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); rename.mutate({ id: s.id, name: draft }); }}>
+                  <input autoFocus className="input !py-1.5" maxLength={40} value={draft} placeholder={deviceLabel(s.userAgent)} aria-label="Device name"
+                         onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setEditing(null)} />
+                  <button className="btn !py-1.5 text-sm" disabled={rename.isPending}>Save</button>
+                  <button type="button" className="btn-ghost !py-1.5 text-sm" onClick={() => setEditing(null)}>Cancel</button>
+                </form>
+              ) : (
+              <div className="font-medium">{s.name || deviceLabel(s.userAgent)}{s.current && <span className="ml-2 rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent">This device</span>}
+                <button className="ml-2 text-xs font-normal text-accent hover:underline" onClick={() => { setDraft(s.name ?? ""); setEditing(s.id); }}>Rename</button></div>
+              )}
+              {s.name && editing !== s.id && <div className="text-xs text-muted">{deviceLabel(s.userAgent)}</div>}
               <div className="mt-0.5 text-sm text-muted">{placeLabel(s.country, s.city)}</div>
               <div className="mt-0.5 text-xs text-muted">Signed in {ago(s.createdAt)} · active {ago(s.lastSeenAt)}</div>
             </div>
             {!s.current && <button className="btn-ghost shrink-0 !py-2 text-sm sm:!py-1" disabled={one.isPending}
-              onClick={() => confirm(`Sign out ${deviceLabel(s.userAgent)}?`) && one.mutate(s.id)}>Sign out</button>}
+              onClick={() => confirm(`Sign out ${s.name || deviceLabel(s.userAgent)}?`) && one.mutate(s.id)}>Sign out</button>}
           </li>
         ))}
       </ul>
