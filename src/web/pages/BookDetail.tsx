@@ -52,6 +52,14 @@ export default function BookDetail() {
     },
     onError: (e: any) => setErr(e.message || "Couldn't reset your progress. Please try again."),
   });
+  const markRead = useMutation({
+    mutationFn: () => api("/api/progress/mark-read", { method: "POST", json: { bookIds: [id] } }),
+    onSuccess: () => {
+      setErr("");
+      for (const k of ["progress", "bundles", "bundle", "books", "lists", "listBooks", "stats"]) qc.invalidateQueries({ queryKey: [k] });
+    },
+    onError: (e: any) => setErr(e.message || "Couldn't mark it as read. Please try again."),
+  });
   const del = useMutation({
     mutationFn: () => api(`/api/books/${id}`, { method: "DELETE" }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["books"] }); qc.invalidateQueries({ queryKey: ["progress"] }); qc.invalidateQueries({ queryKey: ["bundles"] }); nav("/"); },
@@ -86,10 +94,15 @@ export default function BookDetail() {
             </div>
             <OfflineButton book={b} />
             <div className="grid grid-flow-col auto-cols-fr gap-2 text-sm sm:gap-1.5 sm:text-[11px] [&>*]:flex [&>*]:min-h-11 [&>*]:items-center [&>*]:justify-center [&>*]:rounded-md [&>*]:border [&>*]:border-line [&>*]:bg-surface [&>*]:px-1 sm:[&>*]:px-0.5 [&>*]:text-center [&>*]:leading-tight sm:[&>*]:min-h-9 [&>*]:active:bg-sunken hover:[&>*]:bg-sunken">
+              {pct < 98 && (
+                <button className="text-muted" disabled={markRead.isPending} onClick={() => markRead.mutate()} title="Mark as read, e.g. you read it in print or long ago">
+                  {markRead.isPending ? "Saving…" : "✓ Mark read"}
+                </button>
+              )}
               {pct > 0 && (
                 <button className="text-muted" disabled={reset.isPending} aria-label="Reset progress" title="Reset progress"
                   onClick={() => { if (confirm(`Reset your reading progress in "${b.title}" to 0%? Your bookmarks and highlights are kept.`)) reset.mutate(); }}>
-                  {reset.isPending ? "Resetting…" : "↺ Reset"}
+                  {reset.isPending ? "Resetting…" : pct >= 98 ? "↺ Mark unread" : "↺ Reset"}
                 </button>
               )}
               <a href={`https://www.goodreads.com/search?q=${encodeURIComponent([b.title, b.authors[0]].filter(Boolean).join(" "))}`} target="_blank" rel="noopener noreferrer" className="text-link">Goodreads<span className="sm:hidden">&nbsp;↗</span></a>

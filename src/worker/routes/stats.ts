@@ -49,7 +49,7 @@ stats.get("/", async (c) => {
         WHERE r.user_id = ? AND b.status = 'ready' AND ${acc.sql} GROUP BY b.id ORDER BY seconds DESC LIMIT 5`,
     ).bind(user.id, ...acc.args).all<any>(),
     c.env.DB.prepare(
-      `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN p.updated_at >= ? THEN 1 ELSE 0 END), 0) AS thisYear
+      `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN p.updated_at >= ? AND p.locator != '' THEN 1 ELSE 0 END), 0) AS thisYear
          FROM progress p JOIN books b ON b.id = p.book_id WHERE p.user_id = ? AND p.percent >= 0.98 AND b.status = 'ready' AND ${acc.sql}`,
     ).bind(yearStart, user.id, ...acc.args).first<{ total: number; thisYear: number }>(),
   ]);

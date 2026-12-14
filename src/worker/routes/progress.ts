@@ -43,6 +43,37 @@ progress.post("/reset", async (c) => {
   return c.json({ reset });
 });
 
+/**
+ * "I've read this" without reading it here (a paper copy, or long ago): record 100% for me. The empty locator marks it
+ * as hand-set, so the book still opens at the start. Books come off my "Want to Read" list, since that's done now.
+ */
+progress.post("/mark-read", async (c) => {
+  const b = await c.req.json<{ bookIds?: unknown }>().catch(() => ({}) as any);
+  const ids = Array.isArray(b.bookIds) ? [...new Set(b.bookIds.filter((x: unknown): x is string => typeof x === "string"))] : [];
+  if (!ids.length || ids.length > 500) return c.json({ error: "Pick between 1 and 500 books" }, 400);
+  const me = c.get("user"), t = now();
+  const acc = canSeeSql(me, "b");
+  const ok: string[] = [];
+  for (let i = 0; i < ids.length; i += 40) {
+    const part = ids.slice(i, i + 40);
+    const { results } = await c.env.DB.prepare(`SELECT b.id FROM books b WHERE b.status = 'ready' AND b.id IN (${part.map(() => "?").join(",")}) AND ${acc.sql}`)
+      .bind(...part, ...acc.args).all<{ id: string }>();
+    ok.push(...results.map((r) => r.id));
+  }
+  for (let i = 0; i < ok.length; i += 40) {
+    const part = ok.slice(i, i + 40);
+    await c.env.DB.batch([
+      ...part.map((id) => c.env.DB.prepare(
+        `INSERT INTO progress (user_id, book_id, locator, percent, device, updated_at) VALUES (?,?,'',1,NULL,?)
+         ON CONFLICT(user_id, book_id) DO UPDATE SET locator = '', percent = 1, updated_at = excluded.updated_at WHERE progress.percent < 0.98`).bind(me.id, id, t)),
+      c.env.DB.prepare(
+        `DELETE FROM shelf_books WHERE book_id IN (${part.map(() => "?").join(",")})
+           AND shelf_id IN (SELECT id FROM shelves WHERE user_id = ? AND name = 'Want to Read')`).bind(...part, me.id),
+    ]);
+  }
+  return c.json({ marked: ok.length });
+});
+
 progress.get("/:bookId", async (c) => {
   const r = await c.env.DB.prepare("SELECT locator, percent, device, updated_at FROM progress WHERE user_id = ? AND book_id = ?")
     .bind(c.get("user").id, c.req.param("bookId")).first();

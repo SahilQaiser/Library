@@ -278,7 +278,7 @@ export default function Reader() {
         if (disposed) return;
         clearTimeout(watchdog);
         setState("ready");
-        if (!resume && progress && progress.percent > 0.01) {
+        if (!resume && progress && progress.locator && progress.percent > 0.01) {
           const when = progress.device && progress.device !== deviceName() ? ` from ${progress.device}` : "";
           setToast(`Resumed at ${Math.round(progress.percent * 100)}%${when}`);
         }

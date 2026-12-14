@@ -166,6 +166,15 @@ export default function Library() {
     },
     onError: (e: any) => setNote(e.message),
   });
+  const markRead = useMutation({
+    mutationFn: () => api<{ marked: number }>("/api/progress/mark-read", { method: "POST", json: { bookIds: [...picked] } }),
+    onSuccess: (r) => {
+      setNote(`Marked ${r.marked} book${r.marked === 1 ? "" : "s"} as read.`);
+      setPicked(new Set());
+      for (const k of ["progress", "bundles", "bundle", "books", "listBooks", "lists", "stats"]) qc.invalidateQueries({ queryKey: [k] });
+    },
+    onError: (e: any) => setNote(e.message),
+  });
   const stopSelecting = () => { setSelecting(false); setPicked(new Set()); setNote(""); };
   const newBundle = async () => {
     const t = prompt("Title for the new bundle (e.g. the name of the whole work)");
@@ -355,6 +364,8 @@ export default function Library() {
                 <button className="btn-ghost !py-1.5 text-sm" disabled={!picked.size || dropFromList.isPending}
                   onClick={() => { if (confirm(`Remove ${picked.size} book${picked.size === 1 ? "" : "s"} from “${current.name}”? The books themselves are kept.`)) dropFromList.mutate(); }}>− Remove from list</button>
               )}
+              <button className="btn-ghost !py-1.5 text-sm" disabled={!picked.size || markRead.isPending}
+                onClick={() => { if (confirm(`Mark ${picked.size} book${picked.size === 1 ? "" : "s"} as read? Anything you’d put on Want to Read comes off it.`)) markRead.mutate(); }}>✓ Mark as read</button>
               <button className="btn-ghost !py-1.5 text-sm" disabled={!picked.size || resetMany.isPending}
                 onClick={() => { if (confirm(`Reset your reading progress in ${picked.size} book${picked.size === 1 ? "" : "s"} to 0%? Bookmarks and highlights are kept.`)) resetMany.mutate(); }}>↺ Reset progress</button>
               {!canBulk ? null : (cats.data?.categories.length ?? 0) === 0 ? <span className="text-muted">No categories yet. An admin can create them first.</span> : (

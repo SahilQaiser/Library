@@ -441,6 +441,25 @@ test("device names: set and cleared per sign-in, only on your own devices", asyn
   assert.equal((await send("member", "PATCH", `/api/auth/sessions/${mine.id}`, { name: 5 })).status, 400);
 });
 
+test("mark as read: only books I can see, lands on the Read shelf, leaves Want to Read, not counted as finished this year", async () => {
+  await send("member", "POST", "/api/progress/reset", { bookIds: [BOOKS.pub.id, BOOKS.prem.id] });
+  const list = await (await send("member", "POST", "/api/lists", { name: "Want to Read" })).json();
+  assert.equal((await send("member", "PUT", `/api/lists/${list.id}/books/${BOOKS.pub.id}`)).status, 200);
+  assert.ok((await (await get("member", `/api/lists/${list.id}/books`)).json()).books.some((b) => b.id === BOOKS.pub.id), "on the list to begin with");
+  const r = await send("member", "POST", "/api/progress/mark-read", { bookIds: [BOOKS.pub.id, BOOKS.priv.id, "nope"] });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).marked, 1, "the private book (no access) and a made-up id are ignored");
+  assert.equal((await send("member", "POST", "/api/progress/mark-read", { bookIds: [] })).status, 400);
+  const done = (await (await get("member", "/api/progress?status=finished")).json()).books.map((b) => b.id);
+  assert.ok(done.includes(BOOKS.pub.id) && !done.includes(BOOKS.priv.id));
+  const inList = (await (await get("member", `/api/lists/${list.id}/books`)).json()).books.map((b) => b.id);
+  assert.ok(!inList.includes(BOOKS.pub.id), "it comes off Want to Read");
+  const st = await (await get("member", "/api/stats")).json();
+  assert.equal(st.finished.thisYear, 0, "hand-marked books don't count as finished this year");
+  await send("member", "POST", "/api/progress/reset", { bookIds: [BOOKS.pub.id] });
+  await send("member", "DELETE", `/api/lists/${list.id}`);
+});
+
 test("duplicate finder: admins only; same title + overlapping author, never other volumes or other authors", async () => {
   assert.equal((await get("member", "/api/admin/duplicates")).status, 403);
   const add = (id, title, authors, idx = null, fmt = "pdf") => db.prepare(
