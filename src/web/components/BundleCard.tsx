@@ -10,7 +10,7 @@ const unb64 = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.rep
 export const bundleHref = (ref: string) => (ref.startsWith("series:") ? `/bundle/s.${b64(ref.slice(7))}` : `/bundle/${encodeURIComponent(ref)}`);
 /** The bundle ref for the `:ref` part of a /bundle/ address (older links used the plain ref). */
 export const refFromParam = (p: string) => { if (!p.startsWith("s.")) return p; try { return `series:${unb64(p.slice(2))}`; } catch { return p; } };
-const volumes = (n: number) => `${n} ${n === 1 ? "volume" : "volumes"}`;
+const volumes = (n: number, shown?: number) => (shown !== undefined && shown < n ? `${shown} of ${n} volumes` : `${n} ${n === 1 ? "volume" : "volumes"}`);
 
 /** A stack of up to three covers, front cover first. */
 export function CoverStack({ covers, className = "" }: { covers: BundleEntry["covers"]; className?: string }) {
@@ -31,13 +31,14 @@ export function CoverStack({ covers, className = "" }: { covers: BundleEntry["co
 
 const badge = (e: BundleEntry) => (e.visibility === "premium" ? "⭐" : e.visibility === "private" ? "🔒" : "");
 
-export function BundleCard({ entry }: { entry: BundleEntry }) {
+/** `shown`: how many of the volumes match the current filter (e.g. the chosen category). */
+export function BundleCard({ entry, shown }: { entry: BundleEntry; shown?: number }) {
   const pct = Math.round(entry.percent * 100);
   return (
     <div className="group">
       <div className="relative">
         <Link to={bundleHref(entry.ref)} className="block" tabIndex={-1} aria-hidden><CoverStack covers={entry.covers} /></Link>
-        <span className="pointer-events-none absolute bottom-1.5 right-1.5 z-20 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-white">{volumes(entry.count)}</span>
+        <span className="pointer-events-none absolute bottom-1.5 right-1.5 z-20 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-white">{volumes(entry.count, shown)}</span>
         {badge(entry) && <span className="pointer-events-none absolute right-1.5 top-1.5 z-20 rounded bg-black/65 px-1.5 py-0.5 text-[11px]">{badge(entry)}</span>}
         <div className="absolute bottom-1.5 left-1.5 z-30"><ListPicker bundleRef={entry.ref} title={entry.title} compact /></div>
       </div>
@@ -55,7 +56,7 @@ export function BundleCard({ entry }: { entry: BundleEntry }) {
   );
 }
 
-export function BundleRow({ entry }: { entry: BundleEntry }) {
+export function BundleRow({ entry, shown }: { entry: BundleEntry; shown?: number }) {
   return (
     <div className="flex items-center gap-3 border-b border-line px-3 py-3 last:border-0 hover:bg-sunken/60">
       <Link to={bundleHref(entry.ref)} className="w-12 shrink-0"><CoverStack covers={entry.covers} /></Link>
@@ -63,7 +64,7 @@ export function BundleRow({ entry }: { entry: BundleEntry }) {
         <Link to={bundleHref(entry.ref)} className="line-clamp-2 font-semibold leading-snug text-link hover:underline">{entry.title} {badge(entry)}</Link>
         <div className="line-clamp-1 text-sm text-muted">{entry.authors.join(", ") || (entry.kind === "series" ? "Series" : "Bundle")}</div>
       </div>
-      <div className="hidden w-24 text-xs uppercase text-muted sm:block">{volumes(entry.count)}</div>
+      <div className="hidden w-28 text-xs uppercase text-muted sm:block">{volumes(entry.count, shown)}</div>
       <div className="hidden w-28 text-sm text-muted sm:block">{entry.finished}/{entry.count} read</div>
       <div className="hidden w-28 text-sm text-muted md:block">{new Date(entry.addedAt * 1000).toLocaleDateString()}</div>
       <ListPicker bundleRef={entry.ref} title={entry.title} compact />

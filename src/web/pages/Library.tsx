@@ -105,6 +105,8 @@ export default function Library() {
     queryKey: ["users"], queryFn: () => api<{ users: { id: string; email: string; name: string | null }[] }>("/api/admin/users"),
     enabled: !!uploader && user?.role === "admin",
   }).data?.users.find((u) => u.id === uploader);
+  const matching = new Set((all.data?.books ?? []).map((b) => b.id));
+  const shownOf = (e: BundleEntry) => (category || uploader ? e.memberIds.filter((id) => matching.has(id)).length : undefined);
   let items: Item[] | undefined;
   if (grouped) {
     const covered = new Set(bundleList.flatMap((b) => b.memberIds));
@@ -112,7 +114,6 @@ export default function Library() {
     const added = (i: Item) => (i.type === "book" ? i.book.addedAt : i.entry.addedAt);
     // with a category or uploader filter, show a bundle when any of its volumes matches, and its other matching books loose
     const filtered = !!category || !!uploader;
-    const matching = new Set((all.data?.books ?? []).map((b) => b.id));
     items = all.data
       ? [...bundleList.filter((e) => !filtered || e.memberIds.some((id) => matching.has(id))).map((entry): Item => ({ type: "bundle", entry })), ...all.data.books.filter((b) => !covered.has(b.id)).map((book): Item => ({ type: "book", book }))]
           .sort((a, b) => (sort === "added" ? added(b) - added(a) : sortName(key(a)).localeCompare(sortName(key(b)))))
@@ -294,8 +295,8 @@ export default function Library() {
           {loading ? <p className="text-muted">Loading…</p>
             : items?.length ? (
               view === "grid"
-                ? <div className={grid}>{items.map((i) => (i.type === "book" ? <BookCard key={i.book.id} book={i.book} pick={pickFor(i.book)} /> : <BundleCard key={i.entry.ref} entry={i.entry} />))}</div>
-                : <div className="card overflow-hidden">{items.map((i) => (i.type === "book" ? <BookRow key={i.book.id} book={i.book} pick={pickFor(i.book)} /> : <BundleRow key={i.entry.ref} entry={i.entry} />))}</div>
+                ? <div className={grid}>{items.map((i) => (i.type === "book" ? <BookCard key={i.book.id} book={i.book} pick={pickFor(i.book)} /> : <BundleCard key={i.entry.ref} entry={i.entry} shown={shownOf(i.entry)} />))}</div>
+                : <div className="card overflow-hidden">{items.map((i) => (i.type === "book" ? <BookRow key={i.book.id} book={i.book} pick={pickFor(i.book)} /> : <BundleRow key={i.entry.ref} entry={i.entry} shown={shownOf(i.entry)} />))}</div>
             ) : failedLoad ? (
               <div role="alert" className="card px-6 py-12 text-center">
                 <p className="font-serif text-lg font-bold">We couldn’t load this just now</p>
