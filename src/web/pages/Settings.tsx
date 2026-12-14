@@ -17,7 +17,7 @@ export default function Settings() {
   const [busy, setBusy] = useState(false);
   if (!user) return null;
   const digits = (v: string) => v.replace(/\D/g, "").slice(0, PIN_MAX);
-  const field = "input !w-40 tracking-[0.4em]";
+  const field = "input !w-full text-lg tracking-[0.4em] sm:!w-40 sm:text-base";
 
   async function turnOn(e: FormEvent) {
     e.preventDefault(); setMsg(null);
@@ -39,7 +39,7 @@ export default function Settings() {
   return (
     <div className="space-y-6">
       <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Settings</h1>
-      <section className="card max-w-xl space-y-4 p-5">
+      <section className="card max-w-xl space-y-5 p-5 sm:space-y-4">
         <div>
           <h2 className="font-serif text-lg font-bold">PIN lock</h2>
           <p className="mt-1 text-sm text-muted">Ask for a PIN when you open the app on this device. It keeps people who pick up your phone out of your library. It is stored only on this device, so set it on each phone or computer where you want it. Forgot it? Sign out and sign in again with your password.</p>
@@ -48,12 +48,12 @@ export default function Settings() {
         {cfg && mode === "idle" && (
           <div className="space-y-3">
             <p className="text-sm font-medium text-green-700 dark:text-green-400">✓ PIN lock is on</p>
-            <label className="block text-sm"><span className="text-muted">Lock the app</span>
-              <select className="input mt-1 !w-auto" value={cfg.timeout} onChange={(e) => { setTimeoutValue(Number(e.target.value)); setTimeoutMinutes(user.id, Number(e.target.value)); refresh(); }}>
+            <label className="block text-base sm:text-sm"><span className="text-muted">Lock the app</span>
+              <select className="input mt-1 !w-full sm:!w-auto" value={cfg.timeout} onChange={(e) => { setTimeoutValue(Number(e.target.value)); setTimeoutMinutes(user.id, Number(e.target.value)); refresh(); }}>
                 {TIMEOUTS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select>
             </label>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:flex sm:flex-wrap sm:gap-2">
               <button className="btn-ghost" onClick={lockNow}>Lock now</button>
               <button className="btn-ghost" onClick={() => { setMode("change"); setMsg(null); }}>Change PIN</button>
               <button className="btn-ghost" onClick={() => { setMode("off"); setMsg(null); }}>Turn off</button>
@@ -63,18 +63,18 @@ export default function Settings() {
 
         {(!cfg || mode === "change") && (
           <form onSubmit={turnOn} className="space-y-3">
-            {cfg && <label className="block text-sm"><span className="text-muted">Current PIN</span>
+            {cfg && <label className="block text-base sm:text-sm"><span className="text-muted">Current PIN</span>
               <input className={`${field} mt-1`} type="password" inputMode="numeric" autoComplete="off" value={current} onChange={(e) => setCurrent(digits(e.target.value))} /></label>}
-            <label className="block text-sm"><span className="text-muted">{cfg ? "New PIN" : "Choose a PIN"} ({PIN_MIN}–{PIN_MAX} digits)</span>
+            <label className="block text-base sm:text-sm"><span className="text-muted">{cfg ? "New PIN" : "Choose a PIN"} ({PIN_MIN}–{PIN_MAX} digits)</span>
               <input className={`${field} mt-1`} type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={(e) => setPinText(digits(e.target.value))} /></label>
-            <label className="block text-sm"><span className="text-muted">Type it again</span>
+            <label className="block text-base sm:text-sm"><span className="text-muted">Type it again</span>
               <input className={`${field} mt-1`} type="password" inputMode="numeric" autoComplete="new-password" value={again} onChange={(e) => setAgain(digits(e.target.value))} /></label>
-            {!cfg && <label className="block text-sm"><span className="text-muted">Lock the app</span>
-              <select className="input mt-1 !w-auto" value={timeout} onChange={(e) => setTimeoutValue(Number(e.target.value))}>
+            {!cfg && <label className="block text-base sm:text-sm"><span className="text-muted">Lock the app</span>
+              <select className="input mt-1 !w-full sm:!w-auto" value={timeout} onChange={(e) => setTimeoutValue(Number(e.target.value))}>
                 {TIMEOUTS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select></label>}
-            <div className="flex gap-2">
-              <button className="btn" disabled={busy || !pin}>{cfg ? "Save new PIN" : "Turn on PIN lock"}</button>
+            <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-2">
+              <button className={`btn ${cfg ? "" : "col-span-2 sm:col-auto"}`} disabled={busy || !pin}>{cfg ? "Save new PIN" : "Turn on PIN lock"}</button>
               {cfg && <button type="button" className="btn-ghost" onClick={() => { setMode("idle"); setMsg(null); }}>Cancel</button>}
             </div>
           </form>
@@ -82,9 +82,9 @@ export default function Settings() {
 
         {cfg && mode === "off" && (
           <form onSubmit={turnOff} className="space-y-3">
-            <label className="block text-sm"><span className="text-muted">Enter your PIN to turn the lock off</span>
+            <label className="block text-base sm:text-sm"><span className="text-muted">Enter your PIN to turn the lock off</span>
               <input className={`${field} mt-1`} type="password" inputMode="numeric" autoComplete="off" autoFocus value={current} onChange={(e) => setCurrent(digits(e.target.value))} /></label>
-            <div className="flex gap-2">
+            <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-2">
               <button className="btn" disabled={!current}>Turn off</button>
               <button type="button" className="btn-ghost" onClick={() => { setMode("idle"); setMsg(null); setCurrent(""); }}>Cancel</button>
             </div>
