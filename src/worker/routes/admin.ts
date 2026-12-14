@@ -4,6 +4,7 @@ import { hashPassword } from "../auth/password";
 import { now } from "../auth/session";
 import { requireAdmin, requireReady } from "../auth/middleware";
 import { MIN_PASSWORD } from "./auth";
+import { labelOf, logActivity } from "../activity";
 
 export const admin = new Hono<AppEnv>();
 admin.use("*", requireReady, requireAdmin);
@@ -35,6 +36,7 @@ admin.post("/users", async (c) => {
   await c.env.DB.prepare(
     "INSERT INTO users (id, email, name, password_hash, role, must_change_password, created_at, updated_at) VALUES (?,?,?,?,?,1,?,?)",
   ).bind(id, email, b.name?.trim() || null, await hashPassword(temp), role, t, t).run();
+  void logActivity(c, "user.create", { type: "user", id, label: email }, role);
   return c.json({ id }, 201);
 });
 
@@ -56,6 +58,13 @@ admin.patch("/users/:id", async (c) => {
   sets.push("updated_at = ?"); vals.push(now());
   const res = await c.env.DB.prepare(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
   if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
+  const what = [
+    typeof b.name === "string" ? "name" : "", b.role === "admin" || b.role === "member" ? `role → ${b.role}` : "",
+    typeof b.disabled === "boolean" ? (b.disabled ? "disabled" : "enabled") : "",
+    typeof b.canUpload === "boolean" ? (b.canUpload ? "uploads allowed" : "uploads stopped") : "",
+    typeof b.premium === "boolean" ? (b.premium ? "made premium" : "premium removed") : "",
+  ].filter(Boolean).join(", ");
+  void logActivity(c, "user.update", { type: "user", id, label: await labelOf(c, "users", id) }, what);
   if (b.disabled) await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
   // premium lists can only be shared by premium members: losing premium un-shares them
   // (admins count as premium, so demoting one to a non-premium member un-shares them too)
@@ -76,7 +85,51 @@ admin.post("/users/:id/reset-password", async (c) => {
   ).bind(await hashPassword(temp), now(), id).run();
   if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
   await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
+  void logActivity(c, "user.reset_password", { type: "user", id, label: await labelOf(c, "users", id) });
   return c.json({ ok: true });
+});
+
+// ---- activity log: what people changed, and who signed in ----
+const PAGE = 50;
+const GROUPS = ["book", "user", "category", "bundle", "request", "storage"];
+
+admin.get("/activity", async (c) => {
+  const group = c.req.query("group") ?? "", actor = c.req.query("actor") ?? "", cur = (c.req.query("before") ?? "").split(":");
+  const where: string[] = [], args: unknown[] = [];
+  if (GROUPS.includes(group)) { where.push("action LIKE ?"); args.push(`${group}.%`); }
+  if (actor) { where.push("actor_id = ?"); args.push(actor); }
+  if (cur.length >= 2 && Number.isFinite(Number(cur[0]))) { where.push("(at < ? OR (at = ? AND id < ?))"); args.push(Number(cur[0]), Number(cur[0]), cur.slice(1).join(":")); }
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, at, actor_id, actor_name, action, target_type, target_id, target_label, detail FROM activity_log
+      ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY at DESC, id DESC LIMIT ?`,
+  ).bind(...args, PAGE + 1).all<any>();
+  const page = results.slice(0, PAGE);
+  const last = page[page.length - 1];
+  const people = (await c.env.DB.prepare("SELECT actor_id AS id, MAX(actor_name) AS name FROM activity_log WHERE actor_id IS NOT NULL GROUP BY actor_id ORDER BY name").all<{ id: string; name: string }>()).results;
+  return c.json({
+    entries: page.map((r) => ({
+      id: r.id, at: r.at, actorId: r.actor_id, actor: r.actor_name, action: r.action,
+      targetType: r.target_type, targetId: r.target_id, target: r.target_label, detail: r.detail,
+    })),
+    next: results.length > PAGE && last ? `${last.at}:${last.id}` : null,
+    people,
+  });
+});
+
+admin.get("/signins", async (c) => {
+  const cur = (c.req.query("before") ?? "").split(":");
+  const where: string[] = [], args: unknown[] = [];
+  if (cur.length >= 2 && Number.isFinite(Number(cur[0]))) { where.push("(e.created_at < ? OR (e.created_at = ? AND e.id < ?))"); args.push(Number(cur[0]), Number(cur[0]), cur.slice(1).join(":")); }
+  const { results } = await c.env.DB.prepare(
+    `SELECT e.id, e.kind, e.user_agent, e.country, e.city, e.created_at, u.email, u.name FROM security_events e JOIN users u ON u.id = e.user_id
+      ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY e.created_at DESC, e.id DESC LIMIT ?`,
+  ).bind(...args, PAGE + 1).all<any>();
+  const page = results.slice(0, PAGE);
+  const last = page[page.length - 1];
+  return c.json({
+    entries: page.map((r) => ({ id: r.id, kind: r.kind, userAgent: r.user_agent, country: r.country, city: r.city, at: r.created_at, who: r.name || r.email, email: r.email })),
+    next: results.length > PAGE && last ? `${last.created_at}:${last.id}` : null,
+  });
 });
 
 // ---- storage usage (admin dashboard) ----
@@ -141,5 +194,6 @@ admin.post("/purge-pending", async (c) => {
     try { await c.env.BUCKET.delete([r.r2_key, ...(r.cover_key ? [r.cover_key] : [])]); } catch (e) { console.error("R2 delete failed", e); }
   }
   storageCache = null; // the next Storage view must re-measure
+  void logActivity(c, "storage.purge", undefined, `${results.length} unfinished upload${results.length === 1 ? "" : "s"}`);
   return c.json({ removed: results.length });
 });

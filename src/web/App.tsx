@@ -17,6 +17,7 @@ import Sessions from "./pages/Sessions";
 import Stats from "./pages/Stats";
 import AppLock from "./components/AppLock";
 import Categories from "./pages/Categories";
+import Activity from "./pages/Activity";
 
 const Reader = lazy(() => import("./pages/Reader")); // keeps foliate-js out of the main bundle
 
@@ -67,6 +68,7 @@ export default function App() {
               <Route path="/admin/users" element={<Users />} />
               <Route path="/admin/storage" element={<Storage />} />
               <Route path="/admin/categories" element={<Categories />} />
+              <Route path="/admin/activity" element={<Activity />} />
             </Route>
           </Route>
         </Route>

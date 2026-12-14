@@ -402,6 +402,34 @@ test("reading stats: your own time only, never on a book you can't open, with sa
   assert.equal((await (await get("admin", `/api/stats?yearStart=0`)).json()).totalSeconds, 77, "clearing mine leaves yours");
 });
 
+test("activity log: admins only; records who changed what, and survives the thing being deleted", async () => {
+  const wait = () => new Promise((r) => setTimeout(r, 300)); // the entry is written just after the response
+  assert.equal((await get("member", "/api/admin/activity")).status, 403);
+  assert.equal((await get("member", "/api/admin/signins")).status, 403);
+  assert.equal((await get(null, "/api/admin/activity")).status, 401);
+  assert.equal((await send("admin", "PATCH", `/api/books/${BOOKS.pub.id}`, { title: "Zxrenamed Tome" })).status, 200);
+  const cat = await (await send("admin", "POST", "/api/categories", { name: "Zxlogged" })).json();
+  await send("admin", "DELETE", `/api/categories/${cat.id}`);
+  await send("admin", "PATCH", `/api/admin/users/${USERS.member.id}`, { premium: true });
+  await send("admin", "PATCH", `/api/admin/users/${USERS.member.id}`, { premium: false });
+  await wait();
+  const all = (await (await get("admin", "/api/admin/activity")).json()).entries;
+  const actions = all.map((e) => e.action);
+  for (const a of ["book.edit", "category.create", "category.delete", "user.update"]) assert.ok(actions.includes(a), `missing ${a}`);
+  const edit = all.find((e) => e.action === "book.edit");
+  assert.equal(edit.actor, "admin");
+  assert.equal(edit.target, "Zxrenamed Tome");
+  assert.match(edit.detail, /title/);
+  assert.equal(all.find((e) => e.action === "category.delete").target, "Zxlogged", "the name is kept after the category is gone");
+  const onlyUsers = (await (await get("admin", "/api/admin/activity?group=user")).json()).entries;
+  assert.ok(onlyUsers.length >= 2 && onlyUsers.every((e) => e.action.startsWith("user.")));
+  const mine = (await (await get("admin", `/api/admin/activity?actor=${USERS.member.id}`)).json()).entries;
+  assert.equal(mine.length, 0);
+  await send("admin", "PATCH", `/api/books/${BOOKS.pub.id}`, { title: "Zxpublic Tome" });
+  const si = await get("admin", "/api/admin/signins");
+  assert.equal(si.status, 200);
+});
+
 test("book requests: members see only their own; only admins answer or count them", async () => {
   const mk = await send("member", "POST", "/api/requests", { title: "Zxwanted Book", author: "Someone" });
   assert.equal(mk.status, 201);

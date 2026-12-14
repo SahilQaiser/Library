@@ -4,6 +4,7 @@ import { now } from "../auth/session";
 import { requireAdmin, requireReady } from "../auth/middleware";
 import { VISIBILITIES, canSeeBook, canSeeBundleSql, canSeeSql, type Visibility } from "../access";
 import { shape } from "./books";
+import { labelOf, logActivity } from "../activity";
 
 // Bundles group books ("volumes") into one titled, ordered set.
 //  - explicit bundles: created by an admin, with their own visibility
@@ -253,6 +254,7 @@ bundles.post("/", requireAdmin, async (c) => {
       .bind(id, title, sortKey(title), b.description ? String(b.description).slice(0, 3000) : null, visibility, c.get("user").id, t, t),
     ...ids.map((bid, i) => c.env.DB.prepare("INSERT OR IGNORE INTO bundle_books (bundle_id, book_id, position, label) SELECT ?, id, ?, NULL FROM books WHERE id = ?").bind(id, i, bid)),
   ]);
+  void logActivity(c, "bundle.create", { type: "bundle", id, label: title }, `${ids.length} book${ids.length === 1 ? "" : "s"}`);
   return c.json({ id }, 201);
 });
 
@@ -276,14 +278,17 @@ bundles.patch("/:id", requireAdmin, async (c) => {
   const res = await c.env.DB.prepare(`UPDATE bundles SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
   if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
   if (b.visibility && b.visibility !== "private") await c.env.DB.prepare("DELETE FROM bundle_access WHERE bundle_id = ?").bind(id).run();
+  void logActivity(c, "bundle.edit", { type: "bundle", id, label: await labelOf(c, "bundles", id) }, ["title", "description", "visibility"].filter((f) => b[f] !== undefined).join(", "));
   return c.json({ ok: true });
 });
 
 bundles.delete("/:id", requireAdmin, async (c) => {
+  const label = await labelOf(c, "bundles", c.req.param("id"));
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM bundles WHERE id = ?").bind(c.req.param("id")), // books are untouched
     c.env.DB.prepare("DELETE FROM shelf_bundles WHERE ref = ?").bind(c.req.param("id")), // drop it from everyone's lists
   ]);
+  if (label) void logActivity(c, "bundle.delete", { type: "bundle", label });
   return c.json({ ok: true });
 });
 
@@ -304,6 +309,7 @@ bundles.put("/:id/books", requireAdmin, async (c) => {
         .bind(id, i, x.label?.trim().slice(0, 60) || null, x.bookId)),
     c.env.DB.prepare("UPDATE bundles SET updated_at = ? WHERE id = ?").bind(now(), id),
   ]);
+  void logActivity(c, "bundle.volumes", { type: "bundle", id, label: await labelOf(c, "bundles", id) }, `${items.length} volume${items.length === 1 ? "" : "s"}`);
   return c.json({ ok: true });
 });
 
@@ -326,6 +332,7 @@ bundles.put("/:id/access", requireAdmin, async (c) => {
     c.env.DB.prepare("DELETE FROM bundle_access WHERE bundle_id = ?").bind(id),
     ...ids.map((uid) => c.env.DB.prepare("INSERT OR IGNORE INTO bundle_access (bundle_id, user_id) SELECT ?, id FROM users WHERE id = ?").bind(id, uid)),
   ]);
+  void logActivity(c, "bundle.access", { type: "bundle", id, label: await labelOf(c, "bundles", id) }, b.visibility === "private" ? `private, ${ids.length} ${ids.length === 1 ? "person" : "people"}` : b.visibility);
   return c.json({ ok: true });
 });
 
@@ -342,5 +349,6 @@ bundles.post("/:id/apply-visibility", requireAdmin, async (c) => {
       ? [c.env.DB.prepare("INSERT OR IGNORE INTO book_access (book_id, user_id) SELECT bb.book_id, ba.user_id FROM bundle_books bb JOIN bundle_access ba ON ba.bundle_id = bb.bundle_id WHERE bb.bundle_id = ?").bind(id)]
       : []),
   ]);
+  void logActivity(c, "bundle.apply_visibility", { type: "bundle", id, label: await labelOf(c, "bundles", id) }, row.visibility);
   return c.json({ ok: true });
 });

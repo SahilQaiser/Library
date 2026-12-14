@@ -96,6 +96,7 @@ export default function Layout() {
                     <Link to="/upload" className={item} onClick={close}><Ic d="M12 21V9m0 0l-4 4m4-4l4 4M4 3h16" />Upload books</Link>
                     <Link to="/admin/users" className={item} onClick={close}><Ic d="M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2M10 11a4 4 0 100-8 4 4 0 000 8zM21 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8" />Manage users</Link>
                     <Link to="/admin/categories" className={item} onClick={close}><Ic d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L2 12V2h10l8.6 8.6a2 2 0 010 2.8zM7 7h.01" />Categories</Link>
+                    <Link to="/admin/activity" className={item} onClick={close}><Ic d="M22 12h-4l-3 9L9 3l-3 9H2" />Activity</Link>
                     <Link to="/admin/storage" className={item} onClick={close}><Ic d="M3 5c0-1.1 4-2 9-2s9 .9 9 2-4 2-9 2-9-.9-9-2zm0 0v14c0 1.1 4 2 9 2s9-.9 9-2V5M3 12c0 1.1 4 2 9 2s9-.9 9-2" />Storage</Link>
                   </>
                 )}
@@ -122,6 +123,7 @@ export default function Layout() {
                       <Link to="/upload" className={`${item} sm:hidden`} onClick={close}><Ic d="M12 21V9m0 0l-4 4m4-4l4 4M4 3h16" />Upload books</Link>
                       <Link to="/admin/users" className={`${item} sm:hidden`} onClick={close}><Ic d="M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2M10 11a4 4 0 100-8 4 4 0 000 8zM21 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8" />Manage users</Link>
                       <Link to="/admin/categories" className={`${item} sm:hidden`} onClick={close}><Ic d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L2 12V2h10l8.6 8.6a2 2 0 010 2.8zM7 7h.01" />Categories</Link>
+                      <Link to="/admin/activity" className={`${item} sm:hidden`} onClick={close}><Ic d="M22 12h-4l-3 9L9 3l-3 9H2" />Activity</Link>
                       <Link to="/admin/storage" className={`${item} sm:hidden`} onClick={close}><Ic d="M3 5c0-1.1 4-2 9-2s9 .9 9 2-4 2-9 2-9-.9-9-2zm0 0v14c0 1.1 4 2 9 2s9-.9 9-2V5M3 12c0 1.1 4 2 9 2s9-.9 9-2" />Storage</Link>
                     </>
                   )}

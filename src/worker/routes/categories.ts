@@ -3,6 +3,7 @@ import type { AppEnv } from "../env";
 import { now } from "../auth/session";
 import { requireAdmin, requireReady } from "../auth/middleware";
 import { canSeeSql } from "../access";
+import { labelOf, logActivity } from "../activity";
 
 // Categories are admin-managed. Counts only include books the viewer may see, so a restricted book
 // never reveals itself (even by number) through a category.
@@ -39,6 +40,7 @@ categories.post("/", requireAdmin, async (c) => {
     if (!/UNIQUE/i.test(String((e as any)?.message ?? e))) throw e;
     return c.json({ error: "A category with that name already exists" }, 409);
   }
+  void logActivity(c, "category.create", { type: "category", id, label: name });
   return c.json({ id, name }, 201);
 });
 
@@ -53,10 +55,13 @@ categories.patch("/:id", requireAdmin, async (c) => {
     if (!/UNIQUE/i.test(String((e as any)?.message ?? e))) throw e;
     return c.json({ error: "A category with that name already exists" }, 409);
   }
+  void logActivity(c, "category.rename", { type: "category", id: c.req.param("id"), label: name });
   return c.json({ ok: true });
 });
 
 categories.delete("/:id", requireAdmin, async (c) => {
+  const name = await labelOf(c, "categories", c.req.param("id"));
   await c.env.DB.prepare("DELETE FROM categories WHERE id = ?").bind(c.req.param("id")).run(); // book links cascade
+  if (name) void logActivity(c, "category.delete", { type: "category", label: name });
   return c.json({ ok: true });
 });

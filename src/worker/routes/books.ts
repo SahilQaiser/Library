@@ -4,6 +4,7 @@ import { now } from "../auth/session";
 import { requireAdmin, requireReady, requireUploader } from "../auth/middleware";
 import { VISIBILITIES, canSeeBook, canSeeSql, type Visibility } from "../access";
 import type { Context } from "hono";
+import { labelOf, logActivity } from "../activity";
 
 type C = Context<AppEnv>;
 /** Admins manage everything; uploaders manage only the books they uploaded. */
@@ -192,6 +193,7 @@ books.post("/:id/commit", requireUploader, async (c) => {
   if (c.get("user").role === "admin" && VISIBILITIES.includes(b.visibility)) { sets.push("visibility = ?"); vals.push(b.visibility); }
   sets.push("status = 'ready'", "updated_at = ?"); vals.push(now());
   await c.env.DB.prepare(`UPDATE books SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();
+  void logActivity(c, "book.upload", { type: "book", id: c.req.param("id"), label: await labelOf(c, "books", c.req.param("id")) });
   return c.json({ ok: true });
 });
 
@@ -216,6 +218,7 @@ books.put("/:id/access", requireAdmin, async (c) => {
     // INSERT..SELECT so unknown user ids are silently dropped
     ...ids.map((uid) => c.env.DB.prepare("INSERT OR IGNORE INTO book_access (book_id, user_id) SELECT ?, id FROM users WHERE id = ?").bind(id, uid)),
   ]);
+  void logActivity(c, "book.access", { type: "book", id, label: await labelOf(c, "books", id) }, b.visibility === "private" ? `private, ${ids.length} ${ids.length === 1 ? "person" : "people"}` : b.visibility);
   return c.json({ ok: true });
 });
 
@@ -232,6 +235,7 @@ books.put("/:id/categories", async (c) => {
     c.env.DB.prepare("DELETE FROM book_categories WHERE book_id = ?").bind(id),
     ...ids.map((cid) => c.env.DB.prepare("INSERT OR IGNORE INTO book_categories (book_id, category_id) SELECT ?, id FROM categories WHERE id = ?").bind(id, cid)),
   ]);
+  void logActivity(c, "book.categories", { type: "book", id, label: await labelOf(c, "books", id) }, `${ids.length} categor${ids.length === 1 ? "y" : "ies"}`);
   return c.json({ ok: true });
 });
 
@@ -263,6 +267,11 @@ books.post("/bulk-categories", requireUploader, async (c) => {
     for (const cid of remove) stmts.push(c.env.DB.prepare(`DELETE FROM book_categories WHERE category_id = ? AND book_id IN (${mark(ch)})`).bind(cid, ...ch));
   }
   if (stmts.length) await c.env.DB.batch(stmts);
+  if (allowed.length) {
+    const names = async (ids: string[]) => ids.length ? (await c.env.DB.prepare(`SELECT name FROM categories WHERE id IN (${mark(ids)})`).bind(...ids).all<{ name: string }>()).results.map((r) => r.name).join(", ") : "";
+    const parts = [add.length ? `added “${await names(add)}”` : "", remove.length ? `removed “${await names(remove)}”` : ""].filter(Boolean);
+    void logActivity(c, "book.bulk_categories", { type: "books", label: `${allowed.length} book${allowed.length === 1 ? "" : "s"}` }, parts.join("; "));
+  }
   return c.json({ updated: allowed.length, skipped: bookIds.length - allowed.length });
 });
 
@@ -292,13 +301,16 @@ books.patch("/:id", async (c) => {
   if (!sets.length) return c.json({ error: "Nothing to update" }, 400);
   sets.push("updated_at = ?"); vals.push(now());
   const res = await c.env.DB.prepare(`UPDATE books SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();
-  return res.meta.changes ? c.json({ ok: true }) : c.json({ error: "Not found" }, 404);
+  if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
+  const changed = ["title", "authors", "series", "seriesIndex", "description", "language", "publisher"].filter((f) => b[f] !== undefined);
+  void logActivity(c, "book.edit", { type: "book", id: c.req.param("id"), label: await labelOf(c, "books", c.req.param("id")) }, changed.join(", "));
+  return c.json({ ok: true });
 });
 
 books.delete("/:id", async (c) => {
   const id = c.req.param("id");
-  const row = await c.env.DB.prepare("SELECT r2_key, cover_key, uploaded_by, status FROM books WHERE id = ?").bind(id)
-    .first<{ r2_key: string; cover_key: string | null; uploaded_by: string | null; status: string }>();
+  const row = await c.env.DB.prepare("SELECT r2_key, cover_key, uploaded_by, status, title FROM books WHERE id = ?").bind(id)
+    .first<{ r2_key: string; cover_key: string | null; uploaded_by: string | null; status: string; title: string }>();
   if (!row) return c.json({ error: "Not found" }, 404);
   if (row.status === "ready") {
     if (!(await canSeeBook(c.env.DB, c.get("user"), id))) return c.json({ error: "Not found" }, 404);
@@ -310,5 +322,6 @@ books.delete("/:id", async (c) => {
   // published book whose file is gone.
   await c.env.DB.prepare("DELETE FROM books WHERE id = ?").bind(id).run();
   try { await c.env.BUCKET.delete([row.r2_key, ...(row.cover_key ? [row.cover_key] : [])]); } catch (e) { console.error("R2 delete failed", e); }
+  if (row.status === "ready") void logActivity(c, "book.delete", { type: "book", id: null, label: row.title });
   return c.json({ ok: true });
 });

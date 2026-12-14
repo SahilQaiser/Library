@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { now } from "../auth/session";
 import { requireAdmin, requireReady } from "../auth/middleware";
+import { labelOf, logActivity } from "../activity";
 
 // Book requests: members ask, admins answer. A member only ever sees their own.
 export const requests = new Hono<AppEnv>();
@@ -66,7 +67,9 @@ requests.patch("/:id", requireAdmin, async (c) => {
   if (!sets.length) return c.json({ error: "Nothing to update" }, 400);
   sets.push("updated_at = ?"); vals.push(now());
   const res = await c.env.DB.prepare(`UPDATE book_requests SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();
-  return res.meta.changes ? c.json({ ok: true }) : c.json({ error: "Not found" }, 404);
+  if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
+  void logActivity(c, "request.update", { type: "request", id: c.req.param("id"), label: await labelOf(c, "book_requests", c.req.param("id")) }, b.status ?? "note");
+  return c.json({ ok: true });
 });
 
 /** Withdraw my own open request (admins can remove any). */
