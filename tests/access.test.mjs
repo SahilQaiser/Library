@@ -486,6 +486,18 @@ test("replace and remove a cover: managers only, real images only, new version e
   await db.prepare("UPDATE books SET cover_key = ? WHERE id = ?").bind(`covers/${BOOKS.pub.id}.webp`, BOOKS.pub.id).run();
 });
 
+test("two-page scan mark: managers set it, everyone sees it", async () => {
+  const flag = async (who) => (await (await get(who, `/api/books/${BOOKS.pub.id}`)).json()).book.twoPage;
+  assert.equal(await flag("member"), false);
+  assert.equal((await send("member", "PATCH", `/api/books/${BOOKS.pub.id}`, { twoPage: true })).status, 403, "members can't");
+  assert.equal((await send("uploader", "PATCH", `/api/books/${BOOKS.pub.id}`, { twoPage: true })).status, 403, "nor an uploader, on someone else's book");
+  assert.equal((await send("admin", "PATCH", `/api/books/${BOOKS.pub.id}`, { twoPage: true })).status, 200);
+  assert.equal(await flag("member"), true, "readers see the mark");
+  assert.equal((await send("admin", "PATCH", `/api/books/${BOOKS.pub.id}`, { twoPage: "yes" })).status, 400, "only a real true/false");
+  await send("admin", "PATCH", `/api/books/${BOOKS.pub.id}`, { twoPage: false });
+  assert.equal(await flag("member"), false);
+});
+
 test("duplicate finder: admins only; same title + overlapping author, never other volumes or other authors", async () => {
   assert.equal((await get("member", "/api/admin/duplicates")).status, 403);
   const add = (id, title, authors, idx = null, fmt = "pdf") => db.prepare(

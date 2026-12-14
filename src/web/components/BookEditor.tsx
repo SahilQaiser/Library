@@ -19,6 +19,7 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
     publisher: book.publisher ?? "",
     description: book.description ?? "",
   });
+  const [twoPage, setTwoPage] = useState(!!book.twoPage);
   const [cats, setCats] = useState<string[]>(() => (book.categories ?? []).map((c) => c.id));
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
 
@@ -35,6 +36,7 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
           language: f.language.trim() || null,
           publisher: f.publisher.trim() || null,
           description: f.description.trim() || null,
+          ...(book.format === "pdf" ? { twoPage } : {}),
         },
       });
       await api(`/api/books/${book.id}/categories`, { method: "PUT", json: { categoryIds: cats } });
@@ -96,6 +98,12 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
         <label className={field}><span className="text-muted">Language</span><input className="input" value={f.language} onChange={set("language")} /></label>
         <label className={field}><span className="text-muted">Publisher</span><input className="input" value={f.publisher} onChange={set("publisher")} /></label>
       </div>
+      {book.format === "pdf" && (
+        <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--c-accent)]" checked={twoPage} onChange={(e) => setTwoPage(e.target.checked)} />
+          <span><span className="font-medium">Two-page scan</span><span className="block text-xs text-muted">Each sheet holds two book pages. Readers see it split into single pages by default, and can switch back in the reader’s Aa menu.</span></span>
+        </label>
+      )}
       <CategoryPicker value={cats} onChange={setCats} />
       <label className={field}><span className="text-muted">Description</span><textarea className="input min-h-28" value={f.description} onChange={set("description")} /></label>
       {save.isError && <p className="text-sm text-red-700 dark:text-red-400">{(save.error as Error).message}</p>}

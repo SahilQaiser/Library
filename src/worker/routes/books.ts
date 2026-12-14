@@ -27,13 +27,13 @@ const MAX_UPLOAD = 100 * 1024 * 1024; // free-plan request body limit
 const STALE_PENDING_SECONDS = 15 * 60; // an unfinished upload nobody has touched for this long may be taken over
 
 const COLS = `id, title, authors, series, series_index, description, language, publisher, format, size_bytes,
-  CASE WHEN cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, cover_v, added_at, visibility, uploaded_by`;
+  CASE WHEN cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, cover_v, two_page, added_at, visibility, uploaded_by`;
 
 export const shape = (r: any) => ({
   id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[],
   series: r.series, seriesIndex: r.series_index, description: r.description,
   language: r.language, publisher: r.publisher, format: r.format as Format,
-  sizeBytes: r.size_bytes, hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0), addedAt: r.added_at, visibility: (r.visibility ?? "public") as Visibility,
+  sizeBytes: r.size_bytes, hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0), twoPage: !!r.two_page, addedAt: r.added_at, visibility: (r.visibility ?? "public") as Visibility,
   ...(r.percent !== undefined ? { percent: r.percent } : {}),
 });
 
@@ -325,6 +325,7 @@ function metaUpdates(b: any) {
     if (typeof b[f] === "string" || b[f] === null) { sets.push(`${f} = ?`); vals.push(b[f]?.trim().slice(0, CAPS[f]) || null); }
   }
   if (b.seriesIndex === null || Number.isFinite(b.seriesIndex)) { sets.push("series_index = ?"); vals.push(b.seriesIndex); }
+  if (typeof b.twoPage === "boolean") { sets.push("two_page = ?"); vals.push(b.twoPage ? 1 : 0); }
   return { sets, vals };
 }
 
@@ -338,7 +339,7 @@ books.patch("/:id", async (c) => {
   sets.push("updated_at = ?"); vals.push(now());
   const res = await c.env.DB.prepare(`UPDATE books SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();
   if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
-  const changed = ["title", "authors", "series", "seriesIndex", "description", "language", "publisher"].filter((f) => b[f] !== undefined);
+  const changed = ["title", "authors", "series", "seriesIndex", "description", "language", "publisher", "twoPage"].filter((f) => b[f] !== undefined);
   void logActivity(c, "book.edit", { type: "book", id: c.req.param("id"), label: await labelOf(c, "books", c.req.param("id")) }, changed.join(", "));
   return c.json({ ok: true });
 });

@@ -9,7 +9,7 @@ import { useAuth } from "../lib/auth";
 
 type Status = "queued" | "reading" | "review" | "uploading" | "done" | "duplicate" | "error";
 interface Form { title: string; authors: string; series: string; seriesIndex: string; language: string; publisher: string; description: string }
-interface Item { id: number; name: string; status: Status; pct: number; msg?: string; file?: File; form?: Form; cover?: Blob | null; coverUrl?: string; coverEdited?: boolean; sha256?: string; format?: string; cats?: string[]; bookId?: string; }
+interface Item { id: number; name: string; status: Status; pct: number; msg?: string; file?: File; form?: Form; cover?: Blob | null; coverUrl?: string; coverEdited?: boolean; twoPage?: boolean; sha256?: string; format?: string; cats?: string[]; bookId?: string; }
 
 const MAX = 100 * 1024 * 1024; // Workers free-plan request body limit
 
@@ -116,7 +116,7 @@ export default function Upload() {
     // a cover chosen during review replaces the extracted one (sent now, once the background transfer is finished)
     if (it.coverEdited && it.cover) { try { await putCover(bookId, it.cover); } catch { /* publish with the extracted cover */ } }
     try {
-      await api(`/api/books/${bookId}/commit`, { method: "POST", json: { ...meta, visibility: visRef.current } });
+      await api(`/api/books/${bookId}/commit`, { method: "POST", json: { ...meta, ...(it.format === "pdf" ? { twoPage: !!it.twoPage } : {}), visibility: visRef.current } });
     } catch (e: any) {
       void api(`/api/books/${bookId}`, { method: "DELETE" }).catch(() => {});
       patch(id, { status: "error", msg: e.message });
@@ -215,6 +215,12 @@ export default function Upload() {
                   <label><span className="text-xs text-muted">Volume number</span><input className="input" inputMode="decimal" value={i.form.seriesIndex} onChange={(e) => setField(i.id, "seriesIndex", e.target.value)} /></label>
                   <label><span className="text-xs text-muted">Language</span><input className="input" value={i.form.language} maxLength={20} onChange={(e) => setField(i.id, "language", e.target.value)} /></label>
                   <label><span className="text-xs text-muted">Publisher</span><input className="input" value={i.form.publisher} maxLength={300} onChange={(e) => setField(i.id, "publisher", e.target.value)} /></label>
+                  {i.format === "pdf" && (
+                    <label className="flex cursor-pointer items-start gap-2 text-sm sm:col-span-2">
+                      <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--c-accent)]" checked={!!i.twoPage} onChange={(e) => patch(i.id, { twoPage: e.target.checked })} />
+                      <span><span className="font-medium">Two-page scan</span><span className="block text-xs text-muted">Each sheet holds two book pages: readers see single pages by default.</span></span>
+                    </label>
+                  )}
                   <div className="sm:col-span-2"><CategoryPicker value={i.cats ?? []} onChange={(ids) => patch(i.id, { cats: ids })} /></div>
                   <label className="sm:col-span-2"><span className="text-xs text-muted">Description</span><textarea className="input" rows={3} value={i.form.description} maxLength={5000} onChange={(e) => setField(i.id, "description", e.target.value)} /></label>
                 </div>

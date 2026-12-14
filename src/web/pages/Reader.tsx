@@ -68,9 +68,9 @@ export default function Reader() {
   const [splitTick, setSplitTick] = useState(0);
   const splitPref = useMemo(() => (id ? readSplit(id) : null), [id, splitTick]); // eslint-disable-line react-hooks/exhaustive-deps
   const [offerSplit, setOfferSplit] = useState(false); // "this looks like a two-page scan" prompt
-  const splitOn = splitPref === "on";
-  const splitRef = useRef(splitOn);
-  splitRef.current = splitOn;
+  const [libTwoPage, setLibTwoPage] = useState(false); // the library marks this book as a two-page scan
+  const splitOn = splitPref === "on" || (splitPref === null && libTwoPage); // your own choice wins over the library's mark
+  const splitRef = useRef(false); // what the open book is showing
   const resumeFraction = useRef<number | null>(null); // where to go after switching between whole and split pages
   const [rtl, setRtl] = useState(false); // right-to-left book (Arabic, Urdu, Kashmiri…): pages turn the other way
   const [percent, setPercent] = useState(0);
@@ -202,7 +202,10 @@ export default function Reader() {
         host.current!.append(view);
         viewRef.current = view;
         step("reading the book file");
-        const wantSplit = book.format === "pdf" && readSplit(id!) === "on";
+        const mine = readSplit(id!);
+        const wantSplit = book.format === "pdf" && (mine === "on" || (mine === null && !!book.twoPage));
+        splitRef.current = wantSplit;
+        setLibTwoPage(book.format === "pdf" && !!book.twoPage);
         const bk = await makeBook(new File([blob], `${book.title}.${book.format}`), book.format === "pdf" ? { split: wantSplit, rightFirst: !!(book.language && isRtlLanguage(book.language)) } : undefined);
         if (book.format === "pdf" && settingsRef.current.pdfSpread === "single") bk.rendition = { ...(bk.rendition ?? {}), spread: "none" };
         if ((book.language && isRtlLanguage(book.language)) || (!bk.dir && isRtlBook(bk))) bk.dir = "rtl"; // a language set in the library wins, even over a direction the file declares // most RTL EPUBs don't declare page-progression-direction, so go by language/script
@@ -330,7 +333,7 @@ export default function Reader() {
         }
         if (fraction != null && fraction > 0.005) view.goToFraction(fraction);
         // scanned books with two pages on every sheet: offer to show them one page at a time (never done without asking)
-        if (book.format === "pdf" && !wantSplit && readSplit(id!) === null) {
+        if (book.format === "pdf" && !wantSplit && !book.twoPage && readSplit(id!) === null) {
           void bk.looksLikeSpreads?.().then((yes: boolean) => { if (yes && !disposed) setOfferSplit(true); }).catch(() => {});
         }
         if (disposed) return;
@@ -379,7 +382,7 @@ export default function Reader() {
       viewRef.current = null;
       setOfferSplit(false);
     };
-  }, [id, settings.pdfSpread, splitOn]);
+  }, [id, settings.pdfSpread, splitPref]);
 
   // ---------- next volume (when this book is part of a bundle or series) ----------
   const groupsQ = useQuery({ queryKey: ["bundle-for", id], queryFn: () => api<{ groups: BundleLink[] }>(`/api/bundles/for-book/${id}`), retry: false });
@@ -441,8 +444,8 @@ export default function Reader() {
     if (!id) return;
     localStorage.setItem(splitKey(id), on ? "on" : "off");
     setOfferSplit(false);
-    if ((on ? "on" : "off") === (splitOn ? "on" : "off")) return;
-    resumeFraction.current = cur.current?.percent ?? percent; // keep your place when the pages are re-cut
+    if (on !== splitOn) resumeFraction.current = cur.current?.percent ?? percent; // keep your place when the pages are re-cut
+    splitRef.current = on;
     setSplitTick((n) => n + 1);
   };
 
@@ -710,7 +713,7 @@ export default function Reader() {
                     <button className={seg(!splitOn)} onClick={() => chooseSplit(false)}>Whole sheets</button>
                     <button className={seg(splitOn)} onClick={() => chooseSplit(true)}>Split into pages</button>
                   </div>
-                  <p className="mt-1.5 text-xs opacity-60">Cuts each wide sheet in half, {rtl ? "right half first" : "left half first"}. Remembered for this book on this device.</p>
+                  <p className="mt-1.5 text-xs opacity-60">Cuts each wide sheet in half, {rtl ? "right half first" : "left half first"}. {libTwoPage && splitPref === null ? "Chosen by the library for this book; your choice here overrides it on this device." : "Remembered for this book on this device."}</p>
                 </div>
               )}
               <label className="flex items-center justify-between">
