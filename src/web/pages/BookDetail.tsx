@@ -93,7 +93,7 @@ export default function BookDetail() {
               </div>
             </div>
             <OfflineButton book={b} />
-            <div className="grid grid-flow-col auto-cols-fr gap-2 text-sm sm:gap-1.5 sm:text-[11px] [&>*]:flex [&>*]:min-h-11 [&>*]:items-center [&>*]:justify-center [&>*]:rounded-md [&>*]:border [&>*]:border-line [&>*]:bg-surface [&>*]:px-1 sm:[&>*]:px-0.5 [&>*]:text-center [&>*]:leading-tight sm:[&>*]:min-h-9 [&>*]:active:bg-sunken hover:[&>*]:bg-sunken">
+            <div className="grid grid-flow-col auto-cols-fr gap-2 text-sm sm:grid-flow-row sm:grid-cols-2 sm:text-[13px] [&>*]:flex [&>*]:min-h-11 [&>*]:items-center [&>*]:justify-center [&>*]:rounded-md [&>*]:border [&>*]:border-line [&>*]:bg-surface [&>*]:px-1 sm:[&>*]:px-2 [&>*]:text-center [&>*]:leading-tight sm:[&>*]:min-h-10 sm:[&>*:last-child:nth-child(odd)]:col-span-2 [&>*]:active:bg-sunken hover:[&>*]:bg-sunken">
               {pct < 98 && (
                 <button className="text-muted" disabled={markRead.isPending} onClick={() => markRead.mutate()} title="Mark as read, e.g. you read it in print or long ago">
                   {markRead.isPending ? "Saving…" : "✓ Mark read"}
