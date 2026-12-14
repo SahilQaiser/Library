@@ -71,7 +71,7 @@ export default function Layout() {
     `rounded-md px-2.5 py-1.5 text-sm ${isActive ? "font-semibold text-ink" : "text-muted hover:text-ink"}`;
 
   return (
-    <div className="min-h-full">
+    <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-20 border-b border-line bg-page">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-3 sm:gap-4 sm:px-4 sm:py-2.5">
           <Link to="/" onClick={top("/")} className="flex shrink-0 items-center gap-2 font-serif text-xl font-bold tracking-tight">
@@ -150,9 +150,10 @@ export default function Layout() {
           You’re offline. <Link to="/offline" className="font-medium underline">Read your saved books</Link>
         </div>
       )}
-      <main className="mx-auto max-w-6xl px-5 py-8 sm:px-4 sm:py-6"><Outlet /></main>
-      <footer className="mx-auto max-w-6xl px-5 pb-10 pt-2 text-center text-sm text-muted sm:px-4">
-        Can’t find your favorite book? <Link to="/requests" className="text-link hover:underline">Request it here</Link>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-8 sm:px-4 sm:py-6"><Outlet /></main>
+      <footer className="mt-10 border-t border-line bg-sunken/60 px-5 py-6 text-center sm:px-4">
+        <p className="text-xs text-muted">Can’t find a book you’re looking for?</p>
+        <Link to="/requests" className="mt-2 inline-flex rounded-full border border-line bg-surface px-4 py-1.5 text-sm font-medium text-link hover:bg-sunken">Request a book</Link>
       </footer>
     </div>
   );
