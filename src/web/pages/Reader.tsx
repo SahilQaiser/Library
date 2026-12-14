@@ -458,7 +458,10 @@ export default function Reader() {
         <button className={btn} onClick={() => { setTab("search"); setPanel("toc"); }} disabled={state !== "ready"} aria-label="Search in book">⌕</button>
         <button className={btn} onClick={() => { setTab("toc"); setPanel(panel === "toc" ? null : "toc"); }} aria-label="Contents and bookmarks">☰</button>
         <button className={btn} onClick={() => setPanel(panel === "settings" ? null : "settings")} aria-label="Display settings">Aa</button>
-        {user && lockEnabled(user.id) && <button className={btn} onClick={lockNow} aria-label="Lock the app" title="Lock the app. Enter your PIN to carry on reading from this page.">🔒</button>}
+        {user && <button className={btn} onClick={() => {
+          if (lockEnabled(user.id)) lockNow();
+          else if (confirm("PIN lock isn’t set up on this device yet. Set it up now? You can come back to this page afterwards.")) nav("/settings");
+        }} aria-label="Lock the app" title="Lock the app. Enter your PIN to carry on reading from this page.">🔒</button>}
         {document.fullscreenEnabled && <button className={`${btn} hidden md:block`} onClick={toggleFullscreen} aria-label="Fullscreen">⛶</button>}
       </div>
 
