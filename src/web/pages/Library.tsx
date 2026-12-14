@@ -26,10 +26,13 @@ export default function Library() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const status = params.get("status");
-  const listId = params.get("list");
+  const wantMode = params.get("status") === "want" && !params.get("list"); // "Want to read" is a built-in shelf backed by the user's list of that name
   const uploader = params.get("uploader");
   const category = params.get("category");
-  const shelf: Shelf = listId ? { kind: "list", id: listId } : status === "reading" ? { kind: "reading" } : status === "read" ? { kind: "read" } : { kind: "all" };
+  const lists = useQuery({ queryKey: ["lists", "all"], queryFn: () => api<{ lists: ListInfo[] }>("/api/lists") });
+  const wantList = lists.data?.lists.find((l) => l.name.toLowerCase() === "want to read");
+  const listId = params.get("list") ?? (wantMode ? wantList?.id ?? null : null);
+  const shelf: Shelf = listId ? { kind: "list", id: listId } : wantMode ? { kind: "list", id: "" } : status === "reading" ? { kind: "reading" } : status === "read" ? { kind: "read" } : { kind: "all" };
 
   const [sort, setSort] = useState<"title" | "added">("added");
   const [view, setView] = useState<"grid" | "list">(() => (localStorage.getItem("library.view") as "grid" | "list") || "grid");
@@ -44,10 +47,9 @@ export default function Library() {
   // switching shelf/category is not a new page: replace, so Back leaves the library instead of stepping through filters
   const go = (p: Record<string, string>) => setParams(q ? { ...p, q } : p, { replace: true });
 
-  const lists = useQuery({ queryKey: ["lists", "all"], queryFn: () => api<{ lists: ListInfo[] }>("/api/lists") });
   const one = useQuery({
     queryKey: ["lists", "one", listId], queryFn: () => api<{ list: ListDetail }>(`/api/lists/${listId}`),
-    enabled: shelf.kind === "list", retry: false,
+    enabled: shelf.kind === "list" && !!listId, retry: false,
   });
   const current = shelf.kind === "list" ? one.data?.list : undefined;
   const publicLists = useQuery({ queryKey: ["lists", "public"], queryFn: () => api<{ lists: PublicList[] }>("/api/lists/public") });
@@ -65,7 +67,7 @@ export default function Library() {
   const cats = useQuery({ queryKey: ["categories"], queryFn: () => api<{ categories: Category[]; uncategorized: number }>("/api/categories") });
   const bundlesQ = useQuery({ queryKey: ["bundles"], queryFn: () => api<{ bundles: BundleEntry[] }>("/api/bundles") });
   const inList = useQuery({
-    queryKey: ["listBooks", listId], queryFn: () => api<{ books: Book[]; bundles?: BundleEntry[] }>(`/api/lists/${listId}/books`), enabled: shelf.kind === "list",
+    queryKey: ["listBooks", listId], queryFn: () => api<{ books: Book[]; bundles?: BundleEntry[] }>(`/api/lists/${listId}/books`), enabled: shelf.kind === "list" && !!listId,
   });
 
   const fail = (e: any) => setError(e.message);
@@ -99,7 +101,7 @@ export default function Library() {
   const match = (b: Book) => !needle || b.title.toLowerCase().includes(needle) || b.authors.join(" ").toLowerCase().includes(needle) || (b.series ?? "").toLowerCase().includes(needle);
   const source = shelf.kind === "all" ? all : shelf.kind === "reading" ? reading : shelf.kind === "read" ? finished : inList;
   const books = shelf.kind === "all" ? source.data?.books : source.data?.books.filter(match);
-  const title = shelf.kind === "all" ? (category === "none" ? "Uncategorized" : category ? (cats.data?.categories.find((c) => c.id === category)?.name ?? "All books") : "All books") : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : (current?.name ?? "List");
+  const title = shelf.kind === "all" ? (category === "none" ? "Uncategorized" : category ? (cats.data?.categories.find((c) => c.id === category)?.name ?? "All books") : "All books") : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : wantMode ? "Want to read" : (current?.name ?? "List");
   // volumes of a bundle/series are shown as one card (unless searching, or grouping is switched off)
   const bundleList = bundlesQ.data?.bundles ?? [];
   const grouped = shelf.kind === "all" && !q && group && bundleList.length > 0 && !selecting;
@@ -123,9 +125,9 @@ export default function Library() {
   } else if (shelf.kind === "list") {
     // a list can hold whole bundles as well as single books
     const inB = (inList.data?.bundles ?? []).filter((e) => !needle || e.title.toLowerCase().includes(needle));
-    items = inList.data ? [...inB.map((entry): Item => ({ type: "bundle", entry })), ...(books ?? []).map((book): Item => ({ type: "book", book }))] : undefined;
+    items = wantMode && !listId ? (lists.isSuccess ? [] : undefined) : inList.data ? [...inB.map((entry): Item => ({ type: "bundle", entry })), ...(books ?? []).map((book): Item => ({ type: "book", book }))] : undefined;
   } else items = books?.map((book): Item => ({ type: "book", book }));
-  const loading = source.isLoading || (shelf.kind === "all" && group && bundlesQ.isLoading);
+  const loading = source.isLoading || (wantMode && lists.isLoading) || (shelf.kind === "all" && group && bundlesQ.isLoading);
   // a failed request is not an empty library: say so, and let the user retry
   const failedLoad = !loading && source.isError && !items?.length && !(shelf.kind === "list" && one.isError);
   const canBulk = (user?.role === "admin" || user?.canUpload) && shelf.kind === "all"; // categories: admins and uploaders
@@ -198,7 +200,8 @@ export default function Library() {
           <button className={chip(shelf.kind === "all")} onClick={() => go({})}>All</button>
           <button className={chip(shelf.kind === "reading")} onClick={() => go({ status: "reading" })}>Currently reading</button>
           <button className={chip(shelf.kind === "read")} onClick={() => go({ status: "read" })}>Read</button>
-          {lists.data?.lists.map((l) => <button key={l.id} className={chip(shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })}>{AUD_ICON[l.audience ?? "private"]}{l.name} ({l.count})</button>)}
+          <button className={chip(wantMode)} onClick={() => go({ status: "want" })}>Want to read{wantList ? ` (${wantList.count})` : ""}</button>
+          {lists.data?.lists.filter((l) => l.id !== wantList?.id).map((l) => <button key={l.id} className={chip(!wantMode && shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })}>{AUD_ICON[l.audience ?? "private"]}{l.name} ({l.count})</button>)}
           {publicLists.data?.lists.map((l) => <button key={l.id} className={chip(shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })}>{l.name} · {l.owner}</button>)}
           <button className={`${chip(false)} border-dashed`} onClick={newList}>＋ New list</button>
         </div>
@@ -208,6 +211,7 @@ export default function Library() {
             <button className={side(shelf.kind === "all")} onClick={() => go({})}>All books</button>
             <button className={side(shelf.kind === "reading")} onClick={() => go({ status: "reading" })}>Currently reading</button>
             <button className={side(shelf.kind === "read")} onClick={() => go({ status: "read" })}>Read</button>
+            <button className={side(wantMode)} onClick={() => go({ status: "want" })}><span>Want to read</span>{!!wantList?.count && <span className="ml-2 text-xs text-muted">{wantList.count}</span>}</button>
           </div>
           {!!cats.data?.categories.some((c) => c.count) && (
             <div>
@@ -230,12 +234,12 @@ export default function Library() {
               <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-muted">My lists</h3>
               <button className="text-sm text-link hover:underline" onClick={newList}>＋ Add</button>
             </div>
-            {lists.data?.lists.map((l) => (
-              <button key={l.id} className={side(shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })}>
+            {lists.data?.lists.filter((l) => l.id !== wantList?.id).map((l) => (
+              <button key={l.id} className={side(!wantMode && shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })}>
                 <span className="truncate">{l.audience && l.audience !== "private" && <span title={l.audience === "premium" ? "Shared with premium members" : "Public"} className="mr-1">{AUD_ICON[l.audience].trim()}</span>}{l.name}</span><span className="ml-2 text-xs text-muted">{l.count}</span>
               </button>
             ))}
-            {lists.data?.lists.length === 0 && <p className="px-3 text-sm text-muted">Make lists like “Want to read” or “Favourites”.</p>}
+            {lists.data?.lists.filter((l) => l.id !== wantList?.id).length === 0 && <p className="px-3 text-sm text-muted">Make lists like “Favourites” or “Book club”.</p>}
           </div>
           {!!publicLists.data?.lists.length && (
             <div>
@@ -285,7 +289,7 @@ export default function Library() {
                 Uploaded by {uploaderName ? uploaderName.name || uploaderName.email : "one person"} ✕
               </button>
             )}
-            {current?.mine && (
+            {current?.mine && !wantMode && (
               <>
                 <select className="rounded-full border border-line bg-surface px-2 py-0.5 text-xs" aria-label="Who can see this list"
                   title="Who can see this list. Books you can't share (restricted ones) are always hidden from other people."
@@ -344,6 +348,7 @@ export default function Library() {
                 {q ? <>No books match your search. <Link to={`/requests?title=${encodeURIComponent(q)}`} className="font-medium text-link hover:underline">Request “{q}”</Link></>
                   : shelf.kind === "reading" ? "Nothing in progress. Open a book and it will show up here."
                   : shelf.kind === "read" ? "Books you finish will appear here."
+                  : wantMode ? "Nothing here yet. Tap “Want to Read” on a book to save it for later."
                   : shelf.kind === "list" && one.isError ? "This list isn’t available. It may have been made private or deleted."
                   : shelf.kind === "list" ? (current && !current.mine ? "This list is empty." : "This list is empty. Use the ＋ on any book to add it.")
                   : "The library is empty. An admin can add books from the Admin menu."}
