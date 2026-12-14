@@ -30,12 +30,20 @@ function textIsRtl(text: string): boolean {
 }
 const RTL_LANGS = new Set(["ar", "ur", "fa", "he", "ps", "sd", "ks", "ug", "yi", "dv", "ckb", "azb", "prs", "arz", "apc", "ary", "arb"]);
 const RTL_SCRIPT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const RTL_NAMES = ["urdu", "arabic", "persian", "farsi", "dari", "hebrew", "pashto", "pushto", "sindhi", "kashmiri", "uyghur", "uighur", "yiddish", "dhivehi", "maldivian", "sorani", "kurdish (sorani)", "balochi", "punjabi (shahmukhi)", "shahmukhi", "اردو", "عربی", "عربي", "فارسی", "کشمیری", "عبرانی", "עברית"];
+/** A language code ("ur", "ar-EG", "ks-Arab") or a name someone typed ("Urdu", "Kashmiri") that is written right to left. */
+function isRtlLanguage(value: string): boolean {
+  const v = value.trim().toLowerCase();
+  if (RTL_NAMES.some((n) => v === n || v.startsWith(n + " ") || v.startsWith(n + ",") || v.startsWith(n + "/"))) return true;
+  const [base = "", ...rest] = v.split(/[-_]/);
+  return RTL_LANGS.has(base) || rest.includes("arab") || rest.includes("hebr");
+}
 /** Right-to-left by the book's language, or by its title when no language is given. */
 function isRtlBook(bk: any, saved?: string | null): boolean {
   // the language recorded in the library (set or corrected by the uploader) beats whatever the file itself says
   const l = saved || bk.metadata?.language;
   const lang = String(Array.isArray(l) ? l[0] : l ?? "").toLowerCase();
-  if (lang) { const [base = "", ...rest] = lang.split(/[-_]/); return RTL_LANGS.has(base) || rest.includes("arab") || rest.includes("hebr"); }
+  if (lang) return isRtlLanguage(lang);
   const t = bk.metadata?.title;
   return RTL_SCRIPT.test(typeof t === "string" ? t : Object.values(t ?? {}).join(" "));
 }
@@ -186,7 +194,7 @@ export default function Reader() {
         step("reading the book file");
         const bk = await makeBook(new File([blob], `${book.title}.${book.format}`));
         if (book.format === "pdf" && settingsRef.current.pdfSpread === "single") bk.rendition = { ...(bk.rendition ?? {}), spread: "none" };
-        if (!bk.dir && isRtlBook(bk, book.language)) bk.dir = "rtl"; // most RTL EPUBs don't declare page-progression-direction, so go by language/script
+        if ((book.language && isRtlLanguage(book.language)) || (!bk.dir && isRtlBook(bk))) bk.dir = "rtl"; // a language set in the library wins, even over a direction the file declares // most RTL EPUBs don't declare page-progression-direction, so go by language/script
         setRtl(bk.dir === "rtl");
         hardenBook(bk); // untrusted uploads: strip scripts and active content from every page
         step("preparing the reader");
