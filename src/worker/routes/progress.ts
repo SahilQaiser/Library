@@ -28,6 +28,21 @@ progress.get("/", async (c) => {
   });
 });
 
+/** Start many books over at once: forget my reading position in each (only ever my own rows). */
+progress.post("/reset", async (c) => {
+  const b = await c.req.json<{ bookIds?: unknown }>().catch(() => ({}) as any);
+  const ids = Array.isArray(b.bookIds) ? [...new Set(b.bookIds.filter((x: unknown): x is string => typeof x === "string"))] : [];
+  if (!ids.length || ids.length > 500) return c.json({ error: "Pick between 1 and 500 books" }, 400);
+  const uid = c.get("user").id;
+  let reset = 0;
+  for (let i = 0; i < ids.length; i += 50) {
+    const part = ids.slice(i, i + 50);
+    const r = await c.env.DB.prepare(`DELETE FROM progress WHERE user_id = ? AND book_id IN (${part.map(() => "?").join(",")})`).bind(uid, ...part).run();
+    reset += r.meta.changes ?? 0;
+  }
+  return c.json({ reset });
+});
+
 progress.get("/:bookId", async (c) => {
   const r = await c.env.DB.prepare("SELECT locator, percent, device, updated_at FROM progress WHERE user_id = ? AND book_id = ?")
     .bind(c.get("user").id, c.req.param("bookId")).first();

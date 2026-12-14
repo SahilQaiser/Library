@@ -7,6 +7,7 @@ import BookCard from "../components/BookCard";
 import BookRow from "../components/BookRow";
 import type { ListInfo } from "../components/ListPicker";
 import { useAuth } from "../lib/auth";
+import { forgetQueuedProgress } from "../lib/offline";
 
 type Audience = "private" | "public" | "premium";
 const AUD_ICON: Record<Audience, string> = { private: "", public: "🌐 ", premium: "⭐ " };
@@ -126,7 +127,9 @@ export default function Library() {
   const loading = source.isLoading || (shelf.kind === "all" && group && bundlesQ.isLoading);
   // a failed request is not an empty library: say so, and let the user retry
   const failedLoad = !loading && source.isError && !items?.length && !(shelf.kind === "list" && one.isError);
-  const canBulk = (user?.role === "admin" || user?.canUpload) && shelf.kind === "all";
+  const canSelect = shelf.kind === "all" || shelf.kind === "reading" || shelf.kind === "read"; // resetting progress is for everyone
+  const canBulk = (user?.role === "admin" || user?.canUpload) && shelf.kind === "all"; // categories: admins and uploaders
+  useEffect(() => { if (selecting && !canSelect) { setSelecting(false); setPicked(new Set()); setNote(""); } }, [selecting, canSelect]);
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const pickFor = (b: Book) => (selecting ? { on: picked.has(b.id), toggle: () => toggle(b.id) } : undefined);
   const visibleIds = (items ?? []).flatMap((i) => (i.type === "book" ? [i.book.id] : []));
@@ -136,6 +139,16 @@ export default function Library() {
       const name = (cats.data?.categories ?? []).find((c) => c.id === (v.add ?? v.remove)![0])?.name ?? "the category";
       setNote(`${v.add ? "Added to" : "Removed from"} “${name}”: ${r.updated} book${r.updated === 1 ? "" : "s"}${r.skipped ? ` (${r.skipped} skipped, not yours to change)` : ""}.`);
       for (const k of ["books", "categories", "book"]) qc.invalidateQueries({ queryKey: [k] });
+    },
+    onError: (e: any) => setNote(e.message),
+  });
+  const resetMany = useMutation({
+    mutationFn: () => api<{ reset: number }>("/api/progress/reset", { method: "POST", json: { bookIds: [...picked] } }),
+    onSuccess: (r) => {
+      for (const id of picked) forgetQueuedProgress(id);
+      setNote(`Progress reset on ${r.reset} book${r.reset === 1 ? "" : "s"}${picked.size > r.reset ? ` (${picked.size - r.reset} had none)` : ""}.`);
+      setPicked(new Set());
+      for (const k of ["progress", "bundles", "bundle", "books"]) qc.invalidateQueries({ queryKey: [k] });
     },
     onError: (e: any) => setNote(e.message),
   });
@@ -275,7 +288,7 @@ export default function Library() {
                     <input type="checkbox" className="h-4 w-4 accent-[var(--c-accent)]" checked={group} onChange={(e) => setGroupPersist(e.target.checked)} /> Group volumes
                   </label>
                 ) : null}
-                {canBulk && <button className={`btn-ghost !py-2 text-sm sm:!py-1 ${selecting ? "!border-accent" : ""}`} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>{selecting ? "Done" : "☑ Select"}</button>}
+                {canSelect && <button className={`btn-ghost !py-2 text-sm sm:!py-1 ${selecting ? "!border-accent" : ""}`} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>{selecting ? "Done" : "☑ Select"}</button>}
                 {shelf.kind === "all" && user?.role === "admin" && <button className="btn-ghost !py-2 text-sm sm:!py-1" onClick={newBundle}>＋ Bundle</button>}
               </div>
               {shelf.kind === "all" && (
@@ -324,7 +337,9 @@ export default function Library() {
             {picked.size > 0 && <button className="text-muted hover:underline" onClick={() => setPicked(new Set())}>Clear</button>}
             <button className="btn-ghost ml-auto !py-1.5 sm:order-last sm:ml-0" onClick={stopSelecting}>Done</button>
             <span className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto [&>select]:min-w-0 [&>select]:flex-1 sm:[&>select]:flex-none">
-              {(cats.data?.categories.length ?? 0) === 0 ? <span className="text-muted">No categories yet. An admin can create them first.</span> : (
+              <button className="btn-ghost !py-1.5 text-sm" disabled={!picked.size || resetMany.isPending}
+                onClick={() => { if (confirm(`Reset your reading progress in ${picked.size} book${picked.size === 1 ? "" : "s"} to 0%? Bookmarks and highlights are kept.`)) resetMany.mutate(); }}>↺ Reset progress</button>
+              {!canBulk ? null : (cats.data?.categories.length ?? 0) === 0 ? <span className="text-muted">No categories yet. An admin can create them first.</span> : (
                 <>
                   <select className="input !w-auto !py-1.5 text-sm" value="" disabled={!picked.size || bulk.isPending} aria-label="Add selected books to a category"
                     onChange={(e) => e.target.value && bulk.mutate({ add: [e.target.value] })}>

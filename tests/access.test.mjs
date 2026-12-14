@@ -315,6 +315,17 @@ test("resetting progress only clears the caller's own position", async () => {
   assert.equal((await (await get("premium", `/api/progress/${BOOKS.pub.id}`)).json()).progress.percent, 0.7);
 });
 
+test("resetting many books at once only clears the caller's own positions", async () => {
+  for (const k of ["pub", "priv"]) await send("admin", "PUT", `/api/progress/${BOOKS[k].id}`, { locator: "a", percent: 0.3 });
+  await send("premium", "PUT", `/api/progress/${BOOKS.pub.id}`, { locator: "y", percent: 0.7 });
+  const r = await send("admin", "POST", "/api/progress/reset", { bookIds: [BOOKS.pub.id, BOOKS.priv.id, "nope"] });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).reset, 2);
+  assert.equal((await (await get("admin", `/api/progress/${BOOKS.pub.id}`)).json()).progress, null);
+  assert.equal((await (await get("premium", `/api/progress/${BOOKS.pub.id}`)).json()).progress.percent, 0.7);
+  assert.equal((await send("admin", "POST", "/api/progress/reset", { bookIds: [] })).status, 400);
+});
+
 test("book requests: members see only their own; only admins answer or count them", async () => {
   const mk = await send("member", "POST", "/api/requests", { title: "Zxwanted Book", author: "Someone" });
   assert.equal(mk.status, 201);
