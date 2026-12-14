@@ -7,6 +7,7 @@ import { ApiError } from "./lib/api";
 import App from "./App";
 import { replayProgress } from "./lib/offline";
 import { flushOutbox } from "./lib/outbox";
+import { flushReadingTime } from "./lib/readingTime";
 import "./index.css";
 
 // Retry network blips and server errors a couple of times, but never a 4xx (retrying a 404 or 403 just delays the message).
@@ -32,6 +33,7 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
 }
 const syncNow = async () => {
   void replayProgress();
+  void flushReadingTime();
   if (await flushOutbox()) { void qc.invalidateQueries({ queryKey: ["bookmarks"] }); void qc.invalidateQueries({ queryKey: ["highlights"] }); }
 };
 window.addEventListener("online", () => { void syncNow(); });

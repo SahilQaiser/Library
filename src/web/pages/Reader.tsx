@@ -11,6 +11,7 @@ import { applyBookmarks, cancelQueuedBookmark, isLocal, runOrQueue, useOutbox } 
 import { queuedProgress, sendProgress } from "../lib/offline";
 import { useAuth } from "../lib/auth";
 import { lockEnabled, lockNow } from "../lib/appLock";
+import { noteReadingActivity, useReadingTimer } from "../lib/readingTime";
 import { useBookSearch } from "../lib/useBookSearch";
 import { useHighlights } from "../lib/useHighlights";
 import HighlightUI from "../components/HighlightUI";
@@ -25,6 +26,7 @@ export default function Reader() {
   const nav = useNavigate();
   const [params] = useSearchParams();
   const { user } = useAuth();
+  useReadingTimer(id);
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<any>(null);
 
@@ -188,6 +190,7 @@ export default function Reader() {
           } catch { /* not a link we can open */ }
         });
         view.addEventListener("relocate", (e: CustomEvent) => {
+          noteReadingActivity();
           const d = e.detail;
           const p = Math.min(Math.max(d.fraction ?? 0, 0), 1);
           if (!scrubbing.current) setPercent(p);

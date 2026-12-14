@@ -14,6 +14,7 @@ import Requests from "./pages/Requests";
 import Offline from "./pages/Offline";
 import Settings from "./pages/Settings";
 import Sessions from "./pages/Sessions";
+import Stats from "./pages/Stats";
 import AppLock from "./components/AppLock";
 import Categories from "./pages/Categories";
 
@@ -56,6 +57,7 @@ export default function App() {
             <Route path="/offline" element={<Offline />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/sessions" element={<Sessions />} />
+            <Route path="/stats" element={<Stats />} />
             <Route path="/requests" element={<Requests />} />
             <Route element={<Protected uploader />}>
               <Route path="/upload" element={<Upload />} />

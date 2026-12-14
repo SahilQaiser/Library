@@ -377,6 +377,31 @@ test("continue a series: resume what you were reading, else the next unfinished 
   await send("admin", "POST", "/api/progress/reset", { bookIds: Object.values(BOOKS).map((b) => b.id) });
 });
 
+test("reading stats: your own time only, never on a book you can't open, with sane limits", async () => {
+  const day = new Date().toISOString().slice(0, 10);
+  const r = await send("member", "POST", "/api/stats/ping", { entries: [
+    { day, bookId: BOOKS.pub.id, seconds: 120 },
+    { day, bookId: BOOKS.pub.id, seconds: 30 },
+    { day, bookId: BOOKS.priv.id, seconds: 500 },                    // a book the member can't see
+    { day: "2001-01-01", bookId: BOOKS.pub.id, seconds: 500 },       // far too old
+    { day: "not-a-day", bookId: BOOKS.pub.id, seconds: 500 },
+    { day, bookId: BOOKS.pub.id, seconds: -5 },
+    { day, bookId: BOOKS.pub.id, seconds: 999999 },                  // capped per entry
+  ] });
+  assert.equal((await r.json()).saved, 3);
+  await send("admin", "POST", "/api/stats/ping", { entries: [{ day, bookId: BOOKS.priv.id, seconds: 77 }] });
+  const mine = await (await get("member", `/api/stats?yearStart=0`)).json();
+  assert.equal(mine.totalSeconds, 120 + 30 + 3600);
+  assert.equal(mine.days.length, 1);
+  assert.deepEqual(mine.top.map((t) => t.id), [BOOKS.pub.id]);
+  const admin = await (await get("admin", `/api/stats?yearStart=0`)).json();
+  assert.equal(admin.totalSeconds, 77, "someone else's time never shows up");
+  assert.equal((await get(null, "/api/stats")).status, 401);
+  assert.equal((await send("member", "DELETE", "/api/stats")).status, 200);
+  assert.equal((await (await get("member", `/api/stats?yearStart=0`)).json()).totalSeconds, 0);
+  assert.equal((await (await get("admin", `/api/stats?yearStart=0`)).json()).totalSeconds, 77, "clearing mine leaves yours");
+});
+
 test("book requests: members see only their own; only admins answer or count them", async () => {
   const mk = await send("member", "POST", "/api/requests", { title: "Zxwanted Book", author: "Someone" });
   assert.equal(mk.status, 201);

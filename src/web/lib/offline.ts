@@ -64,6 +64,7 @@ export async function clearOfflineData(): Promise<void> {
   localStorage.removeItem(QUEUE);
   localStorage.removeItem("outbox.v1");
   localStorage.removeItem("auth.lastUser");
+  localStorage.removeItem("stats.pending.v1");
 }
 
 export const useOnline = () => {
