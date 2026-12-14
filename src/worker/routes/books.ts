@@ -5,6 +5,7 @@ import { requireAdmin, requireReady, requireUploader } from "../auth/middleware"
 import { VISIBILITIES, canSeeBook, canSeeSql, type Visibility } from "../access";
 import type { Context } from "hono";
 import { labelOf, logActivity } from "../activity";
+import { languageKey, languageLabel } from "../lang";
 
 type C = Context<AppEnv>;
 /** Admins manage everything; uploaders manage only the books they uploaded. */
@@ -54,6 +55,14 @@ books.get("/", async (c) => {
   else if (category) { where.push("id IN (SELECT book_id FROM book_categories WHERE category_id = ?)"); args.push(category); }
   const uploader = c.req.query("uploader");
   if (uploader) { where.push("uploaded_by = ?"); args.push(uploader); }
+  const language = c.req.query("language");
+  if (language === "none") where.push("(language IS NULL OR TRIM(language) = '')");
+  else if (language) {
+    // the same language is written many ways ("ur", "Urdu", "ur-PK"): find the spellings in use that mean this one
+    const { results: spellings } = await c.env.DB.prepare(`SELECT DISTINCT language FROM books WHERE status = 'ready' AND language IS NOT NULL AND ${acc.sql}`).bind(...acc.args).all<{ language: string }>();
+    const raws = spellings.map((r) => r.language).filter((l) => languageKey(l) === language).slice(0, 90);
+    if (raws.length) { where.push(`language IN (${raws.map(() => "?").join(",")})`); args.push(...raws); } else where.push("1 = 0");
+  }
   if (q) {
     where.push("(title LIKE ? ESCAPE '\\' OR authors LIKE ? ESCAPE '\\' OR series LIKE ? ESCAPE '\\')");
     const p = `%${likeEscape(q)}%`;
@@ -64,6 +73,23 @@ books.get("/", async (c) => {
     `SELECT ${COLS} FROM books WHERE ${where.join(" AND ")} ORDER BY ${sort} LIMIT ? OFFSET ?`,
   ).bind(...args, limit, offset).all();
   return c.json({ books: results.map(shape) });
+});
+
+/** Languages in the library (only books you can see), merged across spellings, with how many books each has. */
+books.get("/languages", async (c) => {
+  const acc = canSeeSql(c.get("user"), "books");
+  const { results } = await c.env.DB.prepare(
+    `SELECT language, COUNT(*) AS n FROM books WHERE status = 'ready' AND ${acc.sql} GROUP BY language`,
+  ).bind(...acc.args).all<{ language: string | null; n: number }>();
+  const merged = new Map<string, { code: string; label: string; count: number }>();
+  let unset = 0;
+  for (const r of results) {
+    const key = languageKey(r.language);
+    if (!key) { unset += r.n; continue; }
+    const cur = merged.get(key);
+    if (cur) cur.count += r.n; else merged.set(key, { code: key, label: languageLabel(key, r.language ?? undefined), count: r.n });
+  }
+  return c.json({ languages: [...merged.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)), unset });
 });
 
 books.get("/:id", async (c) => {

@@ -521,6 +521,30 @@ test("reading counts: pages, words and sentences add up per day and book, with c
   await send("member", "DELETE", "/api/stats");
 });
 
+test("browse by language: every spelling of a language counts as one, restricted books never show", async () => {
+  const add = (id, language, vis = "public") => db.prepare(
+    `INSERT INTO books (id, sha256, status, title, sort_title, authors, language, format, size_bytes, r2_key, added_at, updated_at, visibility)
+     VALUES (?,?,'ready',?,?,'[]',?,'epub',5,?,?,?,?)`).bind(id, sha(id), `Zxlang ${id}`, `zxlang ${id}`, language, `books/${id}`, T, T, vis).run();
+  await add("lg-1", "ur"); await add("lg-2", "Urdu"); await add("lg-3", "ur-PK"); await add("lg-4", "اردو");
+  await add("lg-5", "Kashmiri (Perso-Arabic)"); await add("lg-6", "ks"); await add("lg-7", "English");
+  await add("lg-8", "Klingon"); await add("lg-9", "  "); await add("lg-10", "ur", "private");
+  const langs = await (await get("member", "/api/books/languages")).json();
+  const by = Object.fromEntries(langs.languages.map((l) => [l.code, l]));
+  assert.equal(by.ur.count, 4, "ur, Urdu, ur-PK and اردو are one language; the private book isn't counted");
+  assert.equal(by.ur.label, "Urdu");
+  assert.equal(by.ks.count, 2);
+  assert.equal(by.en.label, "English");
+  assert.ok(by["x:klingon"], "text we don't recognise is kept as it is");
+  assert.ok(langs.unset >= 1, "blank language counts as unset");
+  const ids = async (who, q) => (await (await get(who, `/api/books?language=${encodeURIComponent(q)}`)).json()).books.map((b) => b.id).sort();
+  assert.deepEqual(await ids("member", "ur"), ["lg-1", "lg-2", "lg-3", "lg-4"]);
+  assert.deepEqual(await ids("admin", "ur"), ["lg-1", "lg-10", "lg-2", "lg-3", "lg-4"], "an admin sees the private one too");
+  assert.deepEqual(await ids("member", "ks"), ["lg-5", "lg-6"]);
+  assert.deepEqual(await ids("member", "xx"), []);
+  assert.ok((await ids("member", "none")).includes("lg-9"));
+  await db.prepare("DELETE FROM books WHERE id LIKE 'lg-%'").run();
+});
+
 test("duplicate finder: admins only; same title + overlapping author, never other volumes or other authors", async () => {
   assert.equal((await get("member", "/api/admin/duplicates")).status, 403);
   const add = (id, title, authors, idx = null, fmt = "pdf") => db.prepare(

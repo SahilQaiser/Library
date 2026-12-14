@@ -38,6 +38,7 @@ export default function Library() {
   const wantMode = params.get("status") === "want" && !params.get("list"); // "Want to read" is a built-in shelf backed by the user's list of that name
   const uploader = params.get("uploader");
   const category = params.get("category");
+  const language = params.get("language");
   const lists = useQuery({ queryKey: ["lists", "all"], queryFn: () => api<{ lists: ListInfo[] }>("/api/lists") });
   const wantList = lists.data?.lists.find((l) => l.name.toLowerCase() === "want to read");
   const listId = params.get("list") ?? (wantMode ? wantList?.id ?? null : null);
@@ -55,6 +56,10 @@ export default function Library() {
   const setViewPersist = (v: "grid" | "list") => { setView(v); localStorage.setItem("library.view", v); };
   // switching shelf/category is not a new page: replace, so Back leaves the library instead of stepping through filters
   const go = (p: Record<string, string>) => setParams(q ? { ...p, q } : p, { replace: true });
+  // changing one filter keeps the others (uploader, category, language)
+  const keep = (extra: Record<string, string> = {}, drop: "category" | "language" | null = null) => ({
+    ...(uploader ? { uploader } : {}), ...(category && drop !== "category" ? { category } : {}), ...(language && drop !== "language" ? { language } : {}), ...extra,
+  });
 
   const one = useQuery({
     queryKey: ["lists", "one", listId], queryFn: () => api<{ list: ListDetail }>(`/api/lists/${listId}`),
@@ -68,11 +73,12 @@ export default function Library() {
     queryKey: ["progress", "finished"], queryFn: () => api<{ books: Book[] }>("/api/progress?status=finished"), enabled: shelf.kind === "read",
   });
   const all = useQuery({
-    queryKey: ["books", q, sort, uploader, category],
-    queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(q)}&sort=${sort}&limit=1000${uploader ? `&uploader=${encodeURIComponent(uploader)}` : ""}${category ? `&category=${encodeURIComponent(category)}` : ""}`),
+    queryKey: ["books", q, sort, uploader, category, language],
+    queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(q)}&sort=${sort}&limit=1000${uploader ? `&uploader=${encodeURIComponent(uploader)}` : ""}${category ? `&category=${encodeURIComponent(category)}` : ""}${language ? `&language=${encodeURIComponent(language)}` : ""}`),
     placeholderData: (prev) => prev,
     enabled: shelf.kind === "all",
   });
+  const langs = useQuery({ queryKey: ["books", "languages"], queryFn: () => api<{ languages: { code: string; label: string; count: number }[]; unset: number }>("/api/books/languages") });
   const cats = useQuery({ queryKey: ["categories"], queryFn: () => api<{ categories: Category[]; uncategorized: number }>("/api/categories") });
   const bundlesQ = useQuery({ queryKey: ["bundles"], queryFn: () => api<{ bundles: BundleEntry[] }>("/api/bundles") });
   const inList = useQuery({
@@ -110,7 +116,10 @@ export default function Library() {
   const match = (b: Book) => !needle || b.title.toLowerCase().includes(needle) || b.authors.join(" ").toLowerCase().includes(needle) || (b.series ?? "").toLowerCase().includes(needle);
   const source = shelf.kind === "all" ? all : shelf.kind === "reading" ? reading : shelf.kind === "read" ? finished : inList;
   const books = shelf.kind === "all" ? source.data?.books : source.data?.books.filter(match);
-  const title = shelf.kind === "all" ? (category === "none" ? "Uncategorized" : category ? (cats.data?.categories.find((c) => c.id === category)?.name ?? "All books") : "All books") : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : wantMode ? "Want to read" : (current?.name ?? "List");
+  // worth showing when there is a choice to make (or a language is already picked)
+  const showLangs = !!langs.data && (langs.data.languages.length + (langs.data.unset > 0 ? 1 : 0) >= 2 || !!language);
+  const langLabel = language === "none" ? "No language set" : langs.data?.languages.find((l) => l.code === language)?.label ?? language ?? "";
+  const title = shelf.kind === "all" ? (category === "none" ? "Uncategorized" : category ? (cats.data?.categories.find((c) => c.id === category)?.name ?? "All books") : "All books") + (language ? ` · ${langLabel}` : "") : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : wantMode ? "Want to read" : (current?.name ?? "List");
   // volumes of a bundle/series are shown as one card (unless searching, or grouping is switched off)
   const bundleList = bundlesQ.data?.bundles ?? [];
   const grouped = shelf.kind === "all" && !q && group && bundleList.length > 0 && !selecting;
@@ -119,14 +128,14 @@ export default function Library() {
     enabled: !!uploader && user?.role === "admin",
   }).data?.users.find((u) => u.id === uploader);
   const matching = new Set((all.data?.books ?? []).map((b) => b.id));
-  const shownOf = (e: BundleEntry) => (category || uploader ? e.memberIds.filter((id) => matching.has(id)).length : undefined);
+  const shownOf = (e: BundleEntry) => (category || uploader || language ? e.memberIds.filter((id) => matching.has(id)).length : undefined);
   let items: Item[] | undefined;
   if (grouped) {
     const covered = new Set(bundleList.flatMap((b) => b.memberIds));
     const key = (i: Item) => (i.type === "book" ? i.book.title : i.entry.title);
     const added = (i: Item) => (i.type === "book" ? i.book.addedAt : i.entry.addedAt);
     // with a category or uploader filter, show a bundle when any of its volumes matches, and its other matching books loose
-    const filtered = !!category || !!uploader;
+    const filtered = !!category || !!uploader || !!language;
     items = all.data
       ? [...bundleList.filter((e) => !filtered || e.memberIds.some((id) => matching.has(id))).map((entry): Item => ({ type: "bundle", entry })), ...all.data.books.filter((b) => !covered.has(b.id)).map((book): Item => ({ type: "book", book }))]
           .sort((a, b) => (sort === "added" ? added(b) - added(a) : sortName(key(a)).localeCompare(sortName(key(b)))))
@@ -235,17 +244,33 @@ export default function Library() {
           {!!cats.data?.categories.some((c) => c.count) && (
             <div>
               <h3 className="mb-1.5 px-3 font-serif text-xs font-bold uppercase tracking-wider text-muted">Categories</h3>
-              <button className={side(shelf.kind === "all" && !category)} onClick={() => go(uploader ? { uploader } : {})}>All categories</button>
+              <button className={side(shelf.kind === "all" && !category)} onClick={() => go(keep({}, "category"))}>All categories</button>
               {(cats.data.uncategorized > 0 || category === "none") && (
-                <button className={side(shelf.kind === "all" && category === "none")} onClick={() => go({ category: "none", ...(uploader ? { uploader } : {}) })}>
+                <button className={side(shelf.kind === "all" && category === "none")} onClick={() => go(keep({ category: "none" }, "category"))}>
                   <span className="truncate">Uncategorized</span><span className="ml-2 text-xs text-muted">{cats.data.uncategorized}</span>
                 </button>
               )}
               {cats.data.categories.filter((c) => c.count || c.id === category).map((c) => (
-                <button key={c.id} className={side(shelf.kind === "all" && category === c.id)} aria-pressed={category === c.id} onClick={() => go({ category: c.id, ...(uploader ? { uploader } : {}) })}>
+                <button key={c.id} className={side(shelf.kind === "all" && category === c.id)} aria-pressed={category === c.id} onClick={() => go(keep({ category: c.id }, "category"))}>
                   <span className="truncate">{c.name}</span><span className="ml-2 text-xs text-muted">{c.count}</span>
                 </button>
               ))}
+            </div>
+          )}
+          {showLangs && (
+            <div>
+              <h3 className="mb-1.5 px-3 font-serif text-xs font-bold uppercase tracking-wider text-muted">Languages</h3>
+              <button className={side(shelf.kind === "all" && !language)} onClick={() => go(keep({}, "language"))}>All languages</button>
+              {langs.data!.languages.map((l) => (
+                <button key={l.code} className={side(shelf.kind === "all" && language === l.code)} aria-pressed={language === l.code} onClick={() => go(keep({ language: l.code }, "language"))}>
+                  <span className="truncate">{l.label}</span><span className="ml-2 text-xs text-muted">{l.count}</span>
+                </button>
+              ))}
+              {(langs.data!.unset > 0 || language === "none") && (
+                <button className={side(shelf.kind === "all" && language === "none")} onClick={() => go(keep({ language: "none" }, "language"))}>
+                  <span className="truncate">No language set</span><span className="ml-2 text-xs text-muted">{langs.data!.unset}</span>
+                </button>
+              )}
             </div>
           )}
           <div>
@@ -289,14 +314,14 @@ export default function Library() {
         <section>
           {shelf.kind === "all" && !!cats.data?.categories.some((c) => c.count) && (
             <div className="no-scrollbar -mx-5 mb-5 flex gap-2 overflow-x-auto px-5 sm:-mx-0 sm:flex-wrap sm:px-0 lg:hidden" role="group" aria-label="Categories">
-              <button className={chip(!category)} onClick={() => go(uploader ? { uploader } : {})}>All categories</button>
+              <button className={chip(!category)} onClick={() => go(keep({}, "category"))}>All categories</button>
               {(cats.data!.uncategorized > 0 || category === "none") && (
                 <button className={chip(category === "none")} aria-pressed={category === "none"}
-                  onClick={() => go({ category: "none", ...(uploader ? { uploader } : {}) })}>Uncategorized ({cats.data!.uncategorized})</button>
+                  onClick={() => go(keep({ category: "none" }, "category"))}>Uncategorized ({cats.data!.uncategorized})</button>
               )}
               {cats.data!.categories.filter((c) => c.count || c.id === category).map((c) => (
                 <button key={c.id} className={chip(category === c.id)} aria-pressed={category === c.id}
-                  onClick={() => go({ category: c.id, ...(uploader ? { uploader } : {}) })}>{c.name} ({c.count})</button>
+                  onClick={() => go(keep({ category: c.id }, "category"))}>{c.name} ({c.count})</button>
               ))}
             </div>
           )}
@@ -350,6 +375,17 @@ export default function Library() {
             </div>
           </div>
 
+          {shelf.kind === "all" && showLangs && (
+            <div className="no-scrollbar -mx-5 mb-5 flex gap-2 overflow-x-auto px-5 sm:-mx-0 sm:flex-wrap sm:px-0 lg:hidden" role="group" aria-label="Languages">
+              <button className={chip(!language)} onClick={() => go(keep({}, "language"))}>All languages</button>
+              {langs.data!.languages.map((l) => (
+                <button key={l.code} className={chip(language === l.code)} aria-pressed={language === l.code} onClick={() => go(keep({ language: l.code }, "language"))}>{l.label} ({l.count})</button>
+              ))}
+              {(langs.data!.unset > 0 || language === "none") && (
+                <button className={chip(language === "none")} aria-pressed={language === "none"} onClick={() => go(keep({ language: "none" }, "language"))}>No language set ({langs.data!.unset})</button>
+              )}
+            </div>
+          )}
           {shelf.kind === "all" && !q && (all.data?.books.length ?? 0) >= 1000 && <p className="mb-4 text-sm text-muted">Showing the first 1,000 books. Use search to find the others.</p>}
           {loading ? <p className="text-muted">Loading…</p>
             : items?.length ? (
