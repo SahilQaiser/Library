@@ -15,7 +15,7 @@ export default function Cover({ book, className = "" }: { book: Pick<Book, "id" 
       ) : (
         <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-center text-white"
              style={{ background: `linear-gradient(160deg, hsl(${hue(book.title)} 35% 38%), hsl(${(hue(book.title) + 40) % 360} 35% 26%))` }}>
-          <span className="line-clamp-4 font-serif text-sm font-semibold leading-tight">{book.title}</span>
+          <span dir="auto" className="line-clamp-4 font-serif text-sm font-semibold leading-tight">{book.title}</span>
           {book.authors[0] && <span className="line-clamp-1 text-[10px] uppercase tracking-wide opacity-80">{book.authors[0]}</span>}
         </div>
       )}

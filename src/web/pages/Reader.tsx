@@ -21,6 +21,17 @@ interface Bookmark { page: number | null; pageTotal: number | null; id: string; 
 const toTarget = (loc: string) => (loc.startsWith("idx:") ? Number(loc.slice(4)) : loc);
 interface Info { chapter?: string; chapterHref?: string; page?: string; pageNum?: number; pageTotal?: number }
 
+const RTL_LANGS = new Set(["ar", "ur", "fa", "he", "ps", "sd", "ks", "ug", "yi", "dv", "ckb", "azb", "prs", "arz", "apc", "ary", "arb"]);
+const RTL_SCRIPT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+/** Right-to-left by the book's language, or by its title when no language is given. */
+function isRtlBook(bk: any): boolean {
+  const l = bk.metadata?.language;
+  const lang = String(Array.isArray(l) ? l[0] : l ?? "").toLowerCase();
+  if (lang) { const [base = "", ...rest] = lang.split(/[-_]/); return RTL_LANGS.has(base) || rest.includes("arab") || rest.includes("hebr"); }
+  const t = bk.metadata?.title;
+  return RTL_SCRIPT.test(typeof t === "string" ? t : Object.values(t ?? {}).join(" "));
+}
+
 export default function Reader() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -35,6 +46,7 @@ export default function Reader() {
   const [dl, setDl] = useState(0);
   const [title, setTitle] = useState("");
   const [fixed, setFixed] = useState(false);
+  const [rtl, setRtl] = useState(false); // right-to-left book (Arabic, Urdu, Kashmiri…): pages turn the other way
   const [percent, setPercent] = useState(0);
   const [info, setInfo] = useState<Info>({});
   const [scrub, setScrub] = useState<number | null>(null);
@@ -166,6 +178,8 @@ export default function Reader() {
         step("reading the book file");
         const bk = await makeBook(new File([blob], `${book.title}.${book.format}`));
         if (book.format === "pdf" && settingsRef.current.pdfSpread === "single") bk.rendition = { ...(bk.rendition ?? {}), spread: "none" };
+        if (!bk.dir && isRtlBook(bk)) bk.dir = "rtl"; // most RTL EPUBs don't declare page-progression-direction, so go by language/script
+        setRtl(bk.dir === "rtl");
         hardenBook(bk); // untrusted uploads: strip scripts and active content from every page
         step("preparing the reader");
         await view.open(bk);
@@ -216,7 +230,7 @@ export default function Reader() {
           turnDir.current = 0;
           if (dir && view.isFixedLayout && settingsRef.current.animated && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
             view.renderer.animate?.(
-              [{ transform: `translateX(${dir * 32}px)`, opacity: 0.2 }, { transform: "translateX(0)", opacity: 1 }],
+              [{ transform: `translateX(${dir * (view.book?.dir === "rtl" ? -32 : 32)}px)`, opacity: 0.2 }, { transform: "translateX(0)", opacity: 1 }],
               { duration: 260, easing: "cubic-bezier(.2,.7,.2,1)" },
             );
           }
@@ -245,7 +259,7 @@ export default function Reader() {
             doc.addEventListener("touchstart", (ev) => { sx = ev.touches[0]!.clientX; sy = ev.touches[0]!.clientY; }, { passive: true });
             doc.addEventListener("touchend", (ev) => {
               const dx = ev.changedTouches[0]!.clientX - sx, dy = ev.changedTouches[0]!.clientY - sy;
-              if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? view.next() : view.prev());
+              if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? view.goRight() : view.goLeft()); // direction-aware: right-to-left books turn the other way
             }, { passive: true });
           }
           doc.addEventListener("click", (ev: MouseEvent) => {
@@ -445,9 +459,9 @@ export default function Reader() {
       {/* side buttons for mouse users */}
       {state === "ready" && (
         <>
-          <button aria-label="Previous page" onClick={() => viewRef.current?.goLeft()}
+          <button aria-label={rtl ? "Next page" : "Previous page"} onClick={() => viewRef.current?.goLeft()}
             className="absolute left-1 top-1/2 hidden -translate-y-1/2 rounded-full px-3 py-5 text-2xl opacity-0 transition hover:opacity-70 md:block">‹</button>
-          <button aria-label="Next page" onClick={() => viewRef.current?.goRight()}
+          <button aria-label={rtl ? "Previous page" : "Next page"} onClick={() => viewRef.current?.goRight()}
             className="absolute right-1 top-1/2 hidden -translate-y-1/2 rounded-full px-3 py-5 text-2xl opacity-0 transition hover:opacity-70 md:block">›</button>
         </>
       )}
@@ -456,7 +470,7 @@ export default function Reader() {
       <div className={`absolute inset-x-0 top-0 z-20 flex items-center gap-1 border-b px-2 py-2 backdrop-blur transition-all duration-200 ${ui ? "translate-y-0 opacity-100" : "pointer-events-none invisible -translate-y-full opacity-0"}`}
            style={{ ...chromeStyle, paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}>
         <button className={btn} onClick={() => nav(`/book/${id}`)} aria-label="Back to book">←</button>
-        <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{title}</span>
+        <span dir="auto" className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{title}</span>
         <button className={`${btn} ${isMarked ? "text-sky-400" : ""}`} onClick={toggleBookmark} disabled={state !== "ready"} aria-label={isMarked ? "Remove bookmark" : "Add bookmark"}>{isMarked ? "★" : "☆"}</button>
         <button className={btn} onClick={() => { setTab("search"); setPanel("toc"); }} disabled={state !== "ready"} aria-label="Search in book">⌕</button>
         <button className={btn} onClick={() => { setTab("toc"); setPanel(panel === "toc" ? null : "toc"); }} aria-label="Contents and bookmarks">☰</button>
@@ -476,18 +490,18 @@ export default function Reader() {
           <span className="shrink-0 tabular-nums">{info.page ? `${info.page} · ` : ""}{(shown * 100).toFixed(scrub !== null ? 1 : 0)}%</span>
         </div>
         <div className="flex items-center gap-1">
-          <button className={`${btn} text-lg`} aria-label="Previous page" onClick={() => viewRef.current?.goLeft()}>‹</button>
+          <button className={`${btn} text-lg`} aria-label={rtl ? "Next page" : "Previous page"} onClick={() => viewRef.current?.goLeft()}>‹</button>
           <div className="relative min-w-0 flex-1">
           {marks.map((m) => (
-            <span key={m.id} className="pointer-events-none absolute top-0.5 h-2 w-1 -translate-x-1/2 rounded-sm bg-amber-400" style={{ left: `calc(8px + (100% - 16px) * ${m.percent})` }} />
+            <span key={m.id} className="pointer-events-none absolute top-0.5 h-2 w-1 -translate-x-1/2 rounded-sm bg-amber-400" style={{ [rtl ? "right" : "left"]: `calc(8px + (100% - 16px) * ${m.percent})`, ...(rtl ? { transform: "translateX(50%)" } : {}) }} />
           ))}
-          <input type="range" min={0} max={1000} step={1} value={Math.round(shown * 1000)} aria-label="Seek"
+          <input type="range" dir={rtl ? "rtl" : undefined} min={0} max={1000} step={1} value={Math.round(shown * 1000)} aria-label="Seek"
             className="h-7 w-full cursor-pointer accent-sky-500"
             onPointerDown={() => { scrubbing.current = true; }}
             onChange={(e) => { scrubbing.current = true; setScrub(Number(e.target.value) / 1000); }}
             onPointerUp={commitSeek} onKeyUp={commitSeek} onBlur={commitSeek} onPointerCancel={() => { scrubbing.current = false; setScrub(null); }} />
           </div>
-          <button className={`${btn} text-lg`} aria-label="Next page" onClick={() => viewRef.current?.goRight()}>›</button>
+          <button className={`${btn} text-lg`} aria-label={rtl ? "Previous page" : "Next page"} onClick={() => viewRef.current?.goRight()}>›</button>
         </div>
       </div>
 

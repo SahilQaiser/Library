@@ -12,7 +12,7 @@ export default function BookRow({ book, pick }: { book: Book; pick?: { on: boole
       {pick && <input type="checkbox" className="h-5 w-5 shrink-0 accent-[var(--c-accent)]" checked={pick.on} readOnly aria-label={`Select ${book.title}`} />}
       <Link to={`/book/${book.id}`} className="w-12 shrink-0"><Cover book={book} className="!shadow-sm" /></Link>
       <div className="min-w-0 flex-1">
-        <Link to={`/book/${book.id}`} className="line-clamp-2 font-semibold leading-snug text-link hover:underline">{book.title}{book.visibility && book.visibility !== "public" && <span className="ml-1.5 text-xs" title={book.visibility === "premium" ? "Premium members only" : "Restricted"}>{book.visibility === "premium" ? "⭐" : "🔒"}</span>}</Link>
+        <Link to={`/book/${book.id}`} dir="auto" className="line-clamp-2 font-semibold leading-snug text-link hover:underline">{book.title}{book.visibility && book.visibility !== "public" && <span className="ml-1.5 text-xs" title={book.visibility === "premium" ? "Premium members only" : "Restricted"}>{book.visibility === "premium" ? "⭐" : "🔒"}</span>}</Link>
         <div className="line-clamp-1 text-sm text-muted">{book.authors.join(", ") || "Unknown author"}{book.series ? ` · ${book.series}` : ""}</div>
         <div className="mt-0.5 text-xs uppercase text-muted sm:hidden">{book.format}{pct !== null ? ` · ${pct}%` : ""}</div>
       </div>

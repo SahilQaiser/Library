@@ -115,11 +115,11 @@ export default function BookDetail() {
         {/* right: info */}
         <div className="contents sm:block sm:min-w-0 sm:flex-1">
           <div className="col-start-2 row-start-1 min-w-0 self-center sm:self-auto">
-          <h1 className="font-serif text-2xl font-bold leading-tight sm:text-4xl">{b.title}</h1>
+          <h1 className="font-serif text-2xl font-bold leading-tight sm:text-4xl" dir="auto">{b.title}</h1>
           {b.visibility && b.visibility !== "public" && (
             <span className="mt-2 inline-block rounded-full border border-line px-2.5 py-0.5 text-xs text-muted">{b.visibility === "premium" ? "⭐ Premium members only" : "🔒 Restricted to selected people"}</span>
           )}
-          <p className="mt-2 font-serif text-lg text-muted">by {b.authors.join(", ") || "Unknown author"}</p>
+          <p className="mt-2 font-serif text-lg text-muted" dir="auto">by {b.authors.join(", ") || "Unknown author"}</p>
           {!!b.categories?.length && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {b.categories.map((c) => <Link key={c.id} to={`/?category=${encodeURIComponent(c.id)}`} className="rounded-full border border-line px-2.5 py-0.5 text-xs text-muted hover:bg-sunken hover:text-ink">{c.name}</Link>)}

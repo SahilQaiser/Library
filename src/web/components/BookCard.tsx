@@ -22,8 +22,8 @@ export default function BookCard({ book, pick }: { book: Book; pick?: { on: bool
         <div className="absolute bottom-1.5 left-1.5 z-10"><ListPicker bookId={book.id} title={book.title} compact /></div>
       </div>
       <Link to={`/book/${book.id}`} className="block">
-        <div className="mt-3 line-clamp-2 text-[15px] font-semibold leading-snug text-ink group-hover:text-link sm:mt-2.5 sm:text-sm">{book.title}</div>
-        <div className="line-clamp-1 text-xs text-muted">{book.authors.join(", ") || "Unknown author"}</div>
+        <div className="mt-3 line-clamp-2 text-[15px] font-semibold leading-snug text-ink group-hover:text-link sm:mt-2.5 sm:text-sm" dir="auto">{book.title}</div>
+        <div className="line-clamp-1 text-xs text-muted" dir="auto">{book.authors.join(", ") || "Unknown author"}</div>
         {pct !== null && (
           <div className="mt-1.5 flex items-center gap-2">
             <div className="h-1 flex-1 overflow-hidden rounded bg-line"><div className="h-1 bg-accent" style={{ width: `${pct}%` }} /></div>
