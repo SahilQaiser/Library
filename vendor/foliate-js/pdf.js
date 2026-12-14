@@ -29,6 +29,8 @@ const render = async (page, doc, zoom, half) => {
     const canvasContext = canvas.getContext('2d')
     await page.render({ canvasContext, viewport }).promise
     doc.querySelector('#canvas').replaceChildren(doc.adoptNode(canvas))
+    // a half page: trim the text and link layers to the half that is shown (clip-path, so it holds at any pixel ratio)
+    if (half) Object.assign(doc.body.style, { width: `${canvas.width}px`, height: `${canvas.height}px`, clipPath: 'inset(0)' })
 
     const container = doc.querySelector('.textLayer')
     const textLayer = new pdfjsLib.TextLayer({
@@ -89,7 +91,6 @@ const renderPage = async (page, getImageBlob, half) => {
             margin: 0;
             padding: 0;
         }
-        ${half ? 'html, body { overflow: hidden; }' : ''}
         /*
         https://github.com/mozilla/pdf.js/commit/bd05b255fabfc313b194bfe9a17ccded4d90fb5a
         */
