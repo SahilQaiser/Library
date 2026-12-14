@@ -5,16 +5,22 @@ A private, self-hosted ebook library that runs on Cloudflare (Workers + D1 + R2)
 ## What it does
 
 **Library**
-- Covers and list views, search (title, author, series), sorting, and your own lists ("Want to Read", favourites, and so on). Lists can be private, shared with everyone, or premium-only.
+- Covers and list views, search (title, author, series), sorting, and 48 books per page with the page kept in the address.
+- **Bookshelves:** All books, Currently reading, Read and **Want to read** (the list behind the "Want to Read" button). Categories sit in the left sidebar on a computer and as chips on a phone.
+- Your own **lists** (favourites and so on), private, shared with everyone, or premium-only. **Select mode** works on every shelf and list: remove several books from a list, mark them read, or reset their progress in one go.
 - **Bundles and series.** Books that share a series name group automatically into one card, ordered by volume number. Admins can also build bundles by hand, with custom labels. A bundle can be downloaded as one **ZIP** file.
-- **Categories** (admin-managed) with filters, an "Uncategorized" view, and **bulk assignment**: tick many books, then add or remove a category in one go.
+- **Categories** (admin-managed) with filters, an "Uncategorized" view, and **bulk assignment**: tick many books, then add or remove a category in one go. A series card shows "3 of 12 volumes" when a filter hides some.
+- **Continue shortcut:** a series you have started shows "Continue · Vol. N", which opens the volume you were reading, or the next unfinished one.
+- **Duplicate finder** (admins, account menu → Duplicates): finds the same book uploaded twice in different files (same title and an overlapping author, never different volumes of a series), and lets you keep one.
 - **Book requests:** members ask for a book they can't find; admins mark it added or decline it. A badge on the nav link shows how many are waiting.
 
 **Reading**
 - EPUB, MOBI/AZW3 and PDF in one reader with themes, fonts, margins, page-turn animation, a table of contents, page numbers, bookmarks, and a progress bar you can drag.
 - **Search inside the book** (ebooks and PDFs).
 - **Highlights and notes** in four colours, for ebooks and PDFs, private to each person.
-- Reading progress syncs across devices, and can be reset per book.
+- Reading progress syncs across devices, and can be reset per book. **Mark as read** records a book you read in print or long ago (and takes it off Want to read).
+- **Right-to-left books** (Arabic, Urdu, Kashmiri, Persian, Hebrew and others) turn pages the other way for taps, swipes, arrow keys and the seek bar. The direction comes from the language set on the book, or from the text itself; scanned PDFs follow the language you set.
+- **Reading stats and streaks** (account menu → Reading stats): time read per day, current and longest streak, books finished, and your most-read books. Time counts only while the page is open and you are active, and is stored per day.
 
 **Offline**
 - A service worker lets the app open with no network. Tap **Save for offline** on any book and it can be read in airplane mode.
@@ -22,13 +28,17 @@ A private, self-hosted ebook library that runs on Cloudflare (Workers + D1 + R2)
 - Saved books are listed on the **Offline** page. Signing out removes them from the device.
 
 **Uploading**
+- **Covers:** upload or replace a cover from **Edit details**, or change it while reviewing an upload. The picture is shrunk on your device (at most 480 × 720, WebP) and only the small copy is sent; the original is never stored.
 - Details, cover and a hash are read in the browser. The file starts sending while you review and correct the details; nothing is published until you confirm. Duplicates are caught up front.
 - **Find details online** looks a book up on Open Library (and Google Books if a key is set) and fills in title, authors, publisher, language and description.
 
 **Access and accounts**
 - Every book is **public**, **premium-only** or **private** (admins plus people you pick). Restricted books are invisible, not merely locked: they never appear in lists, search, counts, categories, bundles or downloads.
-- Admins manage users, premium status and who may upload, and see storage use against the Cloudflare free-plan limits.
-- Optional **PIN lock** per device (account menu → Settings): asks for a PIN when you return to the app. The PIN is stored only on that device, as a salted hash. It keeps casual snoopers out; the account password is the real protection. Ten wrong PINs sign you out.
+- Admins manage users (add, reset password, change role, disable), premium status and who may upload, and see storage use against the Cloudflare free-plan limits.
+- **Devices & sign-ins** (account menu): see where you are signed in, **rename** each device ("My Android"), sign any of them out, and get an in-app alert when a new device signs in or a wrong password is tried. The place shown is a rough guess (country and city) from the network; IP addresses are never stored.
+- **Activity log** (admins, account menu → Activity): who changed what (books, users, categories, bundles, covers, requests) and recent sign-ins, kept for a year.
+- **Install as an app:** a banner offers it where the browser supports it, with step-by-step help on iPhone and iPad.
+- Optional **PIN lock** per device (account menu → Settings): asks for a PIN when you return to the app. A lock button in the reader locks it at once and returns you to the same page. The PIN is stored only on that device, as a salted hash. It keeps casual snoopers out; the account password is the real protection. Ten wrong PINs sign you out.
 
 ## Local development
 
@@ -47,7 +57,7 @@ Local D1 and R2 are simulated in `.wrangler/state` (delete that folder to reset)
 npm test
 ```
 
-Builds the app, then runs the real worker in Miniflare with a throwaway database. The tests cover the access rules (who can see, count, download or change which book, through every route), book requests, bulk categories, the metadata lookup (with stand-ins for the outside services), and the ZIP writer. They are the safety net for the "restricted books never leak" promise, so extend them when adding any route that returns books.
+Builds the app, then runs the real worker in Miniflare with a throwaway database. The tests cover the access rules (who can see, count, download or change which book, through every route), book requests, bulk categories, sign-in alerts and device names, reading stats, the activity log, the duplicate finder, mark as read, cover replacement, the metadata lookup (with stand-ins for the outside services), and the ZIP writer. They are the safety net for the "restricted books never leak" promise, so extend them when adding any route that returns books.
 
 ## Deploy to Cloudflare
 
