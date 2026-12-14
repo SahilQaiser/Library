@@ -20,14 +20,18 @@ function Menu({ label, children, align = "right" }: { label: ReactNode; children
       <button className="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm hover:bg-sunken" onClick={() => setOpen((v) => !v)} aria-expanded={open}>{label}</button>
       {open && (
         <>
-          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div className={`card absolute top-full z-40 mt-1 min-w-48 overflow-hidden py-1 shadow-xl ${align === "right" ? "right-0" : "left-0"}`}>{children(() => setOpen(false))}</div>
+          <div className="fixed inset-0 z-30 bg-black/40 sm:bg-transparent" onClick={() => setOpen(false)} />
+          <div className={`card fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto !rounded-b-none py-1 shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:top-full sm:mt-1 sm:max-h-none sm:min-w-48 sm:overflow-hidden sm:!rounded-b-lg ${align === "right" ? "sm:right-0" : "sm:left-0"}`} style={{ paddingBottom: "max(0.25rem, env(safe-area-inset-bottom))" }}>
+            <div className="mx-auto my-2 h-1 w-10 rounded-full bg-line sm:hidden" aria-hidden />
+            {children(() => setOpen(false))}
+          </div>
         </>
       )}
     </div>
   );
 }
-const item = "block w-full px-4 py-3 text-left text-sm hover:bg-sunken sm:py-2";
+const item = "block w-full px-5 py-3.5 text-left text-base hover:bg-sunken active:bg-sunken sm:px-4 sm:py-2 sm:text-sm";
+const heading = "px-5 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-muted sm:hidden";
 
 export default function Layout() {
   const { user, logout } = useAuth();
@@ -90,23 +94,26 @@ export default function Layout() {
             }>
               {(close) => (
                 <>
-                  <div className="border-b border-line px-4 py-2 text-xs text-muted">{user?.email}</div>
+                  <div className="border-b border-line px-5 py-2 text-sm text-muted sm:px-4 sm:text-xs">{user?.name && <div className="font-semibold text-ink sm:hidden">{user.name}</div>}{user?.email}</div>
+                  <div className={heading}>Library</div>
+                  <Link to="/offline" className={`${item} sm:hidden`} onClick={close}>Saved for offline</Link>
+                  <Link to="/requests" className={`${item} sm:hidden`} onClick={close}>Request a book{waiting > 0 ? ` (${waiting})` : ""}</Link>
                   {user?.canUpload && user.role !== "admin" && <Link to="/upload" className={item} onClick={close}>Upload books</Link>}
                   {user?.role === "admin" && (
                     <>
+                      <div className={heading}>Admin</div>
                       <Link to="/upload" className={`${item} sm:hidden`} onClick={close}>Upload books</Link>
                       <Link to="/admin/users" className={`${item} sm:hidden`} onClick={close}>Manage users</Link>
                       <Link to="/admin/categories" className={`${item} sm:hidden`} onClick={close}>Categories</Link>
                       <Link to="/admin/storage" className={`${item} sm:hidden`} onClick={close}>Storage</Link>
                     </>
                   )}
+                  <div className={heading}>Account</div>
                   <button className={`${item} sm:hidden`} onClick={() => { setDark(!dark); close(); }}>{dark ? "☀ Light mode" : "☾ Dark mode"}</button>
-                  <Link to="/offline" className={`${item} sm:hidden`} onClick={close}>Saved for offline</Link>
-                  <Link to="/requests" className={`${item} sm:hidden`} onClick={close}>Request a book{waiting > 0 ? ` (${waiting})` : ""}</Link>
                   {user && lockEnabled(user.id) && <button className={item} onClick={() => { close(); lockNow(); }}>🔒 Lock now</button>}
                   <Link to="/settings" className={item} onClick={close}>Settings (PIN lock)</Link>
                   <Link to="/change-password" className={item} onClick={close}>Change password</Link>
-                  <button className={item} onClick={async () => { close(); if (user) removeLock(user.id); await logout(); nav("/login"); }}>Sign out</button>
+                  <button className={`${item} border-t border-line text-red-700 dark:text-red-400`} onClick={async () => { close(); if (user) removeLock(user.id); await logout(); nav("/login"); }}>Sign out</button>
                 </>
               )}
             </Menu>
