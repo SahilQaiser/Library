@@ -48,7 +48,7 @@ export default function Settings() {
         {cfg && mode === "idle" && (
           <div className="space-y-3">
             <p className="text-sm font-medium text-green-700 dark:text-green-400">✓ PIN lock is on</p>
-            <label className="block text-base sm:text-sm"><span className="text-muted">Lock the app</span>
+            <label className="block text-base sm:text-sm"><span className="block text-muted">Lock the app</span>
               <select className="input mt-1 !w-full sm:!w-auto" value={cfg.timeout} onChange={(e) => { setTimeoutValue(Number(e.target.value)); setTimeoutMinutes(user.id, Number(e.target.value)); refresh(); }}>
                 {TIMEOUTS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select>
@@ -63,13 +63,13 @@ export default function Settings() {
 
         {(!cfg || mode === "change") && (
           <form onSubmit={turnOn} className="space-y-3">
-            {cfg && <label className="block text-base sm:text-sm"><span className="text-muted">Current PIN</span>
+            {cfg && <label className="block text-base sm:text-sm"><span className="block text-muted">Current PIN</span>
               <input className={`${field} mt-1`} type="password" inputMode="numeric" autoComplete="off" value={current} onChange={(e) => setCurrent(digits(e.target.value))} /></label>}
-            <label className="block text-base sm:text-sm"><span className="text-muted">{cfg ? "New PIN" : "Choose a PIN"} ({PIN_MIN}–{PIN_MAX} digits)</span>
+            <label className="block text-base sm:text-sm"><span className="block text-muted">{cfg ? "New PIN" : "Choose a PIN"} ({PIN_MIN}–{PIN_MAX} digits)</span>
               <input className={`${field} mt-1`} type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={(e) => setPinText(digits(e.target.value))} /></label>
-            <label className="block text-base sm:text-sm"><span className="text-muted">Type it again</span>
+            <label className="block text-base sm:text-sm"><span className="block text-muted">Type it again</span>
               <input className={`${field} mt-1`} type="password" inputMode="numeric" autoComplete="new-password" value={again} onChange={(e) => setAgain(digits(e.target.value))} /></label>
-            {!cfg && <label className="block text-base sm:text-sm"><span className="text-muted">Lock the app</span>
+            {!cfg && <label className="block text-base sm:text-sm"><span className="block text-muted">Lock the app</span>
               <select className="input mt-1 !w-full sm:!w-auto" value={timeout} onChange={(e) => setTimeoutValue(Number(e.target.value))}>
                 {TIMEOUTS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select></label>}
@@ -82,7 +82,7 @@ export default function Settings() {
 
         {cfg && mode === "off" && (
           <form onSubmit={turnOff} className="space-y-3">
-            <label className="block text-base sm:text-sm"><span className="text-muted">Enter your PIN to turn the lock off</span>
+            <label className="block text-base sm:text-sm"><span className="block text-muted">Enter your PIN to turn the lock off</span>
               <input className={`${field} mt-1`} type="password" inputMode="numeric" autoComplete="off" autoFocus value={current} onChange={(e) => setCurrent(digits(e.target.value))} /></label>
             <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-2">
               <button className="btn" disabled={!current}>Turn off</button>
