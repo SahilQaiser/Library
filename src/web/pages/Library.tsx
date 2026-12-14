@@ -19,6 +19,15 @@ const sortName = (t: string) => t.toLowerCase().replace(/^(the|a|an)\s+/, "").tr
 
 type Shelf = { kind: "all" } | { kind: "reading" } | { kind: "read" } | { kind: "list"; id: string };
 
+/** Page numbers to show: first, last, and a window around the current page; 0 marks a gap. */
+function pageList(page: number, pages: number): number[] {
+  const keep = new Set([1, pages, page - 1, page, page + 1].filter((n) => n >= 1 && n <= pages));
+  const out: number[] = [];
+  let prev = 0;
+  for (const n of [...keep].sort((a, b) => a - b)) { if (n - prev > 1) out.push(0); out.push(n); prev = n; }
+  return out;
+}
+
 export default function Library() {
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -133,7 +142,17 @@ export default function Library() {
   const canBulk = (user?.role === "admin" || user?.canUpload) && shelf.kind === "all"; // categories: admins and uploaders
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const pickFor = (b: Book) => (selecting ? { on: picked.has(b.id), toggle: () => toggle(b.id) } : undefined);
-  const visibleIds = (items ?? []).flatMap((i) => (i.type === "book" ? [i.book.id] : []));
+  const PAGE = 48;
+  const pages = Math.max(1, Math.ceil((items?.length ?? 0) / PAGE));
+  const page = Math.min(Math.max(Math.floor(Number(params.get("page"))) || 1, 1), pages);
+  const shown = items && items.length > PAGE ? items.slice((page - 1) * PAGE, page * PAGE) : items;
+  const goPage = (n: number) => {
+    const next = new URLSearchParams(params);
+    if (n <= 1) next.delete("page"); else next.set("page", String(n));
+    setParams(next, { replace: true });
+    window.scrollTo({ top: 0 });
+  };
+  const visibleIds = (shown ?? []).flatMap((i) => (i.type === "book" ? [i.book.id] : []));
   const bulk = useMutation({
     mutationFn: (v: { add?: string[]; remove?: string[] }) => api<{ updated: number; skipped: number }>("/api/books/bulk-categories", { method: "POST", json: { bookIds: [...picked], ...v } }),
     onSuccess: (r, v) => {
@@ -312,14 +331,14 @@ export default function Library() {
               <div className="order-last flex w-full items-center justify-between gap-3 sm:order-none sm:w-auto sm:justify-start sm:gap-2">
                 {shelf.kind === "all" && !q && bundleList.length > 0 ? (
                   <label className="flex cursor-pointer items-center gap-2 py-1 text-sm text-muted" title="Show the volumes of a series or bundle as a single card">
-                    <input type="checkbox" className="h-4 w-4 accent-[var(--c-accent)]" checked={group} onChange={(e) => setGroupPersist(e.target.checked)} /> Group volumes
+                    <input type="checkbox" className="h-4 w-4 accent-[var(--c-accent)]" checked={group} onChange={(e) => { setGroupPersist(e.target.checked); if (params.has("page")) goPage(1); }} /> Group volumes
                   </label>
                 ) : null}
                 {<button className={`btn-ghost !py-2 text-sm sm:!py-1 ${selecting ? "!border-accent" : ""}`} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>{selecting ? "Done" : "☑ Select"}</button>}
                 {shelf.kind === "all" && user?.role === "admin" && <button className="btn-ghost !py-2 text-sm sm:!py-1" onClick={newBundle}>＋ Bundle</button>}
               </div>
               {shelf.kind === "all" && (
-                <select className="input !w-auto min-w-0 flex-1 !py-2 text-sm sm:flex-none sm:!py-1" value={sort} onChange={(e) => setSort(e.target.value as any)} aria-label="Sort">
+                <select className="input !w-auto min-w-0 flex-1 !py-2 text-sm sm:flex-none sm:!py-1" value={sort} onChange={(e) => { setSort(e.target.value as any); if (params.has("page")) goPage(1); }} aria-label="Sort">
                   <option value="title">Title A–Z</option>
                   <option value="added">Recently added</option>
                 </select>
@@ -335,8 +354,8 @@ export default function Library() {
           {loading ? <p className="text-muted">Loading…</p>
             : items?.length ? (
               view === "grid"
-                ? <div className={grid}>{items.map((i) => (i.type === "book" ? <BookCard key={i.book.id} book={i.book} pick={pickFor(i.book)} /> : <BundleCard key={i.entry.ref} entry={i.entry} shown={shownOf(i.entry)} />))}</div>
-                : <div className="card overflow-hidden">{items.map((i) => (i.type === "book" ? <BookRow key={i.book.id} book={i.book} pick={pickFor(i.book)} /> : <BundleRow key={i.entry.ref} entry={i.entry} shown={shownOf(i.entry)} />))}</div>
+                ? <div className={grid}>{shown!.map((i) => (i.type === "book" ? <BookCard key={i.book.id} book={i.book} pick={pickFor(i.book)} /> : <BundleCard key={i.entry.ref} entry={i.entry} shown={shownOf(i.entry)} />))}</div>
+                : <div className="card overflow-hidden">{shown!.map((i) => (i.type === "book" ? <BookRow key={i.book.id} book={i.book} pick={pickFor(i.book)} /> : <BundleRow key={i.entry.ref} entry={i.entry} shown={shownOf(i.entry)} />))}</div>
             ) : failedLoad ? (
               <div role="alert" className="card px-6 py-12 text-center">
                 <p className="font-serif text-lg font-bold">We couldn’t load this just now</p>
@@ -354,6 +373,17 @@ export default function Library() {
                   : "The library is empty. An admin can add books from the Admin menu."}
               </div>
             )}
+          {!loading && items && pages > 1 && (
+            <nav aria-label="Pages" className="mt-8 flex flex-wrap items-center justify-center gap-1.5 text-sm">
+              <button className="btn-ghost !py-1.5" disabled={page <= 1} onClick={() => goPage(page - 1)}>← Prev</button>
+              {pageList(page, pages).map((n, i) => n === 0
+                ? <span key={`gap${i}`} className="px-1 text-muted" aria-hidden>…</span>
+                : <button key={n} aria-current={n === page ? "page" : undefined} aria-label={`Page ${n}`} onClick={() => goPage(n)}
+                    className={`min-w-9 rounded-md border px-2.5 py-1.5 tabular-nums ${n === page ? "border-accent bg-accent text-white" : "border-line bg-surface hover:bg-sunken"}`}>{n}</button>)}
+              <button className="btn-ghost !py-1.5" disabled={page >= pages} onClick={() => goPage(page + 1)}>Next →</button>
+              <p className="w-full text-center text-xs text-muted">Showing {(page - 1) * PAGE + 1}–{Math.min(page * PAGE, items.length)} of {items.length}</p>
+            </nav>
+          )}
         </section>
       </div>
       {selecting && <div className="h-36 sm:h-24" aria-hidden />}
