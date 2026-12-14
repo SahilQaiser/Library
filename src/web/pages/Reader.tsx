@@ -9,6 +9,8 @@ import { THEMES, FONTS, MARGINS, DEFAULTS, loadSettings, applySettings, deviceNa
 import { HL_COLORS } from "../lib/highlights";
 import { applyBookmarks, cancelQueuedBookmark, isLocal, runOrQueue, useOutbox } from "../lib/outbox";
 import { queuedProgress, sendProgress } from "../lib/offline";
+import { useAuth } from "../lib/auth";
+import { lockEnabled, lockNow } from "../lib/appLock";
 import { useBookSearch } from "../lib/useBookSearch";
 import { useHighlights } from "../lib/useHighlights";
 import HighlightUI from "../components/HighlightUI";
@@ -22,6 +24,7 @@ export default function Reader() {
   const { id } = useParams();
   const nav = useNavigate();
   const [params] = useSearchParams();
+  const { user } = useAuth();
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<any>(null);
 
@@ -455,6 +458,7 @@ export default function Reader() {
         <button className={btn} onClick={() => { setTab("search"); setPanel("toc"); }} disabled={state !== "ready"} aria-label="Search in book">⌕</button>
         <button className={btn} onClick={() => { setTab("toc"); setPanel(panel === "toc" ? null : "toc"); }} aria-label="Contents and bookmarks">☰</button>
         <button className={btn} onClick={() => setPanel(panel === "settings" ? null : "settings")} aria-label="Display settings">Aa</button>
+        {user && lockEnabled(user.id) && <button className={btn} onClick={lockNow} aria-label="Lock the app" title="Lock the app. Enter your PIN to carry on reading from this page.">🔒</button>}
         {document.fullscreenEnabled && <button className={`${btn} hidden md:block`} onClick={toggleFullscreen} aria-label="Fullscreen">⛶</button>}
       </div>
 
