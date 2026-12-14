@@ -41,11 +41,11 @@ async function visibleBooks(c: C, scope: Scope = "grouped") {
   const { results } = await c.env.DB.prepare(
     `SELECT b.id, b.title, b.sort_title, b.authors, b.series, b.series_index, b.language, b.publisher, b.format,
             b.size_bytes, b.visibility, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, b.added_at,
-            COALESCE(p.percent, 0) AS percent
+            COALESCE(p.percent, 0) AS percent, COALESCE(p.updated_at, 0) AS touched
        FROM books b LEFT JOIN progress p ON p.book_id = b.id AND p.user_id = ?
       WHERE b.status = 'ready' AND ${acc.sql} AND ${grouping}`,
   ).bind(c.get("user").id, ...acc.args, ...gArgs).all<any>();
-  return results.map((r) => ({ ...shape(r), percent: Number(r.percent), sortTitle: String(r.sort_title) }));
+  return results.map((r) => ({ ...shape(r), percent: Number(r.percent), touched: Number(r.touched), sortTitle: String(r.sort_title) }));
 }
 type VBook = Awaited<ReturnType<typeof visibleBooks>>[number];
 type Volume = VBook & { position: number; label: string | null };
@@ -99,11 +99,28 @@ async function loadGroup(c: C, ref: string, books?: VBook[]): Promise<Group | nu
   return g.volumes.length || c.get("user").role === "admin" ? g : null;
 }
 
+/**
+ * Where to carry on: the volume you were last reading if it isn't finished; otherwise the next unfinished one after the
+ * volume you touched last (wrapping round to the start); otherwise the first volume (nothing started, or all read).
+ */
+export function nextVolume<T extends { percent: number; touched: number }>(v: T[]): T | null {
+  if (!v.length) return null;
+  const recent = (xs: T[]) => xs.reduce<T | null>((best, x) => (!best || x.touched > best.touched ? x : best), null);
+  const reading = recent(v.filter((x) => x.percent > 0 && x.percent < DONE));
+  if (reading) return reading;
+  const last = recent(v.filter((x) => x.percent >= DONE));
+  if (last) {
+    const i = v.indexOf(last);
+    return [...v.slice(i + 1), ...v.slice(0, i)].find((x) => x.percent < DONE) ?? v[0]!;
+  }
+  return v[0]!;
+}
+
 function summarize(g: Group, admin: boolean) {
   const v = g.volumes;
   const finished = v.filter((x) => x.percent >= DONE).length;
   const started = v.filter((x) => x.percent > 0 && x.percent < DONE).length;
-  const next = v.find((x) => x.percent < DONE) ?? v[0] ?? null;
+  const next = nextVolume(v);
   return {
     ref: g.ref, kind: g.kind, title: g.title, description: g.description,
     ...(admin && g.kind === "bundle" ? { visibility: g.visibility } : {}),
@@ -112,7 +129,7 @@ function summarize(g: Group, admin: boolean) {
     memberIds: v.map((x) => x.id),
     covers: v.slice(0, 3).map((x) => ({ id: x.id, title: x.title, hasCover: x.hasCover })),
     addedAt: Math.max(0, ...v.map((x) => x.addedAt)),
-    finished, started, nextBookId: next?.id ?? null,
+    finished, started, nextBookId: next?.id ?? null, nextLabel: next ? (next.label ?? `Volume ${next.position + 1}`) : null,
     percent: v.length ? v.reduce((a, x) => a + Math.min(x.percent, 1), 0) / v.length : 0,
   };
 }

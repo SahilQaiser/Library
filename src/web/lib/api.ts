@@ -36,7 +36,7 @@ export interface BundleEntry {
   visibility?: "public" | "premium" | "private";
   count: number; authors: string[]; memberIds: string[];
   covers: { id: string; title: string; hasCover: boolean }[];
-  addedAt: number; finished: number; started: number; nextBookId: string | null; percent: number;
+  addedAt: number; finished: number; started: number; nextBookId: string | null; nextLabel: string | null; percent: number;
 }
 export interface BundleLink {
   ref: string; kind: "bundle" | "series"; title: string; label: string | null; index: number; total: number;

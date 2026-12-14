@@ -361,6 +361,22 @@ test("devices and sign-in alerts: only your own, sign out one or all others, nev
   assert.equal((await get("member", "/api/auth/me")).status, 200, "this device stays signed in");
 });
 
+test("continue a series: resume what you were reading, else the next unfinished volume after your last one", async () => {
+  const next = async () => (await (await get("admin", "/api/bundles")).json()).bundles.find((e) => e.ref === "bn-open")?.nextBookId;
+  const put = (k, percent) => send("admin", "PUT", `/api/progress/${BOOKS[k].id}`, { locator: "x", percent });
+  await send("admin", "POST", "/api/progress/reset", { bookIds: Object.values(BOOKS).map((b) => b.id) });
+  assert.equal(await next(), BOOKS.pub.id, "nothing started: volume 1");
+  await put("prem", 1);
+  assert.equal(await next(), BOOKS.priv.id, "finished volume 2: carry on with volume 3, not back to volume 1");
+  await put("priv", 1);
+  assert.equal(await next(), BOOKS.pub.id, "finished the later ones: wrap round to the unfinished volume 1");
+  await put("pub", 0.3);
+  assert.equal(await next(), BOOKS.pub.id, "a volume in progress comes first");
+  await put("pub", 1);
+  assert.equal(await next(), BOOKS.pub.id, "everything read: start again from volume 1");
+  await send("admin", "POST", "/api/progress/reset", { bookIds: Object.values(BOOKS).map((b) => b.id) });
+});
+
 test("book requests: members see only their own; only admins answer or count them", async () => {
   const mk = await send("member", "POST", "/api/requests", { title: "Zxwanted Book", author: "Someone" });
   assert.equal(mk.status, 201);

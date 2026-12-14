@@ -52,6 +52,11 @@ export function BundleCard({ entry, shown }: { entry: BundleEntry; shown?: numbe
         </div>
       )}
       </Link>
+      {entry.nextBookId && entry.started + entry.finished > 0 && entry.finished < entry.count && (
+        <Link to={`/read/${entry.nextBookId}?bundle=${encodeURIComponent(entry.ref)}`} className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover sm:py-1">
+          Continue{entry.nextLabel ? ` · ${entry.nextLabel}` : ""}
+        </Link>
+      )}
     </div>
   );
 }
@@ -67,6 +72,9 @@ export function BundleRow({ entry, shown }: { entry: BundleEntry; shown?: number
       <div className="hidden w-28 text-xs uppercase text-muted sm:block">{volumes(entry.count, shown)}</div>
       <div className="hidden w-28 text-sm text-muted sm:block">{entry.finished}/{entry.count} read</div>
       <div className="hidden w-28 text-sm text-muted md:block">{new Date(entry.addedAt * 1000).toLocaleDateString()}</div>
+      {entry.nextBookId && entry.started + entry.finished > 0 && entry.finished < entry.count && (
+        <Link to={`/read/${entry.nextBookId}?bundle=${encodeURIComponent(entry.ref)}`} className="btn !px-3 !py-1.5 text-xs">{entry.nextLabel ? `Continue · ${entry.nextLabel}` : "Continue"}</Link>
+      )}
       <ListPicker bundleRef={entry.ref} title={entry.title} compact />
     </div>
   );
