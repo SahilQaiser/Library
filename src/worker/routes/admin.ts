@@ -132,6 +132,48 @@ admin.get("/signins", async (c) => {
   });
 });
 
+// ---- duplicate finder: the same book uploaded twice as different files (identical files are already refused) ----
+const plain = (s: string) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const titleKey = (t: string) => plain(t).replace(/\([^)]*\)|\[[^\]]*\]/g, " ").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim().replace(/^(the|a|an) /, "");
+const authorKey = (a: string) => { const [head = ""] = a.includes(",") ? a.split(",") : [a]; const w = plain(head).replace(/[^a-z0-9]+/g, " ").trim().split(" "); return w[w.length - 1] ?? ""; }; // surname: "J. R. R. Tolkien" ~ "Tolkien, J.R.R."
+
+admin.get("/duplicates", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT b.id, b.title, b.authors, b.series, b.series_index, b.format, b.size_bytes, b.added_at, b.visibility,
+            CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, u.name AS uploader,
+            (SELECT COUNT(*) FROM progress p WHERE p.book_id = b.id) AS readers
+       FROM books b LEFT JOIN users u ON u.id = b.uploaded_by WHERE b.status = 'ready'`,
+  ).all<any>();
+  const byTitle = new Map<string, any[]>();
+  for (const r of results) {
+    const k = titleKey(r.title);
+    if (k) byTitle.set(k, [...(byTitle.get(k) ?? []), { ...r, who: new Set((JSON.parse(r.authors || "[]") as string[]).map(authorKey).filter(Boolean)) }]);
+  }
+  const groups: any[] = [];
+  for (const list of byTitle.values()) {
+    if (list.length < 2) continue;
+    // same title counts as the same book when authors overlap (or one side has none) and they aren't different volumes of a series
+    const same = (a: any, b: any) =>
+      (!a.who.size || !b.who.size || [...a.who].some((w) => b.who.has(w))) &&
+      !(a.series_index != null && b.series_index != null && a.series_index !== b.series_index);
+    const parent = list.map((_, i) => i);
+    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) if (same(list[i], list[j])) parent[find(i)] = find(j);
+    const comps = new Map<number, any[]>();
+    list.forEach((r, i) => comps.set(find(i), [...(comps.get(find(i)) ?? []), r]));
+    for (const g of comps.values()) if (g.length > 1) groups.push(g);
+  }
+  return c.json({
+    groups: groups
+      .map((g) => g.sort((a: any, b: any) => a.added_at - b.added_at).map((r: any) => ({
+        id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[], series: r.series, seriesIndex: r.series_index,
+        format: r.format, sizeBytes: r.size_bytes, addedAt: r.added_at, visibility: r.visibility, hasCover: !!r.has_cover,
+        uploader: r.uploader?.trim() || null, readers: r.readers,
+      })))
+      .sort((a: any, b: any) => a[0].title.localeCompare(b[0].title)),
+  });
+});
+
 // ---- storage usage (admin dashboard) ----
 const GB = 1024 ** 3, MB = 1024 ** 2;
 let storageCache: { at: number; data: unknown } | null = null; // R2 listing is metered, so reuse a recent answer

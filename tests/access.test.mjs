@@ -430,6 +430,24 @@ test("activity log: admins only; records who changed what, and survives the thin
   assert.equal(si.status, 200);
 });
 
+test("duplicate finder: admins only; same title + overlapping author, never other volumes or other authors", async () => {
+  assert.equal((await get("member", "/api/admin/duplicates")).status, 403);
+  const add = (id, title, authors, idx = null, fmt = "pdf") => db.prepare(
+    `INSERT INTO books (id, sha256, status, title, sort_title, authors, series_index, format, size_bytes, r2_key, uploaded_by, added_at, updated_at, visibility)
+     VALUES (?,?,'ready',?,?,?,?,?,5,?,NULL,?,?,'public')`).bind(id, sha(id), title, title.toLowerCase(), JSON.stringify(authors), idx, fmt, `books/${id}`, T, T).run();
+  await add("dup-a", "The Zxdup Book", ["J. R. Tolkien"], null, "epub");
+  await add("dup-b", "Zxdup Book (2nd edition)", ["Tolkien, J."], null, "pdf");
+  await add("dup-c", "Zxdup Book", ["Someone Else"]);
+  await add("dup-d", "Zxvol", ["Ann Writer"], 1);
+  await add("dup-e", "Zxvol", ["Ann Writer"], 2);
+  const groups = (await (await get("admin", "/api/admin/duplicates")).json()).groups;
+  const ids = groups.map((g) => g.map((c) => c.id).sort().join());
+  assert.ok(ids.includes("dup-a,dup-b"), "same book in two formats is found");
+  assert.ok(!ids.some((g) => g.includes("dup-c")), "a different author is not a duplicate");
+  assert.ok(!ids.some((g) => g.includes("dup-d")), "volumes 1 and 2 are not duplicates");
+  await db.prepare("DELETE FROM books WHERE id LIKE 'dup-%'").run();
+});
+
 test("book requests: members see only their own; only admins answer or count them", async () => {
   const mk = await send("member", "POST", "/api/requests", { title: "Zxwanted Book", author: "Someone" });
   assert.equal(mk.status, 201);

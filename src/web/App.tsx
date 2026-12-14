@@ -10,6 +10,7 @@ import Bundle from "./pages/Bundle";
 import Upload from "./pages/Upload";
 import Users from "./pages/Users";
 import Storage from "./pages/Storage";
+import Duplicates from "./pages/Duplicates";
 import Requests from "./pages/Requests";
 import Offline from "./pages/Offline";
 import Settings from "./pages/Settings";
@@ -67,6 +68,7 @@ export default function App() {
               <Route path="/admin/upload" element={<Navigate to="/upload" replace />} />
               <Route path="/admin/users" element={<Users />} />
               <Route path="/admin/storage" element={<Storage />} />
+              <Route path="/admin/duplicates" element={<Duplicates />} />
               <Route path="/admin/categories" element={<Categories />} />
               <Route path="/admin/activity" element={<Activity />} />
             </Route>
