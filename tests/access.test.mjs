@@ -393,7 +393,7 @@ test("reading stats: your own time only, never on a book you can't open, with sa
   const mine = await (await get("member", `/api/stats?yearStart=0`)).json();
   assert.equal(mine.totalSeconds, 120 + 30 + 3600);
   assert.equal(mine.days.length, 1);
-  assert.deepEqual(mine.top.map((t) => t.id), [BOOKS.pub.id]);
+  assert.deepEqual(mine.books.map((t) => t.id), [BOOKS.pub.id]);
   const admin = await (await get("admin", `/api/stats?yearStart=0`)).json();
   assert.equal(admin.totalSeconds, 77, "someone else's time never shows up");
   assert.equal((await get(null, "/api/stats")).status, 401);
@@ -496,6 +496,29 @@ test("two-page scan mark: managers set it, everyone sees it", async () => {
   assert.equal((await send("admin", "PATCH", `/api/books/${BOOKS.pub.id}`, { twoPage: "yes" })).status, 400, "only a real true/false");
   await send("admin", "PATCH", `/api/books/${BOOKS.pub.id}`, { twoPage: false });
   assert.equal(await flag("member"), false);
+});
+
+test("reading counts: pages, words and sentences add up per day and book, with caps, only on books you can open", async () => {
+  const day = new Date().toISOString().slice(0, 10);
+  const r = await send("member", "POST", "/api/stats/ping", { entries: [
+    { day, bookId: BOOKS.pub.id, pages: 3, words: 900, sentences: 60 },
+    { day, bookId: BOOKS.pub.id, seconds: 10, pages: 2, words: 400, sentences: 25 },
+    { day, bookId: BOOKS.priv.id, pages: 50, words: 99999 },          // a book the member can't open
+    { day, bookId: BOOKS.pub.id, pages: -4, words: "lots" },          // nothing usable
+    { day, bookId: BOOKS.pub.id, words: 99999999999 },                 // capped per entry
+  ] });
+  assert.equal((await r.json()).saved, 3);
+  const m = await (await get("member", `/api/stats?yearStart=0`)).json();
+  assert.equal(m.totals.pages, 5);
+  assert.equal(m.totals.sentences, 85);
+  assert.equal(m.totals.words, 900 + 400 + 2_000_000);
+  assert.equal(m.days[0].pages, 5);
+  const b = m.books.find((x) => x.id === BOOKS.pub.id);
+  assert.equal(b.pages, 5);
+  assert.ok(!m.books.some((x) => x.id === BOOKS.priv.id));
+  const other = await (await get("admin", `/api/stats?yearStart=0`)).json();
+  assert.equal(other.totals.pages, 0, "your numbers are yours alone");
+  await send("member", "DELETE", "/api/stats");
 });
 
 test("duplicate finder: admins only; same title + overlapping author, never other volumes or other authors", async () => {

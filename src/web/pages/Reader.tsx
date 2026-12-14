@@ -11,7 +11,7 @@ import { applyBookmarks, cancelQueuedBookmark, isLocal, runOrQueue, useOutbox } 
 import { queuedProgress, sendProgress } from "../lib/offline";
 import { useAuth } from "../lib/auth";
 import { lockEnabled, lockNow } from "../lib/appLock";
-import { noteReadingActivity, useReadingTimer } from "../lib/readingTime";
+import { endReadingSession, noteReadingActivity, noteReadingProgress, useReadingTimer } from "../lib/readingTime";
 import { useBookSearch } from "../lib/useBookSearch";
 import { useHighlights } from "../lib/useHighlights";
 import HighlightUI from "../components/HighlightUI";
@@ -203,6 +203,7 @@ export default function Reader() {
         viewRef.current = view;
         step("reading the book file");
         const mine = readSplit(id!);
+        endReadingSession(id!); // a fresh sitting: what you reach from here on is what counts
         const wantSplit = book.format === "pdf" && (mine === "on" || (mine === null && !!book.twoPage));
         splitRef.current = wantSplit;
         setLibTwoPage(book.format === "pdf" && !!book.twoPage);
@@ -242,6 +243,23 @@ export default function Reader() {
           const isPdf = book.format === "pdf";
           let pageNum: number | undefined = isPdf ? (d.section ? d.section.current + 1 : undefined) : (d.location ? d.location.current + 1 : undefined);
           const pageTotal: number | undefined = isPdf ? d.section?.total : d.location?.total;
+          // pages, words and sentences you got through (for Reading stats)
+          // pages in the whole book as the reader is laying it out now: this chapter's pages scaled up by its share of the book
+          let countTotal = pageTotal;
+          if (!view.isFixedLayout) {
+            const fr: number[] = view.getSectionFractions?.() ?? [], i = d.section?.current ?? -1;
+            const share = fr.length > i + 1 && i >= 0 ? fr[i + 1]! - fr[i]! : 0, here = (view.renderer?.pages ?? 0) - 2;
+            if (share > 0 && here >= 1) countTotal = here / share;
+          }
+          void noteReadingProgress(id!, {
+            fraction: p, pageTotal: countTotal, sectionIndex: d.section?.current, fixed: !!view.isFixedLayout,
+            visibleText: () => d.range?.toString?.() ?? "",
+            sectionTexts: async (a, b) => {
+              const parts: string[] = [];
+              for (let i = a; i <= b && i < a + 4; i++) parts.push((await view.book.sections?.[i]?.getText?.()) ?? "");
+              return parts.join(" ");
+            },
+          });
           // two pages on screen (a spread)? show both numbers: pages pair up as (1) (2,3) (4,5) ...
           let pageLabel = pageNum ? `${isPdf ? "Page" : "≈ Page"} ${pageNum} / ${pageTotal}` : undefined;
           if (isPdf && view.isFixedLayout && pageNum && pageTotal) {

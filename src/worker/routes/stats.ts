@@ -11,7 +11,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86400_000;
 const dayStr = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/** Record reading time. Entries are { day: "YYYY-MM-DD" (the reader's local date), bookId, seconds }. */
+/** Record reading. Entries are { day: "YYYY-MM-DD" (the reader's local date), bookId, seconds, pages, words, sentences }; each number is optional. */
 stats.post("/ping", async (c) => {
   const b = await c.req.json<{ entries?: unknown }>().catch(() => ({}) as any);
   const raw = Array.isArray(b.entries) ? b.entries.slice(0, 60) : [];
@@ -22,14 +22,16 @@ stats.post("/ping", async (c) => {
   const stmts = [];
   for (const e of raw as any[]) {
     const day = String(e?.day ?? ""), bookId = String(e?.bookId ?? "");
-    const seconds = Math.floor(Number(e?.seconds));
-    if (!DAY.test(day) || day < oldest || day > newest || !bookId || !(seconds >= 1)) continue;
+    const num = (v: unknown, max: number) => { const n = Math.floor(Number(v)); return n >= 1 ? Math.min(n, max) : 0; };
+    const seconds = num(e?.seconds, 3600), pages = num(e?.pages, 5000), words = num(e?.words, 2_000_000), sentences = num(e?.sentences, 200_000);
+    if (!DAY.test(day) || day < oldest || day > newest || !bookId || !(seconds || pages || words || sentences)) continue;
     if (!seen.has(bookId)) seen.set(bookId, await canSeeBook(c.env.DB, user, bookId));
     if (!seen.get(bookId)) continue;
     stmts.push(c.env.DB.prepare(
-      `INSERT INTO reading_time (user_id, day, book_id, seconds) VALUES (?,?,?,?)
-       ON CONFLICT(user_id, day, book_id) DO UPDATE SET seconds = MIN(seconds + excluded.seconds, 86400)`,
-    ).bind(user.id, day, bookId, Math.min(seconds, 3600)));
+      `INSERT INTO reading_time (user_id, day, book_id, seconds, pages, words, sentences) VALUES (?,?,?,?,?,?,?)
+       ON CONFLICT(user_id, day, book_id) DO UPDATE SET seconds = MIN(seconds + excluded.seconds, 86400),
+         pages = MIN(pages + excluded.pages, 20000), words = MIN(words + excluded.words, 5000000), sentences = MIN(sentences + excluded.sentences, 500000)`,
+    ).bind(user.id, day, bookId, seconds, pages, words, sentences));
   }
   if (stmts.length) await c.env.DB.batch(stmts);
   return c.json({ ok: true, saved: stmts.length });
@@ -42,11 +44,12 @@ stats.get("/", async (c) => {
   const yearStart = Math.floor(Number(c.req.query("yearStart")) || 0);
   const acc = canSeeSql(user, "b");
   const [days, total, top, finished] = await Promise.all([
-    c.env.DB.prepare("SELECT day, SUM(seconds) AS seconds FROM reading_time WHERE user_id = ? AND day >= ? GROUP BY day ORDER BY day").bind(user.id, since).all<{ day: string; seconds: number }>(),
-    c.env.DB.prepare("SELECT COALESCE(SUM(seconds), 0) AS seconds, COUNT(DISTINCT day) AS days FROM reading_time WHERE user_id = ?").bind(user.id).first<{ seconds: number; days: number }>(),
+    c.env.DB.prepare("SELECT day, SUM(seconds) AS seconds, SUM(pages) AS pages, SUM(words) AS words, SUM(sentences) AS sentences FROM reading_time WHERE user_id = ? AND day >= ? GROUP BY day ORDER BY day").bind(user.id, since).all<any>(),
+    c.env.DB.prepare("SELECT COALESCE(SUM(seconds), 0) AS seconds, COALESCE(SUM(pages), 0) AS pages, COALESCE(SUM(words), 0) AS words, COALESCE(SUM(sentences), 0) AS sentences, COUNT(DISTINCT day) AS days FROM reading_time WHERE user_id = ?").bind(user.id).first<any>(),
     c.env.DB.prepare(
-      `SELECT b.id, b.title, b.authors, SUM(r.seconds) AS seconds FROM reading_time r JOIN books b ON b.id = r.book_id
-        WHERE r.user_id = ? AND b.status = 'ready' AND ${acc.sql} GROUP BY b.id ORDER BY seconds DESC LIMIT 5`,
+      `SELECT b.id, b.title, b.authors, SUM(r.seconds) AS seconds, SUM(r.pages) AS pages, SUM(r.words) AS words, SUM(r.sentences) AS sentences
+         FROM reading_time r JOIN books b ON b.id = r.book_id
+        WHERE r.user_id = ? AND b.status = 'ready' AND ${acc.sql} GROUP BY b.id ORDER BY seconds DESC LIMIT 300`,
     ).bind(user.id, ...acc.args).all<any>(),
     c.env.DB.prepare(
       `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN p.updated_at >= ? AND p.locator != '' THEN 1 ELSE 0 END), 0) AS thisYear
@@ -56,8 +59,10 @@ stats.get("/", async (c) => {
   return c.json({
     days: days.results,
     totalSeconds: total?.seconds ?? 0,
+    totals: { pages: total?.pages ?? 0, words: total?.words ?? 0, sentences: total?.sentences ?? 0 },
     activeDays: total?.days ?? 0,
-    top: top.results.map((r) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]"), seconds: r.seconds })),
+    // every book you've read (the page picks the top few for whichever measure is showing)
+    books: top.results.map((r) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]"), seconds: r.seconds, pages: r.pages, words: r.words, sentences: r.sentences })),
     finished: { total: finished?.total ?? 0, thisYear: finished?.thisYear ?? 0 },
   });
 });

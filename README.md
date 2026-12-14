@@ -20,7 +20,7 @@ A private, self-hosted ebook library that runs on Cloudflare (Workers + D1 + R2)
 - **Highlights and notes** in four colours, for ebooks and PDFs, private to each person.
 - Reading progress syncs across devices, and can be reset per book. **Mark as read** records a book you read in print or long ago (and takes it off Want to read).
 - **Right-to-left books** (Arabic, Urdu, Kashmiri, Persian, Hebrew and others) turn pages the other way for taps, swipes, arrow keys and the seek bar. The direction comes from the language set on the book, or from the text itself; scanned PDFs follow the language you set.
-- **Reading stats and streaks** (account menu → Reading stats): time read per day, current and longest streak, books finished, and your most-read books. Time counts only while the page is open and you are active, and is stored per day.
+- **Reading stats and streaks** (account menu → Reading stats): current and longest streak, books finished, a 30-day chart and your most-read books, measured by **time**, **pages**, **words** or **sentences** (a toggle at the top). Time counts only while the page is open and you are active. Pages, words and sentences count what you reach by turning forward onto new ground; jumping around or re-reading in one sitting doesn't add. Scanned PDFs have no text, so they count pages only. Numbers are stored per day and book.
 
 **Offline**
 - A service worker lets the app open with no network. Tap **Save for offline** on any book and it can be read in airplane mode.
