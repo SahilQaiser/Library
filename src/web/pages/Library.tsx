@@ -97,7 +97,7 @@ export default function Library() {
   const match = (b: Book) => !needle || b.title.toLowerCase().includes(needle) || b.authors.join(" ").toLowerCase().includes(needle) || (b.series ?? "").toLowerCase().includes(needle);
   const source = shelf.kind === "all" ? all : shelf.kind === "reading" ? reading : shelf.kind === "read" ? finished : inList;
   const books = shelf.kind === "all" ? source.data?.books : source.data?.books.filter(match);
-  const title = shelf.kind === "all" ? "All books" : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : (current?.name ?? "List");
+  const title = shelf.kind === "all" ? (category === "none" ? "Uncategorized" : category ? (cats.data?.categories.find((c) => c.id === category)?.name ?? "All books") : "All books") : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : (current?.name ?? "List");
   // volumes of a bundle/series are shown as one card (unless searching, or grouping is switched off)
   const bundleList = bundlesQ.data?.bundles ?? [];
   const grouped = shelf.kind === "all" && !q && group && bundleList.length > 0 && !selecting;
@@ -165,13 +165,29 @@ export default function Library() {
           {publicLists.data?.lists.map((l) => <button key={l.id} className={chip(shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })}>{l.name} · {l.owner}</button>)}
           <button className={`${chip(false)} border-dashed`} onClick={newList}>＋ New list</button>
         </div>
-        <nav className="sticky top-20 hidden space-y-5 lg:block">
+        <nav className="no-scrollbar sticky top-20 hidden max-h-[calc(100vh-6rem)] space-y-5 overflow-y-auto lg:block">
           <div>
             <h3 className="mb-1.5 px-3 font-serif text-xs font-bold uppercase tracking-wider text-muted">Bookshelves</h3>
             <button className={side(shelf.kind === "all")} onClick={() => go({})}>All books</button>
             <button className={side(shelf.kind === "reading")} onClick={() => go({ status: "reading" })}>Currently reading</button>
             <button className={side(shelf.kind === "read")} onClick={() => go({ status: "read" })}>Read</button>
           </div>
+          {!!cats.data?.categories.some((c) => c.count) && (
+            <div>
+              <h3 className="mb-1.5 px-3 font-serif text-xs font-bold uppercase tracking-wider text-muted">Categories</h3>
+              <button className={side(shelf.kind === "all" && !category)} onClick={() => go(uploader ? { uploader } : {})}>All categories</button>
+              {(cats.data.uncategorized > 0 || category === "none") && (
+                <button className={side(shelf.kind === "all" && category === "none")} onClick={() => go({ category: "none", ...(uploader ? { uploader } : {}) })}>
+                  <span className="truncate">Uncategorized</span><span className="ml-2 text-xs text-muted">{cats.data.uncategorized}</span>
+                </button>
+              )}
+              {cats.data.categories.filter((c) => c.count || c.id === category).map((c) => (
+                <button key={c.id} className={side(shelf.kind === "all" && category === c.id)} aria-pressed={category === c.id} onClick={() => go({ category: c.id, ...(uploader ? { uploader } : {}) })}>
+                  <span className="truncate">{c.name}</span><span className="ml-2 text-xs text-muted">{c.count}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <div>
             <div className="mb-1.5 flex items-center justify-between px-3">
               <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-muted">My lists</h3>
@@ -186,7 +202,7 @@ export default function Library() {
           </div>
           {!!publicLists.data?.lists.length && (
             <div>
-              <h3 className="mb-1.5 px-3 font-serif text-xs font-bold uppercase tracking-wider text-muted">Public lists</h3>
+              <h3 className="mb-1.5 px-3 font-serif text-xs font-bold uppercase tracking-wider text-muted">Shared lists</h3>
               {publicLists.data.lists.map((l) => (
                 <button key={l.id} className={side(shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })} title={`by ${l.owner}`}>
                   <span className="min-w-0 text-left"><span className="block truncate">{l.name}</span><span className="block truncate text-[11px] font-normal text-muted">by {l.owner}</span></span>
@@ -212,7 +228,7 @@ export default function Library() {
 
         <section>
           {shelf.kind === "all" && !!cats.data?.categories.some((c) => c.count) && (
-            <div className="no-scrollbar -mx-5 mb-5 flex gap-2 overflow-x-auto px-5 sm:-mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Categories">
+            <div className="no-scrollbar -mx-5 mb-5 flex gap-2 overflow-x-auto px-5 sm:-mx-0 sm:flex-wrap sm:px-0 lg:hidden" role="group" aria-label="Categories">
               <button className={chip(!category)} onClick={() => go(uploader ? { uploader } : {})}>All categories</button>
               {(cats.data!.uncategorized > 0 || category === "none") && (
                 <button className={chip(category === "none")} aria-pressed={category === "none"}
