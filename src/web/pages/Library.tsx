@@ -5,6 +5,7 @@ import { api, type Book, type BundleEntry, type Category } from "../lib/api";
 import { BundleCard, BundleRow } from "../components/BundleCard";
 import BookCard from "../components/BookCard";
 import BulkEdit from "../components/BulkEdit";
+import Sheet from "../components/Sheet";
 import BookRow from "../components/BookRow";
 import type { ListInfo } from "../components/ListPicker";
 import { useAuth } from "../lib/auth";
@@ -52,6 +53,8 @@ export default function Library() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [note, setNote] = useState("");
   const [bulkEditing, setBulkEditing] = useState(false);
+  const [listsOpen, setListsOpen] = useState(false); // phone: the lists sheet
+  const [filtersOpen, setFiltersOpen] = useState(false); // phone: the category and language sheet
   useEffect(() => { setError(""); }, [listId, status]); // a message about one shelf shouldn't follow you to another
   const [group, setGroup] = useState(() => localStorage.getItem("library.group") !== "off");
   const setGroupPersist = (v: boolean) => { setGroup(v); localStorage.setItem("library.group", v ? "on" : "off"); };
@@ -59,8 +62,8 @@ export default function Library() {
   // switching shelf/category is not a new page: replace, so Back leaves the library instead of stepping through filters
   const go = (p: Record<string, string>) => setParams(q ? { ...p, q } : p, { replace: true });
   // changing one filter keeps the others (uploader, category, language)
-  const keep = (extra: Record<string, string> = {}, drop: "category" | "language" | null = null) => ({
-    ...(uploader ? { uploader } : {}), ...(category && drop !== "category" ? { category } : {}), ...(language && drop !== "language" ? { language } : {}), ...extra,
+  const keep = (extra: Record<string, string> = {}, drop: "category" | "language" | null = null, dropBoth = false) => ({
+    ...(uploader ? { uploader } : {}), ...(category && drop !== "category" && !dropBoth ? { category } : {}), ...(language && drop !== "language" && !dropBoth ? { language } : {}), ...extra,
   });
 
   const one = useQuery({
@@ -120,6 +123,9 @@ export default function Library() {
   const books = shelf.kind === "all" ? source.data?.books : source.data?.books.filter(match);
   // worth showing when there is a choice to make (or a language is already picked)
   const showLangs = !!langs.data && (langs.data.languages.length + (langs.data.unset > 0 ? 1 : 0) >= 2 || !!language);
+  const categoryLabel = category === "none" ? "Uncategorized" : cats.data?.categories.find((c) => c.id === category)?.name ?? "Category";
+  const hasFilters = !!cats.data?.categories.some((c) => c.count) || showLangs;
+  const activeFilters = (category ? 1 : 0) + (language ? 1 : 0);
   const langLabel = language === "none" ? "No language set" : langs.data?.languages.find((l) => l.code === language)?.label ?? language ?? "";
   const title = shelf.kind === "all" ? (category === "none" ? "Uncategorized" : category ? (cats.data?.categories.find((c) => c.id === category)?.name ?? "All books") : "All books") + (language ? ` · ${langLabel}` : "") : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : wantMode ? "Want to read" : (current?.name ?? "List");
   // volumes of a bundle/series are shown as one card (unless searching, or grouping is switched off)
@@ -231,9 +237,9 @@ export default function Library() {
           <button className={chip(shelf.kind === "reading")} onClick={() => go({ status: "reading" })}>Currently reading</button>
           <button className={chip(shelf.kind === "read")} onClick={() => go({ status: "read" })}>Read</button>
           <button className={chip(wantMode)} onClick={() => go({ status: "want" })}>Want to read{wantList ? ` (${wantList.count})` : ""}</button>
-          {lists.data?.lists.filter((l) => l.id !== wantList?.id).map((l) => <button key={l.id} className={chip(!wantMode && shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })}>{AUD_ICON[l.audience ?? "private"]}{l.name} ({l.count})</button>)}
-          {publicLists.data?.lists.map((l) => <button key={l.id} className={chip(shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })}>{l.name} · {l.owner}</button>)}
-          <button className={`${chip(false)} border-dashed`} onClick={newList}>＋ New list</button>
+          <button className={chip(shelf.kind === "list" && !wantMode)} aria-haspopup="dialog" onClick={() => setListsOpen(true)}>
+            {shelf.kind === "list" && !wantMode ? (current?.name ?? "List") : "Lists"} ▾
+          </button>
         </div>
         <nav className="no-scrollbar sticky top-20 hidden max-h-[calc(100vh-6rem)] space-y-5 overflow-y-auto lg:block">
           <div>
@@ -314,17 +320,14 @@ export default function Library() {
         )}
 
         <section>
-          {shelf.kind === "all" && !!cats.data?.categories.some((c) => c.count) && (
-            <div className="no-scrollbar -mx-5 mb-5 flex gap-2 overflow-x-auto px-5 sm:-mx-0 sm:flex-wrap sm:px-0 lg:hidden" role="group" aria-label="Categories">
-              <button className={chip(!category)} onClick={() => go(keep({}, "category"))}>All categories</button>
-              {(cats.data!.uncategorized > 0 || category === "none") && (
-                <button className={chip(category === "none")} aria-pressed={category === "none"}
-                  onClick={() => go(keep({ category: "none" }, "category"))}>Uncategorized ({cats.data!.uncategorized})</button>
-              )}
-              {cats.data!.categories.filter((c) => c.count || c.id === category).map((c) => (
-                <button key={c.id} className={chip(category === c.id)} aria-pressed={category === c.id}
-                  onClick={() => go(keep({ category: c.id }, "category"))}>{c.name} ({c.count})</button>
-              ))}
+          {shelf.kind === "all" && hasFilters && (
+            <div className="mb-5 flex flex-wrap items-center gap-2 lg:hidden">
+              <button className={`${chip(false)} inline-flex items-center gap-1.5 font-medium`} aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M3 5h18M6 12h12M10 19h4" /></svg>
+                Filters{activeFilters ? ` · ${activeFilters}` : ""}
+              </button>
+              {category && <button className="rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "category"))} aria-label={`Remove filter: ${categoryLabel}`}>{categoryLabel} ✕</button>}
+              {language && <button className="rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "language"))} aria-label={`Remove filter: ${langLabel}`}>{langLabel} ✕</button>}
             </div>
           )}
           <div className="mb-7 flex flex-wrap items-center gap-x-3 gap-y-4 border-b border-line pb-5 sm:mb-4 sm:pb-2">
@@ -377,17 +380,6 @@ export default function Library() {
             </div>
           </div>
 
-          {shelf.kind === "all" && showLangs && (
-            <div className="no-scrollbar -mx-5 mb-5 flex gap-2 overflow-x-auto px-5 sm:-mx-0 sm:flex-wrap sm:px-0 lg:hidden" role="group" aria-label="Languages">
-              <button className={chip(!language)} onClick={() => go(keep({}, "language"))}>All languages</button>
-              {langs.data!.languages.map((l) => (
-                <button key={l.code} className={chip(language === l.code)} aria-pressed={language === l.code} onClick={() => go(keep({ language: l.code }, "language"))}>{l.label} ({l.count})</button>
-              ))}
-              {(langs.data!.unset > 0 || language === "none") && (
-                <button className={chip(language === "none")} aria-pressed={language === "none"} onClick={() => go(keep({ language: "none" }, "language"))}>No language set ({langs.data!.unset})</button>
-              )}
-            </div>
-          )}
           {shelf.kind === "all" && !q && (all.data?.books.length ?? 0) >= 1000 && <p className="mb-4 text-sm text-muted">Showing the first 1,000 books. Use search to find the others.</p>}
           {loading ? <p className="text-muted">Loading…</p>
             : items?.length ? (
@@ -424,6 +416,72 @@ export default function Library() {
           )}
         </section>
       </div>
+      {listsOpen && (
+        <Sheet title="Lists" onClose={() => setListsOpen(false)}
+          footer={<button className="btn-ghost w-full" onClick={() => { setListsOpen(false); newList(); }}>＋ New list</button>}>
+          <div className="space-y-4">
+            <div>
+              <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-muted">My lists</div>
+              <div className="flex flex-wrap gap-2">
+                {lists.data?.lists.filter((l) => l.id !== wantList?.id).map((l) => (
+                  <button key={l.id} className={chip(!wantMode && shelf.kind === "list" && shelf.id === l.id)} onClick={() => { setListsOpen(false); go({ list: l.id }); }}>{AUD_ICON[l.audience ?? "private"]}{l.name} ({l.count})</button>
+                ))}
+                {lists.data?.lists.filter((l) => l.id !== wantList?.id).length === 0 && <p className="text-sm text-muted">No lists yet. Make one for favourites, a book club…</p>}
+              </div>
+            </div>
+            {!!publicLists.data?.lists.length && (
+              <div>
+                <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-muted">Shared lists</div>
+                <div className="flex flex-wrap gap-2">
+                  {publicLists.data.lists.map((l) => (
+                    <button key={l.id} className={chip(shelf.kind === "list" && shelf.id === l.id)} onClick={() => { setListsOpen(false); go({ list: l.id }); }}>{l.name} · {l.owner}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </Sheet>
+      )}
+      {filtersOpen && (
+        <Sheet title="Filters" onClose={() => setFiltersOpen(false)}
+          footer={
+            <div className="flex items-center gap-3">
+              <button className="btn flex-1" onClick={() => setFiltersOpen(false)}>Show {items ? `${items.length} ${items.length === 1 ? "book" : "books"}` : "books"}</button>
+              {activeFilters > 0 && <button className="text-sm text-link hover:underline" onClick={() => go(keep({}, "category", true))}>Clear all</button>}
+            </div>
+          }>
+          <div className="space-y-5">
+            {!!cats.data?.categories.some((c) => c.count) && (
+              <div>
+                <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-muted">Category</div>
+                <div className="flex flex-wrap gap-2">
+                  <button className={chip(!category)} onClick={() => go(keep({}, "category"))}>All</button>
+                  {(cats.data!.uncategorized > 0 || category === "none") && (
+                    <button className={chip(category === "none")} aria-pressed={category === "none"} onClick={() => go(keep({ category: "none" }, "category"))}>Uncategorized ({cats.data!.uncategorized})</button>
+                  )}
+                  {cats.data!.categories.filter((c) => c.count || c.id === category).map((c) => (
+                    <button key={c.id} className={chip(category === c.id)} aria-pressed={category === c.id} onClick={() => go(keep({ category: c.id }, "category"))}>{c.name} ({c.count})</button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {showLangs && (
+              <div>
+                <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-muted">Language</div>
+                <div className="flex flex-wrap gap-2">
+                  <button className={chip(!language)} onClick={() => go(keep({}, "language"))}>All</button>
+                  {langs.data!.languages.map((l) => (
+                    <button key={l.code} className={chip(language === l.code)} aria-pressed={language === l.code} onClick={() => go(keep({ language: l.code }, "language"))}>{l.label} ({l.count})</button>
+                  ))}
+                  {(langs.data!.unset > 0 || language === "none") && (
+                    <button className={chip(language === "none")} aria-pressed={language === "none"} onClick={() => go(keep({ language: "none" }, "language"))}>No language set ({langs.data!.unset})</button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </Sheet>
+      )}
       {bulkEditing && (
         <BulkEdit
           ids={(all.data?.books ?? []).map((b) => b.id).filter((id) => picked.has(id))} isAdmin={user?.role === "admin"}
