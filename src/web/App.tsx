@@ -5,6 +5,7 @@ import Layout from "./components/Layout";
 import Login from "./pages/Login";
 import ChangePassword from "./pages/ChangePassword";
 import Library from "./pages/Library";
+import Home from "./pages/Home";
 import BookDetail from "./pages/BookDetail";
 import Bundle from "./pages/Bundle";
 import Upload from "./pages/Upload";
@@ -61,6 +62,7 @@ export default function App() {
           <Route path="/read/:id" element={<Reader />} />
           <Route element={<Layout />}>
             <Route index element={<Library />} />
+            <Route path="/home" element={<Home />} />
             <Route path="/book/:id" element={<BookDetail />} />
             <Route path="/bundle/:ref" element={<Bundle />} />
             <Route path="/offline" element={<Offline />} />

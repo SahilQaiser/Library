@@ -41,6 +41,23 @@ highlights.get("/all", async (c) => {
   });
 });
 
+/** One of my highlights, picked for the day (the same one all day, a new one tomorrow). `day` is my local date. */
+highlights.get("/daily", async (c) => {
+  const me = c.get("user");
+  const day = c.req.query("day") ?? "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return c.json({ error: "Pick a day" }, 400);
+  const acc = canSeeSql(me, "b");
+  const from = `FROM highlights h JOIN books b ON b.id = h.book_id WHERE h.user_id = ? AND h.text IS NOT NULL AND b.status = 'ready' AND ${acc.sql}`;
+  const n = (await c.env.DB.prepare(`SELECT COUNT(*) AS n ${from}`).bind(me.id, ...acc.args).first<{ n: number }>())?.n ?? 0;
+  if (!n) return c.json({ highlight: null });
+  let seed = 0;
+  for (const ch of `${me.id}|${day}`) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+  const r = await c.env.DB.prepare(
+    `SELECT h.id, h.book_id, h.cfi, h.color, h.text, h.note, h.created_at, h.updated_at, b.title, b.authors ${from} ORDER BY h.id LIMIT 1 OFFSET ?`,
+  ).bind(me.id, ...acc.args, seed % n).first<any>();
+  return c.json({ highlight: r ? { ...shape(r), bookTitle: r.title, bookAuthors: JSON.parse(r.authors || "[]") as string[] } : null });
+});
+
 highlights.get("/", async (c) => {
   const bookId = c.req.query("bookId");
   if (!bookId) return c.json({ error: "bookId is required" }, 400);

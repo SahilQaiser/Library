@@ -926,3 +926,21 @@ test("bulk categories: admins change any book, uploaders only their own, members
   await db.prepare("DELETE FROM book_categories WHERE category_id = 'cat-2'").run();
   await db.prepare("DELETE FROM categories WHERE id = 'cat-2'").run();
 });
+
+test("highlight of the day: mine only, only books I can open, steady through the day", async () => {
+  const ins = (id, user, book, text) => db.prepare(
+    "INSERT INTO highlights (id, user_id, book_id, cfi, color, text, note, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(id, user, book, `epubcfi(/6/${id})`, "yellow", text, null, T, T).run();
+  const daily = async (who, day = "2026-12-15") => (await (await get(who, `/api/highlights/daily?day=${day}`)).json());
+  assert.equal((await daily("member")).highlight, null, "nothing yet");
+  await ins("hd-secret", USERS.member.id, BOOKS.priv.id, "Zxsecret passage"); // a book she can't open
+  await ins("hd-admin", USERS.admin.id, BOOKS.pub.id, "admin's own");
+  assert.equal((await daily("member")).highlight, null, "other people's and unreachable ones never show");
+  await ins("hd-1", USERS.member.id, BOOKS.pub.id, "first");
+  await ins("hd-2", USERS.member.id, BOOKS.pub.id, "second");
+  const a = (await daily("member")).highlight, b = (await daily("member")).highlight;
+  assert.ok(["hd-1", "hd-2"].includes(a.id) && a.bookTitle === BOOKS.pub.title);
+  assert.equal(a.id, b.id, "the same one all day");
+  assert.equal((await get("member", "/api/highlights/daily?day=nope")).status, 400);
+  assert.equal((await get(null, "/api/highlights/daily?day=2026-12-15")).status, 401);
+  await db.prepare("DELETE FROM highlights WHERE id LIKE 'hd-%'").run();
+});
