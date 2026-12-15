@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, putCover } from "../lib/api";
 import { extract, detectFormat, toWebp } from "../lib/extract";
+import { txtToEpub, SECTION_LENGTHS, type SectionLength } from "../lib/txt";
 import { useEffect } from "react";
 import MetadataLookup from "../components/MetadataLookup";
 import CategoryPicker from "../components/CategoryPicker";
@@ -9,7 +10,7 @@ import { useAuth } from "../lib/auth";
 
 type Status = "queued" | "reading" | "review" | "uploading" | "done" | "duplicate" | "error";
 interface Form { title: string; authors: string; series: string; seriesIndex: string; language: string; publisher: string; description: string }
-interface Item { id: number; name: string; status: Status; pct: number; msg?: string; file?: File; form?: Form; cover?: Blob | null; coverUrl?: string; coverEdited?: boolean; twoPage?: boolean; sha256?: string; format?: string; cats?: string[]; bookId?: string; }
+interface Item { id: number; name: string; status: Status; pct: number; msg?: string; file?: File; form?: Form; cover?: Blob | null; coverUrl?: string; coverEdited?: boolean; twoPage?: boolean; note?: string; sha256?: string; format?: string; cats?: string[]; bookId?: string; }
 
 const MAX = 100 * 1024 * 1024; // Workers free-plan request body limit
 
@@ -36,6 +37,8 @@ export default function Upload() {
   const [items, setItems] = useState<Item[]>([]);
   const [drag, setDrag] = useState(false);
   const [visibility, setVisibility] = useState("public");
+  const [length, setLength] = useState<SectionLength>(() => { const v = localStorage.getItem("upload.txtLength"); return v === "short" || v === "long" ? v : "medium"; });
+  const lengthRef = useRef<SectionLength>(length); // read inside the reading loop
   const visRef = useRef("public"); // read inside the long-running upload loop
   const nextId = useRef(0);
   const reading = useRef(false);
@@ -63,11 +66,20 @@ export default function Upload() {
 
   // Step 1: read each file in the browser (hash, metadata, cover); the transfer starts straight away
   // while the person checks the details.
-  async function read(file: File, id: number) {
+  async function read(original: File, id: number) {
     try {
+      let file = original, note: string | undefined;
+      if (/\.txt$/i.test(original.name)) {
+        // plain text: turn it into an EPUB here, then it goes through the same steps as any other book
+        if (original.size > MAX) throw new Error("Larger than 100 MB");
+        patch(id, { status: "reading", msg: "converting text" });
+        const c = await txtToEpub(original, lengthRef.current);
+        file = c.file;
+        note = `Converted from text into ${c.plan.sections.length} ${c.plan.sections.length === 1 ? "part" : "parts"} (about ${c.plan.words.toLocaleString()} words, ${c.plan.mode === "headings" ? "split at its own chapter headings" : "split into even parts"}).${c.plan.warning ? ` ${c.plan.warning}` : ""}`;
+      }
       if (!detectFormat(file.name)) throw new Error("Unsupported file type");
       if (file.size > MAX) throw new Error("Larger than 100 MB");
-      patch(id, { status: "reading" });
+      patch(id, { status: "reading", note });
       const ex = await extract(file);
       const form: Form = {
         title: ex.title, authors: ex.authors.join(", "), series: ex.series ?? "", seriesIndex: ex.seriesIndex != null ? String(ex.seriesIndex) : "",
@@ -174,10 +186,18 @@ export default function Upload() {
         onDrop={(e) => { e.preventDefault(); setDrag(false); add(e.dataTransfer.files); }}
         className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-12 text-center focus-within:border-link focus-within:ring-2 focus-within:ring-link/40 ${drag ? "border-link bg-accent/10" : "border-line"}`}
       >
-        <span className="text-ink">Drop EPUB, MOBI, AZW3 or PDF files here, or tap to choose</span>
+        <span className="text-ink">Drop EPUB, MOBI, AZW3, PDF or text (.txt) files here, or tap to choose</span>
         <span className="mt-1 text-xs text-muted">Up to 100 MB each. Details are read in your browser and the file starts sending while you review them; nothing is published until you confirm.</span>
-        <input type="file" multiple accept=".epub,.mobi,.azw,.azw3,.pdf" className="sr-only"
+        <input type="file" multiple accept=".epub,.mobi,.azw,.azw3,.pdf,.txt,text/plain" className="sr-only"
           onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ""; }} />
+      </label>
+      <label className="flex flex-wrap items-center gap-2 text-sm text-muted">
+        <span>Text (.txt) files are turned into an EPUB in your browser. Part length:</span>
+        <select className="input !w-auto !py-1 text-sm" value={length} onChange={(e) => { const v = e.target.value as SectionLength; setLength(v); lengthRef.current = v; localStorage.setItem("upload.txtLength", v); }}>
+          <option value="short">Short (about {SECTION_LENGTHS.short.toLocaleString()} words)</option>
+          <option value="medium">Medium (about {SECTION_LENGTHS.medium.toLocaleString()} words)</option>
+          <option value="long">Long (about {SECTION_LENGTHS.long.toLocaleString()} words)</option>
+        </select>
       </label>
       {reviewIds.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -192,6 +212,7 @@ export default function Upload() {
               <span className="truncate">{i.status === "done" && i.msg ? i.msg : i.name}</span>
               <span className={`shrink-0 ${color[i.status]}`}>{i.status === "error" || i.status === "duplicate" ? i.msg : i.status === "review" ? "ready to review" : i.status}</span>
             </div>
+            {i.status === "review" && i.note && <p className="mt-1 text-xs text-muted">{i.note}</p>}
             {i.status === "review" && i.form && (
               <div className="mt-3 flex flex-col gap-3 sm:flex-row">
                 <div className="flex shrink-0 items-center gap-3 sm:w-20 sm:flex-col sm:items-stretch sm:gap-1.5">

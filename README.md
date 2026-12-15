@@ -32,6 +32,7 @@ A private, self-hosted ebook library that runs on Cloudflare (Workers + D1 + R2)
 **Uploading**
 - **Covers:** upload or replace a cover from **Edit details**, or change it while reviewing an upload. The picture is shrunk on your device (at most 480 × 720, WebP) and only the small copy is sent; the original is never stored.
 - Details, cover and a hash are read in the browser. The file starts sending while you review and correct the details; nothing is published until you confirm. Duplicates are caught up front.
+- **Plain text (.txt, English):** a text file is turned into an EPUB in your browser and then uploaded like any other book. It is split at its own chapter headings if it has them; otherwise into even parts (about 1,500, 3,000 or 6,000 words, your choice) cut between sentences, with long unbroken text broken into paragraphs. Duplicates are caught as usual.
 - **Find details online** looks a book up on Open Library (and Google Books if a key is set) and fills in title, authors, publisher, language and description.
 
 **Access and accounts**
