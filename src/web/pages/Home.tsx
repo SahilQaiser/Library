@@ -121,6 +121,50 @@ function HighlightOfTheDay() {
   );
 }
 
+const CHALLENGES = [
+  { id: "days", title: "Read on 12 different days", target: 12, unit: "days" },
+  { id: "hours", title: "Read for 8 hours", target: 8 * 3600, unit: "time" },
+  { id: "book", title: "Finish a book", target: 1, unit: "books" },
+] as const;
+
+/** This month's challenge: one of a few, picked by the month (nothing is stored; progress comes from your reading). */
+function MonthlyChallenge() {
+  const now = new Date();
+  const c = CHALLENGES[(now.getFullYear() * 12 + now.getMonth()) % CHALLENGES.length]!;
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const stats = useStats();
+  const finishedQ = useQuery({
+    queryKey: ["stats", Math.floor(monthStart.getTime() / 1000)], enabled: c.id === "book",
+    queryFn: async () => { await flushReadingTime(); return api<Stats>(`/api/stats?yearStart=${Math.floor(monthStart.getTime() / 1000)}`); },
+  });
+  const from = keyOf(monthStart);
+  const monthDays = (stats.data?.days ?? []).filter((d) => d.day >= from);
+  const value = c.id === "days" ? monthDays.filter((d) => d.seconds >= MIN_ACTIVE).length
+    : c.id === "hours" ? monthDays.reduce((a, d) => a + d.seconds, 0)
+    : finishedQ.data?.finished.thisYear ?? 0; // "thisYear" counts from the start we asked for: here, the month
+  const done = value >= c.target, f = Math.min(1, value / c.target);
+  const left = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate();
+  const shown = c.unit === "time" ? `${Math.floor(value / 3600)} h ${Math.floor((value % 3600) / 60)} min of ${c.target / 3600} h` : `${value} of ${c.target} ${c.unit}`;
+  const loading = stats.isLoading || (c.id === "book" && finishedQ.isLoading), failed = stats.isError || (c.id === "book" && finishedQ.isError);
+  return (
+    <div className="card p-5">
+      <h2 className="text-sm font-semibold text-muted">{now.toLocaleDateString(undefined, { month: "long" })} challenge</h2>
+      <p className="mt-2 font-serif text-xl font-bold">{c.title}</p>
+      {loading && <p className="mt-3 text-muted">Loading…</p>}
+      {failed && <p role="alert" className="mt-3 text-sm text-muted">Couldn’t load your progress. Check your connection.</p>}
+      {!loading && !failed && (
+        <>
+          <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(f * 100)} aria-label={c.title}>
+            <div className={`h-full rounded-full ${done ? "bg-[var(--viz-good,#2f9e5b)]" : "bg-accent"}`} style={{ width: `${f * 100}%` }} />
+          </div>
+          <p className="mt-2 text-sm tabular-nums">{shown}</p>
+          <p className="mt-1 text-xs text-muted">{done ? "Challenge complete 🎉" : left === 0 ? "Last day of the month." : `${left} day${left === 1 ? "" : "s"} left this month.`}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Discover() {
   const q = useQuery({ queryKey: ["discover"], queryFn: () => api<{ books: Book[] }>("/api/books/discover"), staleTime: 5 * 60_000 });
   const books = q.data?.books ?? [];
@@ -140,7 +184,7 @@ function Discover() {
   );
 }
 
-/** A small home page: your reading streak, reading goal, a highlight for the day and books to discover. */
+/** A small home page: your reading streak, reading goal, a highlight for the day, a monthly challenge and books to discover. */
 export default function Home() {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
@@ -157,6 +201,7 @@ export default function Home() {
         <Streak />
         <GoalRing />
         <HighlightOfTheDay />
+        <MonthlyChallenge />
       </div>
       <Discover />
     </div>
