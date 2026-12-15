@@ -6,7 +6,7 @@ import { requireReady } from "../auth/middleware";
 export const prefs = new Hono<AppEnv>();
 prefs.use("*", requireReady);
 
-const FIXED = new Set(["theme", "reader.settings", "library.view", "library.group", "upload.txtLength", "stats.metric"]);
+const FIXED = new Set(["theme", "reader.settings", "library.view", "library.group", "upload.txtLength", "stats.metric", "library.sidebar"]);
 const SPLIT = /^reader\.split\.[A-Za-z0-9-]{8,64}$/; // whether a scan is shown as single pages, per book
 const MAX_KEYS = 1500, MAX_VALUE = 4000;
 

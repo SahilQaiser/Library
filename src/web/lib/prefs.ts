@@ -5,7 +5,7 @@ import { api } from "./api";
 // for each setting the newest change wins. The PIN lock is deliberately not here: it belongs to the device.
 const META = "prefs.meta.v1"; // { t: when each setting last changed here, synced: the change the server already has }
 interface Meta { t: Record<string, number>; synced: Record<string, number> }
-const FIXED = ["theme", "reader.settings", "library.view", "library.group", "upload.txtLength", "stats.metric"];
+const FIXED = ["theme", "reader.settings", "library.view", "library.group", "upload.txtLength", "stats.metric", "library.sidebar"];
 const isSynced = (k: string) => FIXED.includes(k) || k.startsWith("reader.split.");
 export const PREFS_CHANGED = "prefs-changed";
 

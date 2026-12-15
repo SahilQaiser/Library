@@ -32,6 +32,29 @@ function pageList(page: number, pages: number): number[] {
   return out;
 }
 
+
+/** A sidebar section whose heading folds it away (remembered, and shared across your devices). */
+function SideSection({ id, title, hint, fold, toggle, action, children }: {
+  id: string; title: string; hint?: string; fold: Record<string, boolean>; toggle: (id: string) => void; action?: React.ReactNode; children: React.ReactNode;
+}) {
+  const closed = !!fold[id];
+  return (
+    <div>
+      <div className="mb-1.5 flex items-center gap-1">
+        <button className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-sunken" aria-expanded={!closed} aria-label={`${closed ? "Show" : "Hide"} ${title}`} onClick={() => toggle(id)}>
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden className={`shrink-0 text-muted transition-transform ${closed ? "-rotate-90" : ""}`}><path d="M2 4l4 4 4-4" /></svg>
+          <span className="font-serif text-xs font-bold uppercase tracking-wider text-muted">{title}</span>
+          {closed && hint && <span className="min-w-0 truncate text-[11px] text-ink">· {hint}</span>}
+        </button>
+        {action}
+      </div>
+      {!closed && children}
+    </div>
+  );
+}
+const FOLD_KEY = "library.sidebar";
+const readFold = (): Record<string, boolean> => { try { return JSON.parse(localStorage.getItem(FOLD_KEY) || "{}"); } catch { return {}; } };
+
 export default function Library() {
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -56,6 +79,9 @@ export default function Library() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [note, setNote] = useState("");
   const [bulkEditing, setBulkEditing] = useState(false);
+  const [fold, setFold] = useState<Record<string, boolean>>(readFold); // sidebar sections folded away
+  const toggleFold = (id: string) => setFold((f) => { const n = { ...f, [id]: !f[id] }; if (!n[id]) delete n[id]; setPref(FOLD_KEY, JSON.stringify(n)); return n; });
+  useEffect(() => { const on = () => setFold(readFold()); window.addEventListener(PREFS_CHANGED, on); return () => window.removeEventListener(PREFS_CHANGED, on); }, []);
   const [listsOpen, setListsOpen] = useState(false); // phone: the lists sheet
   const [filtersOpen, setFiltersOpen] = useState(false); // phone: the category and language sheet
   useEffect(() => { setError(""); }, [listId, status]); // a message about one shelf shouldn't follow you to another
@@ -141,6 +167,7 @@ export default function Library() {
   const books = shelf.kind === "all" ? source.data?.books : source.data?.books.filter(match);
   // worth showing when there is a choice to make (or a language is already picked)
   const showLangs = !!langs.data && (langs.data.languages.length + (langs.data.unset > 0 ? 1 : 0) >= 2 || !!language);
+  const shelfName = shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : wantMode ? "Want to read" : shelf.kind === "all" ? "All books" : "";
   const categoryLabel = category === "none" ? "Uncategorized" : cats.data?.categories.find((c) => c.id === category)?.name ?? "Category";
   const hasFilters = !!cats.data?.categories.some((c) => c.count) || showLangs || !!all.data?.books.some((b) => b.myRating) || !!rating;
   const activeFilters = (category ? 1 : 0) + (language ? 1 : 0) + (rating ? 1 : 0);
@@ -260,16 +287,14 @@ export default function Library() {
           </button>
         </div>
         <nav className="no-scrollbar sticky top-20 hidden max-h-[calc(100vh-6rem)] space-y-5 overflow-y-auto lg:block">
-          <div>
-            <h3 className="mb-1.5 px-3 font-serif text-xs font-bold uppercase tracking-wider text-muted">Bookshelves</h3>
+          <SideSection id="shelves" title="Bookshelves" hint={shelfName} fold={fold} toggle={toggleFold}>
             <button className={side(shelf.kind === "all")} onClick={() => go({})}>All books</button>
             <button className={side(shelf.kind === "reading")} onClick={() => go({ status: "reading" })}>Currently reading</button>
             <button className={side(shelf.kind === "read")} onClick={() => go({ status: "read" })}>Read</button>
             <button className={side(wantMode)} onClick={() => go({ status: "want" })}><span>Want to read</span>{!!wantList?.count && <span className="ml-2 text-xs text-muted">{wantList.count}</span>}</button>
-          </div>
+          </SideSection>
           {!!cats.data?.categories.some((c) => c.count) && (
-            <div>
-              <h3 className="mb-1.5 px-3 font-serif text-xs font-bold uppercase tracking-wider text-muted">Categories</h3>
+            <SideSection id="categories" title="Categories" hint={category ? categoryLabel : ""} fold={fold} toggle={toggleFold}>
               <button className={side(shelf.kind === "all" && !category)} onClick={() => go(keep({}, "category"))}>All categories</button>
               {(cats.data.uncategorized > 0 || category === "none") && (
                 <button className={side(shelf.kind === "all" && category === "none")} onClick={() => go(keep({ category: "none" }, "category"))}>
@@ -281,11 +306,10 @@ export default function Library() {
                   <span className="truncate">{c.name}</span><span className="ml-2 text-xs text-muted">{c.count}</span>
                 </button>
               ))}
-            </div>
+            </SideSection>
           )}
           {showLangs && (
-            <div>
-              <h3 className="mb-1.5 px-3 font-serif text-xs font-bold uppercase tracking-wider text-muted">Languages</h3>
+            <SideSection id="languages" title="Languages" hint={language ? langLabel : ""} fold={fold} toggle={toggleFold}>
               <button className={side(shelf.kind === "all" && !language)} onClick={() => go(keep({}, "language"))}>All languages</button>
               {langs.data!.languages.map((l) => (
                 <button key={l.code} className={side(shelf.kind === "all" && language === l.code)} aria-pressed={language === l.code} onClick={() => go(keep({ language: l.code }, "language"))}>
@@ -297,37 +321,32 @@ export default function Library() {
                   <span className="truncate">No language set</span><span className="ml-2 text-xs text-muted">{langs.data!.unset}</span>
                 </button>
               )}
-            </div>
+            </SideSection>
           )}
           {(rating > 0 || !!all.data?.books.some((b) => b.myRating)) && (
-            <div>
-              <h3 className="mb-1.5 px-3 font-serif text-xs font-bold uppercase tracking-wider text-muted">My rating</h3>
+            <SideSection id="rating" title="My rating" hint={rating ? `${rating}★ and up` : ""} fold={fold} toggle={toggleFold}>
               <button className={side(shelf.kind === "all" && !rating)} onClick={() => go(keep({}, "rating"))}>Any</button>
               {[3, 4, 5].map((n) => <button key={n} className={side(shelf.kind === "all" && rating === n)} aria-pressed={rating === n} onClick={() => go(keep({ rating: String(n) }, "rating"))}>{n}★{n < 5 ? " and up" : ""}</button>)}
-            </div>
+            </SideSection>
           )}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between px-3">
-              <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-muted">My lists</h3>
-              <button className="text-sm text-link hover:underline" onClick={newList}>＋ Add</button>
-            </div>
+          <SideSection id="lists" title="My lists" hint={shelf.kind === "list" && !wantMode && current?.mine ? current.name : ""} fold={fold} toggle={toggleFold}
+            action={<button className="px-2 text-sm text-link hover:underline" onClick={newList}>＋ Add</button>}>
             {lists.data?.lists.filter((l) => l.id !== wantList?.id).map((l) => (
               <button key={l.id} className={side(!wantMode && shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })}>
                 <span className="truncate">{l.audience && l.audience !== "private" && <span title={l.audience === "premium" ? "Shared with premium members" : "Public"} className="mr-1">{AUD_ICON[l.audience].trim()}</span>}{l.name}</span><span className="ml-2 text-xs text-muted">{l.count}</span>
               </button>
             ))}
             {lists.data?.lists.filter((l) => l.id !== wantList?.id).length === 0 && <p className="px-3 text-sm text-muted">Make lists like “Favourites” or “Book club”.</p>}
-          </div>
+          </SideSection>
           {!!publicLists.data?.lists.length && (
-            <div>
-              <h3 className="mb-1.5 px-3 font-serif text-xs font-bold uppercase tracking-wider text-muted">Shared lists</h3>
+            <SideSection id="shared" title="Shared lists" hint={shelf.kind === "list" && !wantMode && current && !current.mine ? current.name : ""} fold={fold} toggle={toggleFold}>
               {publicLists.data.lists.map((l) => (
                 <button key={l.id} className={side(shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })} title={`by ${l.owner}`}>
                   <span className="min-w-0 text-left"><span className="block truncate">{l.name}</span><span className="block truncate text-[11px] font-normal text-muted">by {l.owner}</span></span>
                   <span className="ml-2 text-xs text-muted">{l.count}</span>
                 </button>
               ))}
-            </div>
+            </SideSection>
           )}
         </nav>
       </aside>
