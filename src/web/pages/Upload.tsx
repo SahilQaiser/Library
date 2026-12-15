@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import MetadataLookup from "../components/MetadataLookup";
 import CategoryPicker from "../components/CategoryPicker";
 import { useAuth } from "../lib/auth";
+import { setPref } from "../lib/prefs";
 
 type Status = "queued" | "reading" | "review" | "uploading" | "done" | "duplicate" | "error";
 interface Form { title: string; authors: string; series: string; seriesIndex: string; language: string; publisher: string; description: string }
@@ -193,7 +194,7 @@ export default function Upload() {
       </label>
       <label className="flex flex-wrap items-center gap-2 text-sm text-muted">
         <span>Text (.txt) files are turned into an EPUB in your browser. Part length:</span>
-        <select className="input !w-auto !py-1 text-sm" value={length} onChange={(e) => { const v = e.target.value as SectionLength; setLength(v); lengthRef.current = v; localStorage.setItem("upload.txtLength", v); }}>
+        <select className="input !w-auto !py-1 text-sm" value={length} onChange={(e) => { const v = e.target.value as SectionLength; setLength(v); lengthRef.current = v; setPref("upload.txtLength", v); }}>
           <option value="short">Short (about {SECTION_LENGTHS.short.toLocaleString()} words)</option>
           <option value="medium">Medium (about {SECTION_LENGTHS.medium.toLocaleString()} words)</option>
           <option value="long">Long (about {SECTION_LENGTHS.long.toLocaleString()} words)</option>

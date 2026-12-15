@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearOfflineData } from "./offline";
+import { forgetPrefs, startPrefsSync } from "./prefs";
 import { api, ApiError, setUnauthorizedHandler, type User } from "./api";
 
 const LAST_USER = "auth.lastUser";
@@ -33,6 +34,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(() => qc.setQueryData(["me"], null));
     return () => setUnauthorizedHandler(null);
   }, [qc]);
+  // keep display settings in step with the account while someone is signed in
+  const signedInAs = data?.id;
+  useEffect(() => (signedInAs ? startPrefsSync() : undefined), [signedInAs]);
   const value: Ctx = {
     user: data ?? null,
     loading: isLoading,
@@ -42,6 +46,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     logout: async () => {
       await api("/api/auth/logout", { method: "POST" }).catch(() => {});
       localStorage.removeItem(LAST_USER);
+      forgetPrefs(); // the next person starts from their own settings
       await clearOfflineData(); // saved books and cached pages belong to this account, not the next person on the device
       // sign the UI out first, then drop everything else cached for this person (clearing "me" itself would detach the provider)
       qc.setQueryData(["me"], null);

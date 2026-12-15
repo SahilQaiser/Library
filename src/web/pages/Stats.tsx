@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { flushReadingTime } from "../lib/readingTime";
+import { setPref } from "../lib/prefs";
 
 type Metric = "seconds" | "pages" | "words" | "sentences";
 interface Counts { seconds: number; pages: number; words: number; sentences: number }
@@ -131,7 +132,7 @@ export default function Stats() {
   });
   const [hover, setHover] = useState<number | null>(null);
   const [metric, setMetricState] = useState<Metric>(() => { const v = localStorage.getItem(METRIC_KEY); return METRICS.some((x) => x.id === v) ? (v as Metric) : "seconds"; });
-  const setMetric = (m: Metric) => { setMetricState(m); localStorage.setItem(METRIC_KEY, m); setHover(null); };
+  const setMetric = (m: Metric) => { setMetricState(m); setPref(METRIC_KEY, m); setHover(null); };
   const fmt = (n: number) => (metric === "seconds" ? dur(n) : num(n));
 
   const m = useMemo(() => {

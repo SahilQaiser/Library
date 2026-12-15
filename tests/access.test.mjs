@@ -662,6 +662,30 @@ test("library health: admins only, finds what each book is missing", async () =>
   await db.prepare("DELETE FROM books WHERE id LIKE 'hl-%'").run();
 });
 
+test("settings that follow you: yours only, newest wins, only known keys", async () => {
+  const t0 = Date.now();
+  const put = (who, prefs) => send(who, "PUT", "/api/prefs", { prefs });
+  const read = async (who) => (await (await get(who, "/api/prefs")).json()).prefs;
+  assert.equal((await get(null, "/api/prefs")).status, 401);
+  const r = await (await put("member", {
+    theme: { v: "dark", t: t0 }, "reader.settings": { v: '{"size":120}', t: t0 },
+    "reader.split.bk-public-0001": { v: "on", t: t0 },
+    "pin.lock": { v: "1234", t: t0 },                                // not a synced setting
+    "library.view": { v: "x".repeat(5000), t: t0 },                  // too big
+    "library.group": { v: 5, t: t0 },                                // not text
+  })).json();
+  assert.equal(r.saved, 3);
+  assert.deepEqual(Object.keys(await read("member")).sort(), ["reader.settings", "reader.split.bk-public-0001", "theme"]);
+  assert.deepEqual(await read("admin"), {}, "never shared");
+  await put("member", { theme: { v: "light", t: t0 - 1000 } });   // an older change from a stale device
+  assert.equal((await read("member")).theme.v, "dark", "the newer one stays");
+  await put("member", { theme: { v: "light", t: t0 + 1000 } });
+  assert.equal((await read("member")).theme.v, "light", "a newer change replaces it");
+  await put("member", { theme: { v: null, t: t0 + 2000 } });
+  assert.equal((await read("member")).theme.v, null, "clearing is a change too");
+  await db.prepare("DELETE FROM user_prefs").run();
+});
+
 test("duplicate finder: admins only; same title + overlapping author, never other volumes or other authors", async () => {
   assert.equal((await get("member", "/api/admin/duplicates")).status, 403);
   const add = (id, title, authors, idx = null, fmt = "pdf") => db.prepare(

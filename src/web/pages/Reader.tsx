@@ -15,6 +15,7 @@ import { endReadingSession, noteReadingActivity, noteReadingProgress, useReading
 import { useBookSearch } from "../lib/useBookSearch";
 import { useHighlights } from "../lib/useHighlights";
 import HighlightUI from "../components/HighlightUI";
+import { PREFS_CHANGED, setPref } from "../lib/prefs";
 
 interface TocItem { label: string; href: string; subitems?: TocItem[] }
 interface Bookmark { page: number | null; pageTotal: number | null; id: string; locator: string; percent: number; label: string | null; excerpt: string | null; createdAt: number }
@@ -93,16 +94,26 @@ export default function Reader() {
   const [toast, setToast] = useState("");
   const [jumpBack, setJumpBack] = useState<{ cfi?: string; percent: number } | null>(null);
   const [settings, setSettings] = useState<Settings>(loadSettings);
+  const settingsSeen = useRef<Settings | null>(null);
   const settingsRef = useRef(settings);
   const set = (p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p }));
   const t = THEMES[settings.theme];
   const search = useBookSearch(viewRef);
   const hl = useHighlights({ bookId: id, viewRef, ready: state === "ready", onError: setToast });
 
+  // another device changed your display settings
+  useEffect(() => {
+    const on = () => { setSettings(loadSettings()); setSplitTick((n) => n + 1); };
+    window.addEventListener(PREFS_CHANGED, on);
+    return () => window.removeEventListener(PREFS_CHANGED, on);
+  }, []);
+
   // persist + apply settings
   useEffect(() => {
     settingsRef.current = settings;
-    localStorage.setItem("reader.settings", JSON.stringify(settings));
+    // opening the reader is not a change: only a choice made here is saved (and shared with the account)
+    if (settingsSeen.current !== null && settingsSeen.current !== settings) setPref("reader.settings", JSON.stringify(settings));
+    settingsSeen.current = settings;
     applySettings(viewRef.current, settings);
   }, [settings]);
 
@@ -471,7 +482,7 @@ export default function Reader() {
   };
   const chooseSplit = (on: boolean) => {
     if (!id) return;
-    localStorage.setItem(splitKey(id), on ? "on" : "off");
+    setPref(splitKey(id), on ? "on" : "off");
     setOfferSplit(false);
     if (on !== splitOn) resumeFraction.current = cur.current?.percent ?? percent; // keep your place when the pages are re-cut
     splitRef.current = on;

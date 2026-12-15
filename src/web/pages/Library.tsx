@@ -7,6 +7,7 @@ import BookCard from "../components/BookCard";
 import Cover from "../components/Cover";
 import BulkEdit from "../components/BulkEdit";
 import Sheet from "../components/Sheet";
+import { PREFS_CHANGED, setPref } from "../lib/prefs";
 import BookRow from "../components/BookRow";
 import type { ListInfo } from "../components/ListPicker";
 import { useAuth } from "../lib/auth";
@@ -59,8 +60,13 @@ export default function Library() {
   const [filtersOpen, setFiltersOpen] = useState(false); // phone: the category and language sheet
   useEffect(() => { setError(""); }, [listId, status]); // a message about one shelf shouldn't follow you to another
   const [group, setGroup] = useState(() => localStorage.getItem("library.group") !== "off");
-  const setGroupPersist = (v: boolean) => { setGroup(v); localStorage.setItem("library.group", v ? "on" : "off"); };
-  const setViewPersist = (v: "grid" | "list") => { setView(v); localStorage.setItem("library.view", v); };
+  useEffect(() => { // another device changed these
+    const on = () => { setView((localStorage.getItem("library.view") as "grid" | "list") || "grid"); setGroup(localStorage.getItem("library.group") !== "off"); };
+    window.addEventListener(PREFS_CHANGED, on);
+    return () => window.removeEventListener(PREFS_CHANGED, on);
+  }, []);
+  const setGroupPersist = (v: boolean) => { setGroup(v); setPref("library.group", v ? "on" : "off"); };
+  const setViewPersist = (v: "grid" | "list") => { setView(v); setPref("library.view", v); };
   // switching shelf/category is not a new page: replace, so Back leaves the library instead of stepping through filters
   const go = (p: Record<string, string>) => setParams(q ? { ...p, q } : p, { replace: true });
   // changing one filter keeps the others (uploader, category, language)
