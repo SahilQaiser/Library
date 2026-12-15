@@ -637,6 +637,31 @@ test("reading goal: yours, this year, sensible numbers", async () => {
   assert.equal((await (await get("member", `/api/stats/goal?year=${year}`)).json()).books, null, "empty removes it");
 });
 
+test("library health: admins only, finds what each book is missing", async () => {
+  assert.equal((await get("member", "/api/admin/health")).status, 403);
+  const add = (id, o) => db.prepare(
+    `INSERT INTO books (id, sha256, status, title, sort_title, authors, language, description, series, series_index, format, size_bytes, r2_key, cover_key, added_at, updated_at, visibility)
+     VALUES (?,?,'ready',?,?,?,?,?,?,?,'epub',5,?,?,?,?,'public')`).bind(id, sha(id), o.title, o.title.toLowerCase(), o.authors ?? '["Someone"]', o.language === undefined ? "en" : o.language, o.description === undefined ? "Has one" : o.description,
+      o.series ?? null, o.index ?? null, `books/${id}`, o.cover ? `covers/${id}` : null, T, T).run();
+  await add("hl-bare", { title: "bare_file_name.epub", authors: "[]", language: null, description: null });
+  await add("hl-typo", { title: "Zxhealth Typo", language: "Urdoo", cover: true });
+  await add("hl-ser", { title: "Zxhealth Series", series: "Zxhs", cover: true });
+  await add("hl-fine", { title: "Zxhealth Fine", cover: true });
+  const h = await (await get("admin", "/api/admin/health")).json();
+  const by = Object.fromEntries(h.checks.map((c) => [c.id, c]));
+  const ids = (c) => by[c].books.map((b) => b.id);
+  assert.ok(ids("no-cover").includes("hl-bare") && !ids("no-cover").includes("hl-fine"));
+  assert.ok(ids("no-author").includes("hl-bare") && !ids("no-author").includes("hl-fine"));
+  assert.ok(ids("no-language").includes("hl-bare"));
+  assert.ok(ids("odd-language").includes("hl-typo") && !ids("odd-language").includes("hl-fine"));
+  assert.ok(ids("series-no-number").includes("hl-ser") && !ids("series-no-number").includes("hl-fine"));
+  assert.ok(ids("filename-title").includes("hl-bare"));
+  assert.ok(ids("uncategorized").includes("hl-fine"), "none of these are in a category");
+  assert.ok(!Object.values(by).some((c) => c.id !== "uncategorized" && c.id !== "no-cover" && c.id !== "no-description" && c.books.some((b) => b.id === "hl-fine")), "a complete book is flagged for nothing else");
+  assert.equal(by["no-cover"].count, by["no-cover"].books.length);
+  await db.prepare("DELETE FROM books WHERE id LIKE 'hl-%'").run();
+});
+
 test("duplicate finder: admins only; same title + overlapping author, never other volumes or other authors", async () => {
   assert.equal((await get("member", "/api/admin/duplicates")).status, 403);
   const add = (id, title, authors, idx = null, fmt = "pdf") => db.prepare(

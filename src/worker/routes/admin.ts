@@ -5,6 +5,7 @@ import { now } from "../auth/session";
 import { requireAdmin, requireReady } from "../auth/middleware";
 import { MIN_PASSWORD } from "./auth";
 import { labelOf, logActivity } from "../activity";
+import { languageKey } from "../lang";
 
 export const admin = new Hono<AppEnv>();
 admin.use("*", requireReady, requireAdmin);
@@ -137,13 +138,8 @@ const plain = (s: string) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLower
 const titleKey = (t: string) => plain(t).replace(/\([^)]*\)|\[[^\]]*\]/g, " ").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim().replace(/^(the|a|an) /, "");
 const authorKey = (a: string) => { const [head = ""] = a.includes(",") ? a.split(",") : [a]; const w = plain(head).replace(/[^a-z0-9]+/g, " ").trim().split(" "); return w[w.length - 1] ?? ""; }; // surname: "J. R. R. Tolkien" ~ "Tolkien, J.R.R."
 
-admin.get("/duplicates", async (c) => {
-  const { results } = await c.env.DB.prepare(
-    `SELECT b.id, b.title, b.authors, b.series, b.series_index, b.format, b.size_bytes, b.added_at, b.visibility,
-            CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, u.name AS uploader,
-            (SELECT COUNT(*) FROM progress p WHERE p.book_id = b.id) AS readers
-       FROM books b LEFT JOIN users u ON u.id = b.uploaded_by WHERE b.status = 'ready'`,
-  ).all<any>();
+/** Groups of books that look like the same book: same title, overlapping author, never different volumes of a series. */
+function findDuplicateGroups(results: any[]): any[][] {
   const byTitle = new Map<string, any[]>();
   for (const r of results) {
     const k = titleKey(r.title);
@@ -163,6 +159,17 @@ admin.get("/duplicates", async (c) => {
     list.forEach((r, i) => comps.set(find(i), [...(comps.get(find(i)) ?? []), r]));
     for (const g of comps.values()) if (g.length > 1) groups.push(g);
   }
+  return groups;
+}
+
+admin.get("/duplicates", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT b.id, b.title, b.authors, b.series, b.series_index, b.format, b.size_bytes, b.added_at, b.visibility,
+            CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, u.name AS uploader,
+            (SELECT COUNT(*) FROM progress p WHERE p.book_id = b.id) AS readers
+       FROM books b LEFT JOIN users u ON u.id = b.uploaded_by WHERE b.status = 'ready'`,
+  ).all<any>();
+  const groups = findDuplicateGroups(results);
   return c.json({
     groups: groups
       .map((g) => g.sort((a: any, b: any) => a.added_at - b.added_at).map((r: any) => ({
@@ -172,6 +179,36 @@ admin.get("/duplicates", async (c) => {
       })))
       .sort((a: any, b: any) => a[0].title.localeCompare(b[0].title)),
   });
+});
+
+// ---- library health: books that are missing something, with the counts in one place ----
+const LOOKS_LIKE_FILENAME = /_|\.(epub|pdf|mobi|azw3?|txt)$/i;
+
+admin.get("/health", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT b.id, b.title, b.authors, b.language, b.description, b.series, b.series_index, b.format, b.added_at, b.visibility,
+            CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover,
+            (SELECT COUNT(*) FROM book_categories bc WHERE bc.book_id = b.id) AS cats
+       FROM books b WHERE b.status = 'ready'`,
+  ).all<any>();
+  const pending = (await c.env.DB.prepare("SELECT COUNT(*) AS n FROM books WHERE status = 'pending' AND updated_at < ?").bind(now() - 3600).first<{ n: number }>())?.n ?? 0;
+  const row = (r: any) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[], format: r.format, language: r.language, series: r.series });
+  const defs: { id: string; title: string; hint: string; fix?: string; test: (r: any) => boolean }[] = [
+    { id: "no-cover", title: "No cover", hint: "These show a plain title card. Open the book and use Edit details to add a cover.", test: (r) => !r.has_cover },
+    { id: "no-author", title: "No author", hint: "Without an author, search and duplicate checks have less to go on.", fix: "authors", test: (r) => !JSON.parse(r.authors || "[]").length },
+    { id: "no-language", title: "No language", hint: "Books with no language can't be found under Languages, and right-to-left books turn pages the wrong way.", fix: "language", test: (r) => !(r.language ?? "").trim() },
+    { id: "odd-language", title: "Language not recognised", hint: "The language is written in a way the library doesn't know (a typo, perhaps), so it shows as its own entry under Languages.", fix: "language", test: (r) => !!(r.language ?? "").trim() && (languageKey(r.language) ?? "").startsWith("x:") },
+    { id: "uncategorized", title: "Not in any category", hint: "These only appear under Uncategorized.", fix: "category", test: (r) => !r.cats },
+    { id: "series-no-number", title: "In a series, but no volume number", hint: "Volumes without numbers can't be put in order.", test: (r) => !!(r.series ?? "").trim() && r.series_index == null },
+    { id: "filename-title", title: "Title looks like a file name", hint: "Titles with underscores or a file ending usually came from the file's name, not the book.", test: (r) => LOOKS_LIKE_FILENAME.test(r.title) },
+    { id: "no-description", title: "No description", hint: "Optional, but it helps people choose.", test: (r) => !(r.description ?? "").trim() },
+  ];
+  const checks = defs.map((d) => {
+    const hits = results.filter(d.test);
+    return { id: d.id, title: d.title, hint: d.hint, fix: d.fix ?? null, count: hits.length, books: hits.slice(0, 200).map(row) };
+  });
+  const duplicates = findDuplicateGroups(results.map((r) => ({ ...r, who: undefined }))).length;
+  return c.json({ total: results.length, checks, duplicates, pending });
 });
 
 // ---- storage usage (admin dashboard) ----

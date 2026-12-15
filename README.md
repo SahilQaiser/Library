@@ -13,6 +13,7 @@ A private, self-hosted ebook library that runs on Cloudflare (Workers + D1 + R2)
 - **Bulk edit** (admins, and uploaders for their own books): in select mode on All books, **Edit details…** changes many books at once: who can see them (admins only), authors (add or replace), series (with automatic volume numbers in the order shown) and language. Only the fields you fill in change.
 - **Browse by language:** a Languages section lists each language with a count. "ur", "Urdu" and "ur-PK" count as one.
 - **Continue shortcut:** a series you have started shows "Continue · Vol. N", which opens the volume you were reading, or the next unfinished one.
+- **Library health** (admins, account menu → Library health): lists books with no cover, author, language or description, an unrecognised language, no category, a series without a volume number, or a title that looks like a file name, plus counts of possible duplicates and unfinished uploads. For authors, language and category you can tick books and fix them all at once.
 - **Duplicate finder** (admins, account menu → Duplicates): finds the same book uploaded twice in different files (same title and an overlapping author, never different volumes of a series), and lets you keep one.
 - **Book requests:** members ask for a book they can't find; admins mark it added or decline it. A badge on the nav link shows how many are waiting.
 

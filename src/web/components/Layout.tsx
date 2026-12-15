@@ -98,7 +98,8 @@ export default function Layout() {
                     <Link to="/admin/categories" className={item} onClick={close}><Ic d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L2 12V2h10l8.6 8.6a2 2 0 010 2.8zM7 7h.01" />Categories</Link>
                     <Link to="/admin/activity" className={item} onClick={close}><Ic d="M22 12h-4l-3 9L9 3l-3 9H2" />Activity</Link>
                     <Link to="/admin/duplicates" className={item} onClick={close}><Ic d="M8 4H6a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2v-2M10 8h8a2 2 0 012 2v8a2 2 0 01-2 2h-8a2 2 0 01-2-2v-8a2 2 0 012-2z" />Duplicates</Link>
-<Link to="/admin/storage" className={item} onClick={close}><Ic d="M3 5c0-1.1 4-2 9-2s9 .9 9 2-4 2-9 2-9-.9-9-2zm0 0v14c0 1.1 4 2 9 2s9-.9 9-2V5M3 12c0 1.1 4 2 9 2s9-.9 9-2" />Storage</Link>
+<Link to="/admin/health" className={item} onClick={close}><Ic d="M20.8 4.6a5.5 5.5 0 00-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 00-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 000-7.8z" />Library health</Link>
+                  <Link to="/admin/storage" className={item} onClick={close}><Ic d="M3 5c0-1.1 4-2 9-2s9 .9 9 2-4 2-9 2-9-.9-9-2zm0 0v14c0 1.1 4 2 9 2s9-.9 9-2V5M3 12c0 1.1 4 2 9 2s9-.9 9-2" />Storage</Link>
                   </>
                 )}
               </Menu></div>
@@ -127,7 +128,8 @@ export default function Layout() {
                       <Link to="/admin/categories" className={`${item} sm:hidden`} onClick={close}><Ic d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L2 12V2h10l8.6 8.6a2 2 0 010 2.8zM7 7h.01" />Categories</Link>
                       <Link to="/admin/activity" className={`${item} sm:hidden`} onClick={close}><Ic d="M22 12h-4l-3 9L9 3l-3 9H2" />Activity</Link>
                       <Link to="/admin/duplicates" className={`${item} sm:hidden`} onClick={close}><Ic d="M8 4H6a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2v-2M10 8h8a2 2 0 012 2v8a2 2 0 01-2 2h-8a2 2 0 01-2-2v-8a2 2 0 012-2z" />Duplicates</Link>
-<Link to="/admin/storage" className={`${item} sm:hidden`} onClick={close}><Ic d="M3 5c0-1.1 4-2 9-2s9 .9 9 2-4 2-9 2-9-.9-9-2zm0 0v14c0 1.1 4 2 9 2s9-.9 9-2V5M3 12c0 1.1 4 2 9 2s9-.9 9-2" />Storage</Link>
+<Link to="/admin/health" className={`${item} sm:hidden`} onClick={close}><Ic d="M20.8 4.6a5.5 5.5 0 00-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 00-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 000-7.8z" />Library health</Link>
+                  <Link to="/admin/storage" className={`${item} sm:hidden`} onClick={close}><Ic d="M3 5c0-1.1 4-2 9-2s9 .9 9 2-4 2-9 2-9-.9-9-2zm0 0v14c0 1.1 4 2 9 2s9-.9 9-2V5M3 12c0 1.1 4 2 9 2s9-.9 9-2" />Storage</Link>
                     </>
                   )}
                   <div className={heading}>Account</div>
