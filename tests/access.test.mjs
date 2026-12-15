@@ -944,3 +944,14 @@ test("highlight of the day: mine only, only books I can open, steady through the
   assert.equal((await get(null, "/api/highlights/daily?day=2026-12-15")).status, 401);
   await db.prepare("DELETE FROM highlights WHERE id LIKE 'hd-%'").run();
 });
+
+test("discover: random unread books, never ones I can't see or have started", async () => {
+  const ids = async (who) => (await (await get(who, "/api/books/discover")).json()).books.map((b) => b.id);
+  const body = await assertNoLeak(await get("member", "/api/books/discover"), BOOKS.prem, BOOKS.priv, BOOKS.draft);
+  assert.ok(body.includes(BOOKS.pub.id), "an unread public book is offered");
+  await db.prepare("INSERT INTO progress (user_id, book_id, locator, percent, updated_at) VALUES (?,?,?,?,?)").bind(USERS.member.id, BOOKS.pub.id, "x", 0.1, T).run();
+  assert.ok(!(await ids("member")).includes(BOOKS.pub.id), "a book I've started is not offered");
+  assert.ok((await ids("admin")).includes(BOOKS.pub.id), "but it is still offered to others");
+  await db.prepare("DELETE FROM progress WHERE user_id = ? AND book_id = ?").bind(USERS.member.id, BOOKS.pub.id).run();
+  assert.equal((await get(null, "/api/books/discover")).status, 401);
+});

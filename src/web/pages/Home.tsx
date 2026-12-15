@@ -4,6 +4,8 @@ import { api } from "../lib/api";
 import { flushReadingTime } from "../lib/readingTime";
 import { HL_COLORS, type Highlight } from "../lib/highlights";
 import { Ring } from "./Stats";
+import BookCard from "../components/BookCard";
+import type { Book } from "../lib/api";
 
 const MIN_ACTIVE = 60; // seconds of reading that make a day count towards a streak
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -119,7 +121,26 @@ function HighlightOfTheDay() {
   );
 }
 
-/** A small home page: your reading streak, reading goal and one of your highlights for the day. */
+function Discover() {
+  const q = useQuery({ queryKey: ["discover"], queryFn: () => api<{ books: Book[] }>("/api/books/discover"), staleTime: 5 * 60_000 });
+  const books = q.data?.books ?? [];
+  if (q.isSuccess && !books.length) return null; // nothing unread left: no strip
+  return (
+    <section aria-label="Discover something new">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 className="font-serif text-lg font-bold">Discover something new</h2>
+        <button className="text-sm text-link hover:underline disabled:opacity-50" disabled={q.isFetching} onClick={() => void q.refetch()}>{q.isFetching ? "Shuffling…" : "Shuffle"}</button>
+      </div>
+      {q.isLoading && <p className="text-muted">Loading…</p>}
+      {q.isError && <p role="alert" className="text-sm text-muted">Couldn’t load suggestions. Check your connection.</p>}
+      <div className="-mx-5 flex gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:px-0">
+        {books.map((b) => <div key={b.id} className="w-32 shrink-0 sm:w-36"><BookCard book={b} /></div>)}
+      </div>
+    </section>
+  );
+}
+
+/** A small home page: your reading streak, reading goal, a highlight for the day and books to discover. */
 export default function Home() {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
@@ -137,6 +158,7 @@ export default function Home() {
         <GoalRing />
         <HighlightOfTheDay />
       </div>
+      <Discover />
     </div>
   );
 }

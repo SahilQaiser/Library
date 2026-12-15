@@ -95,6 +95,18 @@ books.get("/new", async (c) => {
   return c.json({ books: results.map(shape), count: n?.n ?? 0, since: seen });
 });
 
+/** A few random books I haven't started (no reading position, no reading time), only ones I can see. */
+books.get("/discover", async (c) => {
+  const me = c.get("user");
+  const acc = canSeeSql(me, "books");
+  const { results } = await c.env.DB.prepare(
+    `SELECT ${COLS} FROM books WHERE status = 'ready' AND ${acc.sql}
+       AND id NOT IN (SELECT book_id FROM progress WHERE user_id = ?) AND id NOT IN (SELECT book_id FROM reading_time WHERE user_id = ?)
+     ORDER BY RANDOM() LIMIT 12`,
+  ).bind(...acc.args, me.id, me.id).all();
+  return c.json({ books: results.map(shape) });
+});
+
 /** "I've seen what's new": the next visit starts from now. */
 books.post("/new/seen", async (c) => {
   await c.env.DB.prepare("UPDATE users SET library_seen_at = ? WHERE id = ?").bind(now(), c.get("user").id).run();
