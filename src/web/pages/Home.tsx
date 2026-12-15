@@ -3,17 +3,26 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { flushReadingTime } from "../lib/readingTime";
 import { HL_COLORS, type Highlight } from "../lib/highlights";
+import { Ring } from "./Stats";
 
 const MIN_ACTIVE = 60; // seconds of reading that make a day count towards a streak
 const pad = (n: number) => String(n).padStart(2, "0");
 const keyOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 
-interface Stats { days: { day: string; seconds: number }[] }
+interface Stats { days: { day: string; seconds: number }[]; finished: { thisYear: number } }
+interface Goal { year: number; books: number | null; dailyMinutes: number | null }
 type Daily = { highlight: (Highlight & { bookTitle: string; bookAuthors: string[] }) | null };
 
+const yearStart = () => Math.floor(new Date(new Date().getFullYear(), 0, 1).getTime() / 1000);
+/** Same key and request as the Stats page, so the two share one answer. */
+function useStats() {
+  const ys = yearStart();
+  return useQuery({ queryKey: ["stats", ys], queryFn: async () => { await flushReadingTime(); return api<Stats>(`/api/stats?yearStart=${ys}`); } });
+}
+
 function Streak() {
-  const q = useQuery({ queryKey: ["stats-home"], queryFn: async () => { await flushReadingTime(); return api<Stats>("/api/stats?yearStart=0"); } });
+  const q = useStats();
   if (q.isLoading) return <div className="card p-5 text-muted">Loading…</div>;
   if (q.isError || !q.data) return <div className="card p-5 text-sm text-muted" role="alert">Couldn’t load your streak. Check your connection.</div>;
   const secs = new Map(q.data.days.map((d) => [d.day, d.seconds]));
@@ -50,6 +59,40 @@ function Streak() {
   );
 }
 
+function GoalRing() {
+  const year = new Date().getFullYear();
+  const stats = useStats();
+  const goal = useQuery({ queryKey: ["goal", year], queryFn: () => api<Goal>(`/api/stats/goal?year=${year}`) });
+  const g = goal.data;
+  const secs = new Map((stats.data?.days ?? []).map((d) => [d.day, d.seconds]));
+  const todaySeconds = secs.get(keyOf(new Date())) ?? 0;
+  const finished = stats.data?.finished.thisYear ?? 0;
+  const dailyGoal = (g?.dailyMinutes ?? 0) * 60;
+  const elapsed = Math.min(1, Math.max(0, (Date.now() - new Date(year, 0, 1).getTime()) / (new Date(year + 1, 0, 1).getTime() - new Date(year, 0, 1).getTime())));
+  let pace = "";
+  if (g?.books) {
+    const diff = finished - g.books * elapsed;
+    pace = finished >= g.books ? "Goal reached 🎉" : Math.abs(diff) < 0.5 ? "Right on track" : diff > 0 ? `${Math.floor(diff)} ahead of pace` : `${Math.ceil(-diff)} behind pace`;
+  }
+  return (
+    <div className="card p-5">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-muted">Your {year} goal</h2>
+        {!goal.isLoading && <Link to="/stats" className="text-sm text-link hover:underline">{g?.books || g?.dailyMinutes ? "Change" : "Set a goal"}</Link>}
+      </div>
+      {(goal.isLoading || stats.isLoading) && <p className="mt-3 text-muted">Loading…</p>}
+      {(goal.isError || stats.isError) && <p role="alert" className="mt-3 text-sm text-muted">Couldn’t load your goal. Check your connection.</p>}
+      {g && stats.data && !g.books && !g.dailyMinutes && <p className="mt-3 text-sm text-muted">Pick a number of books to finish this year, or minutes to read each day, and see how you’re doing.</p>}
+      {g && stats.data && (!!g.books || !!g.dailyMinutes) && (
+        <div className="mt-4 space-y-4">
+          {!!g.books && <Ring fraction={finished / g.books} label="Books" value={`${finished} of ${g.books}`} sub={pace} />}
+          {!!g.dailyMinutes && <Ring fraction={todaySeconds / dailyGoal} label="Today" value={`${Math.floor(todaySeconds / 60)} of ${g.dailyMinutes} min`} sub="Minutes read today" />}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function HighlightOfTheDay() {
   const day = keyOf(new Date());
   const q = useQuery({ queryKey: ["highlight-daily", day], queryFn: () => api<Daily>(`/api/highlights/daily?day=${day}`) });
@@ -76,13 +119,14 @@ function HighlightOfTheDay() {
   );
 }
 
-/** A small home page: your reading streak and one of your highlights for the day. */
+/** A small home page: your reading streak, reading goal and one of your highlights for the day. */
 export default function Home() {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Home</h1>
       <div className="grid gap-5 sm:grid-cols-2">
         <Streak />
+        <GoalRing />
         <HighlightOfTheDay />
       </div>
     </div>

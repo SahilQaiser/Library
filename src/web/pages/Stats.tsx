@@ -33,7 +33,7 @@ function dur(sec: number) {
 
 const num = (n: number) => Math.round(n).toLocaleString();
 
-function Ring({ fraction, label, value, sub }: { fraction: number; label: string; value: string; sub: string }) {
+export function Ring({ fraction, label, value, sub }: { fraction: number; label: string; value: string; sub: string }) {
   const f = Math.max(0, Math.min(1, fraction)), r = 34, c = 2 * Math.PI * r;
   return (
     <div className="flex items-center gap-4">
