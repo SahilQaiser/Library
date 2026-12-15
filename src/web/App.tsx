@@ -13,6 +13,9 @@ import Storage from "./pages/Storage";
 import Duplicates from "./pages/Duplicates";
 import Notes from "./pages/Notes";
 import Health from "./pages/Health";
+import Join from "./pages/Join";
+import Popular from "./pages/Popular";
+import Year from "./pages/Year";
 import Requests from "./pages/Requests";
 import Offline from "./pages/Offline";
 import Settings from "./pages/Settings";
@@ -51,6 +54,7 @@ export default function App() {
       <AppLock />
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/join/:token" element={<Join />} />
         <Route path="/change-password" element={<ChangePassword />} />
         <Route element={<Protected />}>
           <Route path="/read/:id" element={<Reader />} />
@@ -63,6 +67,7 @@ export default function App() {
             <Route path="/sessions" element={<Sessions />} />
             <Route path="/stats" element={<Stats />} />
             <Route path="/notes" element={<Notes />} />
+            <Route path="/year" element={<Year />} />
             <Route path="/requests" element={<Requests />} />
             <Route element={<Protected uploader />}>
               <Route path="/upload" element={<Upload />} />
@@ -72,6 +77,7 @@ export default function App() {
               <Route path="/admin/users" element={<Users />} />
               <Route path="/admin/storage" element={<Storage />} />
               <Route path="/admin/health" element={<Health />} />
+              <Route path="/admin/popular" element={<Popular />} />
               <Route path="/admin/duplicates" element={<Duplicates />} />
               <Route path="/admin/categories" element={<Categories />} />
               <Route path="/admin/activity" element={<Activity />} />

@@ -21,10 +21,13 @@ A private, self-hosted ebook library that runs on Cloudflare (Workers + D1 + R2)
 - EPUB, MOBI/AZW3 and PDF in one reader with themes, fonts, margins, page-turn animation, a table of contents, page numbers, bookmarks, and a progress bar you can drag.
 - **Search inside the book** (ebooks and PDFs).
 - **Highlights and notes** in four colours, for ebooks and PDFs, private to each person. The **Notes & highlights** page (account menu) lists every one across all your books, searchable and filterable by colour or "with a note"; tap one to open the book at that spot.
-- **Ratings:** give a book 1 to 5 stars and a private note to yourself. Sort the library by your rating or filter to 3, 4 or 5 stars and up. Admins can mark books **Recommended**, shown as a row at the top of everyone's main page.
+- **Ratings:** give a book 1 to 5 stars and a note to yourself, private unless you tick "Share my rating and note", when other readers see the average and your note under your name (never your email); admins can take a shared note down. Sort the library by your rating or filter to 3, 4 or 5 stars and up. Admins can mark books **Recommended**, shown as a row at the top of everyone's main page.
 - **Settings follow you:** dark mode, the reader's display settings (theme, font, size, scan clean-up and so on), grid or list view, grouped volumes, the stats measure, and which scans are shown as single pages are saved to your account and applied on every device you sign in on. The newest change wins. The PIN lock and saved-for-offline books stay on each device.
 - Reading progress syncs across devices, and can be reset per book. **Mark as read** records a book you read in print or long ago (and takes it off Want to read).
 - **Right-to-left books** (Arabic, Urdu, Kashmiri, Persian, Hebrew and others) turn pages the other way for taps, swipes, arrow keys and the seek bar. The direction comes from the language set on the book, or from the text itself; scanned PDFs follow the language you set.
+- **New since your last visit:** a row of books added since you last looked (never your own uploads, never ones you can't see).
+- **Your year in reading** (from the stats page): books finished, time, pages, busiest month, top books and a picture you can save.
+- **What people read** (admins): most-read books and books nobody has opened, as counts only, never who read what.
 - **Reading goal:** set books to finish this year and/or minutes to read each day; the stats page shows progress rings and whether you are ahead of or behind pace.
 - **Reading stats and streaks** (account menu → Reading stats): current and longest streak, books finished, a 30-day chart and your most-read books, measured by **time**, **pages**, **words** or **sentences** (a toggle at the top). Time counts only while the page is open and you are active. Pages, words and sentences count what you reach by turning forward onto new ground; jumping around or re-reading in one sitting doesn't add. Scanned PDFs have no text, so they count pages only. Numbers are stored per day and book.
 
@@ -42,7 +45,7 @@ A private, self-hosted ebook library that runs on Cloudflare (Workers + D1 + R2)
 
 **Access and accounts**
 - Every book is **public**, **premium-only** or **private** (admins plus people you pick). Restricted books are invisible, not merely locked: they never appear in lists, search, counts, categories, bundles or downloads.
-- Admins manage users (add, reset password, change role, disable), premium status and who may upload, and see storage use against the Cloudflare free-plan limits.
+- Admins manage users (add, reset password, change role, disable), premium status and who may upload, and can make **invite links**: a one-time link (valid 1 to 30 days) that lets a person join and choose their own name, email and password. Only a hash of the link is stored. and see storage use against the Cloudflare free-plan limits.
 - **Devices & sign-ins** (account menu): see where you are signed in, **rename** each device ("My Android"), sign any of them out, and get an in-app alert when a new device signs in or a wrong password is tried. The place shown is a rough guess (country and city) from the network; IP addresses are never stored.
 - **Activity log** (admins, account menu → Activity): who changed what (books, users, categories, bundles, covers, requests) and recent sign-ins, kept for a year.
 - **Install as an app:** a banner offers it where the browser supports it, with step-by-step help on iPhone and iPad.

@@ -582,7 +582,7 @@ test("ratings: private to you, only on books you can open, sort and filter by th
   assert.equal((await put("member", BOOKS.priv.id, { stars: 5 })).status, 404, "a book you can't open can't be rated");
   assert.equal((await put("member", BOOKS.pub.id, { stars: 6 })).status, 400);
   assert.equal((await put("member", BOOKS.pub.id, { stars: 4, review: "  Lovely.  " })).status, 200);
-  assert.deepEqual((await (await get("member", `/api/ratings/${BOOKS.pub.id}`)).json()).rating, { stars: 4, review: "Lovely." });
+  assert.deepEqual((await (await get("member", `/api/ratings/${BOOKS.pub.id}`)).json()).rating, { stars: 4, review: "Lovely.", shared: false });
   assert.equal((await (await get("admin", `/api/ratings/${BOOKS.pub.id}`)).json()).rating, null, "nobody else sees it");
   const list = async (who, q) => (await (await get(who, `/api/books?${q}`)).json()).books;
   assert.equal((await list("member", "")).find((b) => b.id === BOOKS.pub.id).myRating, 4);
@@ -684,6 +684,109 @@ test("settings that follow you: yours only, newest wins, only known keys", async
   await put("member", { theme: { v: null, t: t0 + 2000 } });
   assert.equal((await read("member")).theme.v, null, "clearing is a change too");
   await db.prepare("DELETE FROM user_prefs").run();
+});
+
+test("invite links: admin makes them, one use, expire, the person picks their own password", async () => {
+  assert.equal((await send("member", "POST", "/api/admin/invites", {})).status, 403);
+  const made = await (await send("admin", "POST", "/api/admin/invites", { note: "For Sara", days: 7, role: "member", premium: true })).json();
+  assert.ok(made.token && made.token.length > 30);
+  const list = await (await get("admin", "/api/admin/invites")).json();
+  assert.equal(list.invites[0].status, "open");
+  assert.ok(!JSON.stringify(list).includes(made.token), "the link itself is never listed again");
+  const peek = await get(null, `/api/invite/${made.token}`);
+  assert.equal(peek.status, 200);
+  assert.equal((await get(null, "/api/invite/not-a-real-link")).status, 404);
+  const join = (body, token = made.token) => send(null, "POST", `/api/invite/${token}`, body);
+  assert.equal((await join({ email: "nope", password: "a-long-enough-password" })).status, 400);
+  assert.equal((await join({ email: "sara@example.test", password: "short" })).status, 400);
+  const ok = await join({ name: "Sara", email: "Sara@Example.test", password: "a-long-enough-password" });
+  assert.equal(ok.status, 201);
+  assert.ok(ok.headers.get("set-cookie")?.includes("sid="), "signed in straight away");
+  const u = await db.prepare("SELECT role, premium, can_upload, must_change_password FROM users WHERE email = 'sara@example.test'").first();
+  assert.deepEqual({ ...u }, { role: "member", premium: 1, can_upload: 0, must_change_password: 0 });
+  assert.equal((await join({ name: "Again", email: "other@example.test", password: "a-long-enough-password" })).status, 404, "works once");
+  assert.equal((await get(null, `/api/invite/${made.token}`)).status, 404);
+  const second = await (await send("admin", "POST", "/api/admin/invites", {})).json();
+  assert.equal((await join({ email: "sara@example.test", password: "a-long-enough-password" }, second.token)).status, 409, "an email already in use");
+  assert.equal((await get(null, `/api/invite/${second.token}`)).status, 200, "and the link isn't used up by that");
+  // expiry, and taking one back
+  const old = await (await send("admin", "POST", "/api/admin/invites", { days: 1 })).json();
+  await db.prepare("UPDATE invites SET expires_at = ? WHERE id = ?").bind(T - 10, old.id).run();
+  assert.equal((await get(null, `/api/invite/${old.token}`)).status, 404, "expired");
+  const gone = await (await send("admin", "POST", "/api/admin/invites", {})).json();
+  assert.equal((await send("admin", "DELETE", `/api/admin/invites/${gone.id}`)).status, 200);
+  assert.equal((await get(null, `/api/invite/${gone.token}`)).status, 404, "revoked");
+  await db.prepare("DELETE FROM users WHERE email = 'sara@example.test'").run();
+  await db.prepare("DELETE FROM invites").run();
+});
+
+test("new since your last visit: only what's new to you, never your own uploads or what you can't see", async () => {
+  await db.prepare("UPDATE users SET library_seen_at = ? WHERE id IN (?, ?)").bind(T + 1, USERS.member.id, USERS.admin.id).run();
+  const add = (id, by, vis, at) => db.prepare(
+    `INSERT INTO books (id, sha256, status, title, sort_title, authors, format, size_bytes, r2_key, uploaded_by, added_at, updated_at, visibility)
+     VALUES (?,?,'ready',?,?,'[]','epub',5,?,?,?,?,?)`).bind(id, sha(id), `Zxnew ${id}`, `zxnew ${id}`, `books/${id}`, by, at, at, vis).run();
+  await add("nw-old", null, "public", T - 500);
+  await add("nw-pub", null, "public", T + 5);
+  await add("nw-mine", USERS.member.id, "public", T + 6);
+  await add("nw-priv", null, "private", T + 7);
+  const r = await (await get("member", "/api/books/new")).json();
+  assert.deepEqual(r.books.map((b) => b.id), ["nw-pub"]);
+  assert.equal(r.count, 1);
+  assert.ok((await (await get("admin", "/api/books/new")).json()).books.some((b) => b.id === "nw-priv"), "an admin sees the private one too");
+  assert.equal((await send("member", "POST", "/api/books/new/seen")).status, 200);
+  assert.deepEqual((await (await get("member", "/api/books/new")).json()).books, [], "seen: starts again from now");
+  assert.equal((await get(null, "/api/books/new")).status, 401);
+  await db.prepare("DELETE FROM books WHERE id LIKE 'nw-%'").run();
+});
+
+test("what people read: admins only, counts and no names", async () => {
+  assert.equal((await get("member", "/api/admin/popular")).status, 403);
+  const day = new Date().toISOString().slice(0, 10);
+  await send("member", "POST", "/api/stats/ping", { entries: [{ day, bookId: BOOKS.pub.id, seconds: 600, pages: 5 }] });
+  await send("admin", "POST", "/api/stats/ping", { entries: [{ day, bookId: BOOKS.pub.id, seconds: 300 }] });
+  const r = await (await get("admin", "/api/admin/popular?days=30")).json();
+  const top = r.popular.find((b) => b.id === BOOKS.pub.id);
+  assert.equal(top.readers, 2);
+  assert.equal(top.seconds, 900);
+  assert.ok(!JSON.stringify(r).includes(USERS.member.id), "no one's identity is in it");
+  assert.ok(r.unopened.some((b) => b.id === BOOKS.prem.id), "a book nobody opened is listed");
+  assert.ok(!r.unopened.some((b) => b.id === BOOKS.pub.id));
+  await send("member", "DELETE", "/api/stats"); await send("admin", "DELETE", "/api/stats");
+});
+
+test("shared reviews: only when you choose, only for books you can open, no emails, admin can take one down", async () => {
+  const put = (who, id, body) => send(who, "PUT", `/api/ratings/${id}`, body);
+  const shared = async (who, id) => (await get(who, `/api/ratings/${id}/shared`));
+  await put("member", BOOKS.pub.id, { stars: 5, review: "Wonderful", shared: false });
+  assert.equal((await (await shared("admin", BOOKS.pub.id)).json()).count, 0, "private by default");
+  await put("member", BOOKS.pub.id, { stars: 5, review: "Wonderful", shared: true });
+  await put("admin", BOOKS.pub.id, { stars: 3, shared: true });
+  const r = await (await shared("premium", BOOKS.pub.id)).json();
+  assert.equal(r.count, 2);
+  assert.equal(r.average, 4);
+  assert.ok(r.reviews.some((x) => x.review === "Wonderful"));
+  assert.ok(!JSON.stringify(r).includes("@"), "never an email address");
+  assert.equal(r.reviews.find((x) => x.review === "Wonderful").userId, undefined, "only admins see who");
+  assert.equal((await shared("member", BOOKS.priv.id)).status, 404, "a book you can't open has no reviews for you");
+  const adminView = await (await shared("admin", BOOKS.pub.id)).json();
+  const theirs = adminView.reviews.find((x) => x.review === "Wonderful");
+  assert.equal((await send("member", "DELETE", `/api/ratings/${BOOKS.pub.id}/shared/${theirs.userId}`)).status, 403);
+  assert.equal((await send("admin", "DELETE", `/api/ratings/${BOOKS.pub.id}/shared/${theirs.userId}`)).status, 200);
+  assert.equal((await (await shared("premium", BOOKS.pub.id)).json()).reviews.some((x) => x.review === "Wonderful"), false);
+  assert.equal((await (await get("member", `/api/ratings/${BOOKS.pub.id}`)).json()).rating.review, "Wonderful", "still theirs, privately");
+  await db.prepare("DELETE FROM ratings").run();
+});
+
+test("year in reading: your own days and finished books for the year", async () => {
+  const year = new Date().getUTCFullYear();
+  const day = new Date().toISOString().slice(0, 10);
+  await send("member", "POST", "/api/stats/ping", { entries: [{ day, bookId: BOOKS.pub.id, seconds: 120, pages: 4 }] });
+  const r = await (await get("member", `/api/stats/year?year=${year}`)).json();
+  assert.equal(r.days[0].seconds, 120);
+  assert.equal(r.books[0].id, BOOKS.pub.id);
+  assert.equal((await get("member", "/api/stats/year?year=abc")).status, 400);
+  assert.equal((await (await get("admin", `/api/stats/year?year=${year}`)).json()).days.length, 0, "not shared");
+  await send("member", "DELETE", "/api/stats");
 });
 
 test("duplicate finder: admins only; same title + overlapping author, never other volumes or other authors", async () => {

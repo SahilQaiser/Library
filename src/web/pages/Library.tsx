@@ -92,6 +92,15 @@ export default function Library() {
     enabled: shelf.kind === "all",
   });
   const langs = useQuery({ queryKey: ["books", "languages"], queryFn: () => api<{ languages: { code: string; label: string; count: number }[]; unset: number }>("/api/books/languages") });
+  // books added since you last looked: fetched once per visit and then left alone (marking them seen must not make the row vanish)
+  const fresh = useQuery({ queryKey: ["new-books"], queryFn: () => api<{ books: Book[]; count: number }>("/api/books/new"), staleTime: Infinity, gcTime: Infinity, refetchOnWindowFocus: false, retry: false });
+  const [freshHidden, setFreshHidden] = useState(false);
+  const markSeen = () => { void api("/api/books/new/seen", { method: "POST" }).catch(() => {}); };
+  useEffect(() => { // having had it in front of you for a few seconds counts as seeing it
+    if (!fresh.data?.books.length) return;
+    const h = window.setTimeout(markSeen, 8000);
+    return () => clearTimeout(h);
+  }, [fresh.data]);
   const recommended = useQuery({ queryKey: ["books", "recommended"], queryFn: () => api<{ books: Book[] }>("/api/books?recommended=1&limit=20&sort=added") });
   const cats = useQuery({ queryKey: ["categories"], queryFn: () => api<{ categories: Category[]; uncategorized: number }>("/api/categories") });
   const bundlesQ = useQuery({ queryKey: ["bundles"], queryFn: () => api<{ bundles: BundleEntry[] }>("/api/bundles") });
@@ -336,6 +345,22 @@ export default function Library() {
         )}
 
         <section>
+          {shelf.kind === "all" && !q && !category && !language && !uploader && !rating && !freshHidden && !!fresh.data?.books.length && (
+            <div className="mb-8" aria-label="New since your last visit">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h2 className="font-serif text-lg font-bold">New since your last visit <span className="text-sm font-normal text-muted">({fresh.data.count})</span></h2>
+                <button className="text-sm text-muted hover:underline" onClick={() => { markSeen(); setFreshHidden(true); }}>Dismiss ✕</button>
+              </div>
+              <div className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 pb-1 sm:-mx-0 sm:px-0">
+                {fresh.data.books.map((b) => (
+                  <Link key={b.id} to={`/book/${b.id}`} className="block w-24 shrink-0 sm:w-28" title={b.title}>
+                    <div className="relative"><Cover book={b} /><span className="absolute left-1.5 top-1.5 rounded bg-accent px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">New</span></div>
+                    <div className="mt-1.5 line-clamp-2 text-xs font-medium leading-snug" dir="auto">{b.title}</div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
           {shelf.kind === "all" && !q && !category && !language && !uploader && !rating && !!recommended.data?.books.length && (
             <div className="mb-8" aria-label="Recommended">
               <h2 className="mb-3 font-serif text-lg font-bold">Recommended</h2>

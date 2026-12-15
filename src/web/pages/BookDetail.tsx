@@ -10,6 +10,7 @@ import AccessPanel from "../components/AccessPanel";
 import OfflineButton from "../components/OfflineButton";
 import BookEditor from "../components/BookEditor";
 import Rating from "../components/Rating";
+import Reviews from "../components/Reviews";
 import { bundleHref } from "../components/BundleCard";
 
 const stripHtml = (h: string) => new DOMParser().parseFromString(h, "text/html").body.textContent ?? "";
@@ -175,6 +176,7 @@ export default function BookDetail() {
           </dl>
 
           <Rating bookId={b.id} />
+          <Reviews bookId={b.id} />
 
           {user?.role === "admin" && (
             <div className="mt-6">

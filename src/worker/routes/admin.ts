@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { hashPassword } from "../auth/password";
-import { now } from "../auth/session";
+import { now, sha256Hex } from "../auth/session";
 import { requireAdmin, requireReady } from "../auth/middleware";
 import { MIN_PASSWORD } from "./auth";
 import { labelOf, logActivity } from "../activity";
@@ -88,6 +88,63 @@ admin.post("/users/:id/reset-password", async (c) => {
   await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
   void logActivity(c, "user.reset_password", { type: "user", id, label: await labelOf(c, "users", id) });
   return c.json({ ok: true });
+});
+
+// ---- invite links ----
+admin.get("/invites", async (c) => {
+  const t = now();
+  const { results } = await c.env.DB.prepare(
+    `SELECT i.id, i.note, i.role, i.premium, i.can_upload, i.created_at, i.expires_at, i.used_at, u.email AS used_by_email, u.name AS used_by_name
+       FROM invites i LEFT JOIN users u ON u.id = i.used_by WHERE i.used_at IS NOT NULL OR i.expires_at > ? ORDER BY i.created_at DESC LIMIT 100`,
+  ).bind(t - 30 * 24 * 3600).all<any>();
+  return c.json({ invites: results.map((r) => ({
+    id: r.id, note: r.note, role: r.role, premium: !!r.premium, canUpload: !!r.can_upload, createdAt: r.created_at, expiresAt: r.expires_at,
+    status: r.used_at ? "used" : r.expires_at <= t ? "expired" : "open", usedAt: r.used_at, usedBy: r.used_by_name || r.used_by_email || null,
+  })) });
+});
+
+admin.post("/invites", async (c) => {
+  const b = await c.req.json<{ note?: string; role?: string; premium?: boolean; canUpload?: boolean; days?: number }>().catch(() => ({}) as any);
+  const days = Math.min(Math.max(Math.floor(Number(b.days)) || 7, 1), 30);
+  const raw = crypto.getRandomValues(new Uint8Array(32));
+  const token = btoa(String.fromCharCode(...raw)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const id = crypto.randomUUID(), t = now();
+  const note = String(b.note ?? "").trim().slice(0, 100) || null;
+  await c.env.DB.prepare("INSERT INTO invites (id, token_hash, note, role, premium, can_upload, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?)")
+    .bind(id, await sha256Hex(token), note, b.role === "admin" ? "admin" : "member", b.premium ? 1 : 0, b.canUpload ? 1 : 0, c.get("user").id, t, t + days * 24 * 3600).run();
+  void logActivity(c, "user.invite", { type: "user", id: null, label: note ?? "an invite link" }, `${b.role === "admin" ? "admin" : "member"}, ${days} day${days === 1 ? "" : "s"}`);
+  return c.json({ id, token, expiresAt: t + days * 24 * 3600 }, 201); // the link can't be shown again: only its hash is kept
+});
+
+admin.delete("/invites/:id", async (c) => {
+  await c.env.DB.prepare("DELETE FROM invites WHERE id = ? AND used_at IS NULL").bind(c.req.param("id")).run();
+  return c.json({ ok: true });
+});
+
+// ---- what people read: counts only, never who read what ----
+admin.get("/popular", async (c) => {
+  const days = c.req.query("days") === "all" ? 0 : Math.min(Math.max(Math.floor(Number(c.req.query("days"))) || 30, 1), 365);
+  const since = days ? new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10) : "0000-00-00";
+  const { results: read } = await c.env.DB.prepare(
+    `SELECT b.id, b.title, b.authors, COUNT(DISTINCT r.user_id) AS readers, SUM(r.seconds) AS seconds
+       FROM reading_time r JOIN books b ON b.id = r.book_id WHERE b.status = 'ready' AND r.day >= ? GROUP BY b.id ORDER BY readers DESC, seconds DESC LIMIT 25`,
+  ).bind(since).all<any>();
+  const { results: never } = await c.env.DB.prepare(
+    `SELECT b.id, b.title, b.authors, b.added_at FROM books b
+      WHERE b.status = 'ready' AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.book_id = b.id) AND NOT EXISTS (SELECT 1 FROM reading_time r WHERE r.book_id = b.id)
+      ORDER BY b.added_at ASC LIMIT 100`,
+  ).all<any>();
+  const totals = await c.env.DB.prepare(
+    `SELECT COUNT(DISTINCT user_id) AS readers, COALESCE(SUM(seconds), 0) AS seconds, COALESCE(SUM(pages), 0) AS pages FROM reading_time WHERE day >= ?`,
+  ).bind(since).first<any>();
+  const finished = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM progress p JOIN books b ON b.id = p.book_id WHERE b.status = 'ready' AND p.percent >= 0.98 AND p.updated_at >= ?")
+    .bind(days ? Math.floor(Date.now() / 1000) - days * 86400 : 0).first<{ n: number }>();
+  const shape = (r: any) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[] });
+  return c.json({
+    days: days || null, readers: totals?.readers ?? 0, seconds: totals?.seconds ?? 0, pages: totals?.pages ?? 0, finished: finished?.n ?? 0,
+    popular: read.map((r) => ({ ...shape(r), readers: r.readers, seconds: r.seconds })),
+    unopened: never.map((r) => ({ ...shape(r), addedAt: r.added_at })),
+  });
 });
 
 // ---- activity log: what people changed, and who signed in ----

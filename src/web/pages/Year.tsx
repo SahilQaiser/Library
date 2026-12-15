@@ -1,0 +1,147 @@
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../lib/api";
+
+interface Day { day: string; seconds: number; pages: number; words: number; sentences: number }
+interface BookRow { id: string; title: string; authors: string[] }
+interface Data { year: number; days: Day[]; books: (BookRow & { seconds: number; pages: number })[]; finished: (BookRow & { at: number })[] }
+
+const MIN_ACTIVE = 60; // seconds that make a day count towards a streak
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const hours = (s: number) => (s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(s >= 36000 ? 0 : 1)} h`);
+
+/** Draw the year as a picture you can save and share. */
+function poster(year: number, s: { finished: number; seconds: number; pages: number; streak: number; top: string | null; busiest: string | null }): Promise<Blob | null> {
+  const W = 1080, H = 1350;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d")!;
+  const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, "#1f5d44"); g.addColorStop(1, "#16352b");
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.textAlign = "center"; x.fillStyle = "#f4efe3";
+  x.font = "bold 40px Georgia, serif"; x.globalAlpha = 0.75; x.fillText("MY YEAR IN READING", W / 2, 150); x.globalAlpha = 1;
+  x.font = "bold 220px Georgia, serif"; x.fillText(String(year), W / 2, 360);
+  const big = (n: string, label: string, cx: number, cy: number) => {
+    x.font = "bold 150px Georgia, serif"; x.fillStyle = "#fff"; x.fillText(n, cx, cy);
+    x.font = "34px Georgia, serif"; x.fillStyle = "#cfe3d8"; x.fillText(label, cx, cy + 66);
+  };
+  big(String(s.finished), s.finished === 1 ? "book finished" : "books finished", W / 2, 600);
+  big(hours(s.seconds).replace(" h", "").replace(" min", ""), s.seconds < 3600 ? "minutes read" : "hours read", W / 4, 860);
+  big(s.pages.toLocaleString(), "pages turned", (3 * W) / 4, 860);
+  x.font = "bold 44px Georgia, serif"; x.fillStyle = "#f4efe3";
+  x.fillText(`${s.streak}-day longest streak`, W / 2, 1040);
+  x.font = "32px Georgia, serif"; x.fillStyle = "#cfe3d8";
+  const clip = (t: string) => (t.length > 44 ? t.slice(0, 43) + "…" : t);
+  if (s.top) x.fillText(`Most read: ${clip(s.top)}`, W / 2, 1110);
+  if (s.busiest) x.fillText(`Busiest month: ${s.busiest}`, W / 2, 1160);
+  x.font = "28px Georgia, serif"; x.globalAlpha = 0.6; x.fillText("Library", W / 2, 1290);
+  return new Promise((res) => c.toBlob(res, "image/png"));
+}
+
+/** A look back at a year of reading. */
+export default function Year() {
+  const now = new Date().getFullYear();
+  const [year, setYear] = useState(now);
+  const q = useQuery({ queryKey: ["year", year], queryFn: () => api<Data>(`/api/stats/year?year=${year}`) });
+  const m = useMemo(() => {
+    const days = q.data?.days ?? [];
+    const sum = (f: (d: Day) => number) => days.reduce((a, d) => a + f(d), 0);
+    const byMonth = Array.from({ length: 12 }, () => 0);
+    for (const d of days) byMonth[Number(d.day.slice(5, 7)) - 1]! += d.seconds;
+    const active = days.filter((d) => d.seconds >= MIN_ACTIVE).map((d) => d.day).sort();
+    let best = 0, run = 0, prev: Date | null = null;
+    for (const k of active) {
+      const dt = new Date(`${k}T12:00:00`);
+      run = prev && Math.round((dt.getTime() - prev.getTime()) / 86400000) === 1 ? run + 1 : 1;
+      best = Math.max(best, run); prev = dt;
+    }
+    const maxMonth = Math.max(...byMonth);
+    const bestDay = [...days].sort((a, b) => b.seconds - a.seconds)[0];
+    return { seconds: sum((d) => d.seconds), pages: sum((d) => d.pages), words: sum((d) => d.words), activeDays: active.length, byMonth, maxMonth, busiest: maxMonth > 0 ? MONTHS[byMonth.indexOf(maxMonth)]! : null, streak: best, bestDay };
+  }, [q.data]);
+  const [saving, setSaving] = useState(false);
+
+  if (q.isLoading) return <p className="text-muted">Loading…</p>;
+  if (q.isError || !q.data) return <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load your year. Check your connection.</p>;
+  const d = q.data;
+  const empty = m.seconds === 0 && d.finished.length === 0;
+  const tile = (label: string, value: string, note?: string) => <div className="card p-4"><div className="text-xs font-medium uppercase tracking-wide text-muted">{label}</div><div className="mt-1 font-serif text-2xl font-bold tabular-nums">{value}</div>{note && <div className="mt-0.5 text-xs text-muted">{note}</div>}</div>;
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const blob = await poster(year, { finished: d.finished.length, seconds: m.seconds, pages: m.pages, streak: m.streak, top: d.books[0]?.title ?? null, busiest: m.busiest });
+      if (!blob) return;
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `my-${year}-in-reading.png`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } finally { setSaving(false); }
+  };
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <div>
+          <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Your {year} in reading</h1>
+          <p className="mt-1 text-sm text-muted">Only you can see this. <Link to="/stats" className="text-link hover:underline">Back to reading stats</Link></p>
+        </div>
+        <div className="ml-auto inline-flex overflow-hidden rounded-md border border-line text-sm" role="group" aria-label="Year">
+          {[now, now - 1].map((y, i) => <button key={y} aria-pressed={year === y} onClick={() => setYear(y)} className={`px-3.5 py-2 ${i ? "border-l border-line" : ""} ${year === y ? "bg-sunken font-semibold" : "hover:bg-sunken"}`}>{y}</button>)}
+        </div>
+      </div>
+
+      {empty ? <div className="card px-6 py-12 text-center text-muted">Nothing recorded for {year}. Reading you do from now on shows up here.</div> : (
+        <>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {tile("Books finished", String(d.finished.length))}
+            {tile("Time read", hours(m.seconds), `${m.activeDays} reading day${m.activeDays === 1 ? "" : "s"}`)}
+            {tile("Pages turned", m.pages.toLocaleString())}
+            {tile("Longest streak", `${m.streak} day${m.streak === 1 ? "" : "s"}`)}
+          </div>
+
+          <section className="card p-4">
+            <h2 className="font-serif text-lg font-bold">Month by month</h2>
+            <div className="mt-4 flex h-36 items-end gap-2 border-b border-line" role="img" aria-label={`Time read each month of ${year}. Busiest: ${m.busiest ?? "none"}.`}>
+              {m.byMonth.map((s, i) => (
+                <div key={i} className="flex h-full min-w-0 flex-1 items-end" title={`${MONTHS[i]}: ${hours(s)}`}>
+                  <div className={`w-full rounded-t-[3px] ${MONTHS[i] === m.busiest ? "bg-accent" : "bg-accent/45"}`} style={{ height: `${s ? Math.max(3, (s / m.maxMonth) * 100) : 0}%` }} />
+                </div>
+              ))}
+            </div>
+            <div className="mt-1 flex gap-2 text-[11px] text-muted">{MONTHS.map((n) => <span key={n} className="min-w-0 flex-1 text-center">{n}</span>)}</div>
+            {m.busiest && <p className="mt-3 text-sm text-muted">Busiest month: <strong className="text-ink">{m.busiest}</strong>{m.bestDay ? <> · best day {new Date(`${m.bestDay.day}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long" })} ({hours(m.bestDay.seconds)})</> : null}</p>}
+          </section>
+
+          {d.books.length > 0 && (
+            <section>
+              <h2 className="border-b border-line pb-2 font-serif text-lg font-bold">Most read</h2>
+              <ol className="card mt-3 divide-y divide-line overflow-hidden">
+                {d.books.slice(0, 3).map((b, i) => (
+                  <li key={b.id} className="flex items-center gap-3 px-4 py-3">
+                    <span className="w-5 text-sm tabular-nums text-muted">{i + 1}</span>
+                    <div className="min-w-0 flex-1"><Link to={`/book/${b.id}`} dir="auto" className="line-clamp-1 font-medium text-link hover:underline">{b.title}</Link><div dir="auto" className="line-clamp-1 text-xs text-muted">{b.authors.join(", ") || "Unknown author"}</div></div>
+                    <span className="shrink-0 text-sm tabular-nums text-muted">{hours(b.seconds)}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+
+          {d.finished.length > 0 && (
+            <section>
+              <h2 className="border-b border-line pb-2 font-serif text-lg font-bold">Finished in {year}</h2>
+              <ul className="card mt-3 divide-y divide-line overflow-hidden">
+                {d.finished.map((b) => (
+                  <li key={b.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                    <Link to={`/book/${b.id}`} dir="auto" className="min-w-0 flex-1 truncate text-link hover:underline">{b.title}</Link>
+                    <span className="shrink-0 text-xs text-muted">{new Date(b.at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <button className="btn" disabled={saving} onClick={() => void save()}>{saving ? "Making the picture…" : "Save as a picture"}</button>
+        </>
+      )}
+    </div>
+  );
+}

@@ -82,6 +82,25 @@ books.get("/", async (c) => {
   return c.json({ books: results.map(shape) });
 });
 
+/** Books added since this person last looked (never their own uploads, never ones they can't see). */
+books.get("/new", async (c) => {
+  const me = c.get("user");
+  const row = await c.env.DB.prepare("SELECT library_seen_at AS seen FROM users WHERE id = ?").bind(me.id).first<{ seen: number | null }>();
+  let seen = row?.seen ?? null;
+  if (seen === null) { seen = now(); await c.env.DB.prepare("UPDATE users SET library_seen_at = ? WHERE id = ?").bind(seen, me.id).run(); }
+  const acc = canSeeSql(me, "books");
+  const where = `status = 'ready' AND added_at > ? AND (uploaded_by IS NULL OR uploaded_by != ?) AND ${acc.sql}`;
+  const { results } = await c.env.DB.prepare(`SELECT ${COLS} FROM books WHERE ${where} ORDER BY added_at DESC LIMIT 30`).bind(seen, me.id, ...acc.args).all();
+  const n = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM books WHERE ${where}`).bind(seen, me.id, ...acc.args).first<{ n: number }>();
+  return c.json({ books: results.map(shape), count: n?.n ?? 0, since: seen });
+});
+
+/** "I've seen what's new": the next visit starts from now. */
+books.post("/new/seen", async (c) => {
+  await c.env.DB.prepare("UPDATE users SET library_seen_at = ? WHERE id = ?").bind(now(), c.get("user").id).run();
+  return c.json({ ok: true });
+});
+
 /** Languages in the library (only books you can see), merged across spellings, with how many books each has. */
 books.get("/languages", async (c) => {
   const acc = canSeeSql(c.get("user"), "books");

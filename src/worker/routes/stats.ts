@@ -67,6 +67,33 @@ stats.get("/", async (c) => {
   });
 });
 
+/** My year in reading: day totals, the books I spent most time on, and the books I finished. */
+stats.get("/year", async (c) => {
+  const user = c.get("user");
+  const year = Math.floor(Number(c.req.query("year")));
+  if (!(year >= 2000 && year <= 2100)) return c.json({ error: "Pick a year" }, 400);
+  const from = `${year}-01-01`, to = `${year}-12-31`;
+  const startTs = Math.floor(Date.UTC(year, 0, 1) / 1000) - 86400, endTs = Math.floor(Date.UTC(year + 1, 0, 1) / 1000) + 86400; // local years differ from UTC by under a day
+  const acc = canSeeSql(user, "b");
+  const [days, books, finished] = await Promise.all([
+    c.env.DB.prepare("SELECT day, SUM(seconds) AS seconds, SUM(pages) AS pages, SUM(words) AS words, SUM(sentences) AS sentences FROM reading_time WHERE user_id = ? AND day BETWEEN ? AND ? GROUP BY day ORDER BY day").bind(user.id, from, to).all<any>(),
+    c.env.DB.prepare(
+      `SELECT b.id, b.title, b.authors, SUM(r.seconds) AS seconds, SUM(r.pages) AS pages FROM reading_time r JOIN books b ON b.id = r.book_id
+        WHERE r.user_id = ? AND r.day BETWEEN ? AND ? AND b.status = 'ready' AND ${acc.sql} GROUP BY b.id ORDER BY seconds DESC LIMIT 5`,
+    ).bind(user.id, from, to, ...acc.args).all<any>(),
+    c.env.DB.prepare(
+      `SELECT b.id, b.title, b.authors, p.updated_at AS at FROM progress p JOIN books b ON b.id = p.book_id
+        WHERE p.user_id = ? AND p.percent >= 0.98 AND p.locator != '' AND p.updated_at BETWEEN ? AND ? AND b.status = 'ready' AND ${acc.sql} ORDER BY p.updated_at`,
+    ).bind(user.id, startTs, endTs, ...acc.args).all<any>(),
+  ]);
+  const shape = (r: any) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[] });
+  return c.json({
+    year, days: days.results,
+    books: books.results.map((r) => ({ ...shape(r), seconds: r.seconds, pages: r.pages })),
+    finished: finished.results.map((r) => ({ ...shape(r), at: r.at })),
+  });
+});
+
 /** My reading goal for a year: books to finish, and/or minutes to read a day. */
 stats.get("/goal", async (c) => {
   const year = Math.floor(Number(c.req.query("year")));

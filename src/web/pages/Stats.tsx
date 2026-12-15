@@ -185,6 +185,7 @@ export default function Stats() {
       )}
       {metric === "pages" && <p className="-mt-3 text-xs text-muted">New pages you reached by turning forward. Jumping around and re-reading the same page in one sitting don’t add to it.</p>}
 
+      <Link to="/year" className="card flex items-center justify-between gap-3 px-4 py-3 hover:bg-sunken"><span><span className="block font-medium">Your {new Date().getFullYear()} in reading</span><span className="block text-xs text-muted">A look back at the year, with a picture you can save.</span></span><span aria-hidden>→</span></Link>
       <GoalCard year={new Date().getFullYear()} finished={d.finished.thisYear} todaySeconds={m.todaySeconds} last7={m.last7} />
 
       {empty ? (

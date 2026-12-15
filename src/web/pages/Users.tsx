@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { Link } from "react-router-dom";
+import Invites from "../components/Invites";
 
 interface Row { id: string; email: string; name: string | null; role: "admin" | "member"; premium: boolean; can_upload: boolean; uploads: number; disabled: boolean; must_change_password: boolean; }
 
@@ -19,6 +20,7 @@ export default function Users() {
   const [notice, setNotice] = useState<{ text: string; password?: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [inviting, setInviting] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [error, setError] = useState("");
@@ -76,8 +78,12 @@ export default function Users() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Users <span className="text-base font-normal text-muted">({users.data?.users.length ?? 0})</span></h1>
-        <button className="btn !py-2 text-sm sm:!py-1.5" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>{adding ? "Close" : "＋ Add user"}</button>
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-ghost !py-2 text-sm sm:!py-1.5" aria-expanded={inviting} onClick={() => setInviting((v) => !v)}>{inviting ? "Close invites" : "✉ Invite link"}</button>
+          <button className="btn !py-2 text-sm sm:!py-1.5" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>{adding ? "Close" : "＋ Add user"}</button>
+        </div>
       </div>
+      {inviting && <Invites />}
       {adding && (
         <form onSubmit={(e: FormEvent) => { e.preventDefault(); create.mutate(); }} className="grid gap-4 rounded-2xl border border-line bg-surface p-4 sm:grid-cols-2">
           <label className={label}><span className="text-muted">Email</span><input className="input mt-1" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required autoFocus /></label>
