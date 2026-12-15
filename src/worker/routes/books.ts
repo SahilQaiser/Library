@@ -28,13 +28,13 @@ const MAX_UPLOAD = 100 * 1024 * 1024; // free-plan request body limit
 const STALE_PENDING_SECONDS = 15 * 60; // an unfinished upload nobody has touched for this long may be taken over
 
 const COLS = `id, title, authors, series, series_index, description, language, publisher, format, size_bytes,
-  CASE WHEN cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, cover_v, two_page, recommended, added_at, visibility, uploaded_by`;
+  CASE WHEN cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, cover_v, two_page, recommended, approved, added_at, visibility, uploaded_by`;
 
 export const shape = (r: any) => ({
   id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[],
   series: r.series, seriesIndex: r.series_index, description: r.description,
   language: r.language, publisher: r.publisher, format: r.format as Format,
-  sizeBytes: r.size_bytes, hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0), twoPage: !!r.two_page, recommended: !!r.recommended, addedAt: r.added_at, visibility: (r.visibility ?? "public") as Visibility,
+  sizeBytes: r.size_bytes, hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0), twoPage: !!r.two_page, recommended: !!r.recommended, approved: r.approved === undefined ? true : !!r.approved, addedAt: r.added_at, visibility: (r.visibility ?? "public") as Visibility,
   ...(r.percent !== undefined ? { percent: r.percent } : {}),
   ...(r.my_rating !== undefined ? { myRating: r.my_rating } : {}),
 });
@@ -279,10 +279,11 @@ books.post("/:id/commit", requireUploader, async (c) => {
   const b = await c.req.json<any>().catch(() => ({}));
   const { sets, vals } = metaUpdates(b);
   if (c.get("user").role === "admin" && VISIBILITIES.includes(b.visibility)) { sets.push("visibility = ?"); vals.push(b.visibility); }
-  sets.push("status = 'ready'", "updated_at = ?"); vals.push(now());
+  // an admin's upload is published; anyone else's waits for an admin to approve it
+  sets.push("status = 'ready'", "approved = ?", "updated_at = ?"); vals.push(c.get("user").role === "admin" ? 1 : 0, now());
   await c.env.DB.prepare(`UPDATE books SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();
-  void logActivity(c, "book.upload", { type: "book", id: c.req.param("id"), label: await labelOf(c, "books", c.req.param("id")) });
-  return c.json({ ok: true });
+  void logActivity(c, "book.upload", { type: "book", id: c.req.param("id"), label: await labelOf(c, "books", c.req.param("id")) }, c.get("user").role === "admin" ? null : "waiting for approval");
+  return c.json({ ok: true, approved: c.get("user").role === "admin" });
 });
 
 // ---- admin: who can see this book ----

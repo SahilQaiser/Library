@@ -49,6 +49,8 @@ export default function Layout() {
   const install = useInstall();
   const openReqs = useQuery({ queryKey: ["requests-open"], queryFn: () => api<{ count: number }>("/api/requests/open-count"), enabled: user?.role === "admin" && online, refetchInterval: 120_000 });
   const waiting = openReqs.data?.count ?? 0;
+  const approvalsQ = useQuery({ queryKey: ["approvals-count"], queryFn: () => api<{ count: number }>("/api/admin/approvals/count"), enabled: user?.role === "admin" && online, refetchInterval: 120_000 });
+  const toApprove = approvalsQ.data?.count ?? 0;
   // opened with no network: land on the saved books rather than a library that can't load
   useEffect(() => { if (!navigator.onLine && pathname === "/") nav("/offline", { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const q = pathname === "/" ? params.get("q") ?? "" : "";
@@ -90,7 +92,7 @@ export default function Layout() {
           </div>
           <div className="ml-auto flex items-center gap-1">
             {user?.role === "admin" && (
-              <div className="hidden sm:block"><Menu label={<>Admin <span className="text-[10px]">▾</span></>}>
+              <div className="hidden sm:block"><Menu label={<>Admin{toApprove > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white" title="Uploads waiting for approval">{toApprove}</span>} <span className="text-[10px]">▾</span></>}>
                 {(close) => (
                   <>
                     <Link to="/upload" className={item} onClick={close}><Ic d="M12 21V9m0 0l-4 4m4-4l4 4M4 3h16" />Upload books</Link>
@@ -99,6 +101,7 @@ export default function Layout() {
                     <Link to="/admin/activity" className={item} onClick={close}><Ic d="M22 12h-4l-3 9L9 3l-3 9H2" />Activity</Link>
                     <Link to="/admin/duplicates" className={item} onClick={close}><Ic d="M8 4H6a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2v-2M10 8h8a2 2 0 012 2v8a2 2 0 01-2 2h-8a2 2 0 01-2-2v-8a2 2 0 012-2z" />Duplicates</Link>
 <Link to="/admin/popular" className={item} onClick={close}><Ic d="M3 3v18h18M7 15l4-4 3 3 5-6" />What people read</Link>
+                  <Link to="/admin/approvals" className={item} onClick={close}><Ic d="M9 12l2 2 4-4M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />Approvals{toApprove > 0 ? ` (${toApprove})` : ""}</Link>
                   <Link to="/admin/health" className={item} onClick={close}><Ic d="M20.8 4.6a5.5 5.5 0 00-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 00-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 000-7.8z" />Library health</Link>
                   <Link to="/admin/storage" className={item} onClick={close}><Ic d="M3 5c0-1.1 4-2 9-2s9 .9 9 2-4 2-9 2-9-.9-9-2zm0 0v14c0 1.1 4 2 9 2s9-.9 9-2V5M3 12c0 1.1 4 2 9 2s9-.9 9-2" />Storage</Link>
                   </>
@@ -108,7 +111,7 @@ export default function Layout() {
             <button className="hidden rounded-md px-2.5 py-1.5 text-sm hover:bg-sunken sm:block" onClick={() => setDark(!dark)} aria-label="Toggle dark mode" title={dark ? "Light mode" : "Dark mode"}>{dark ? "☀" : "☾"}</button>
             <Menu label={
               <>
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-sunken text-xs font-semibold uppercase">{(user?.name || user?.email || "?")[0]}</span>
+                <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-sunken text-xs font-semibold uppercase">{(user?.name || user?.email || "?")[0]}{toApprove > 0 && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-[var(--c-page,white)] sm:hidden" aria-label={`${toApprove} uploads waiting for approval`} />}</span>
                 <span className="hidden max-w-32 truncate md:inline">{user?.name || user?.email}</span>
               </>
             }>
@@ -130,6 +133,7 @@ export default function Layout() {
                       <Link to="/admin/activity" className={`${item} sm:hidden`} onClick={close}><Ic d="M22 12h-4l-3 9L9 3l-3 9H2" />Activity</Link>
                       <Link to="/admin/duplicates" className={`${item} sm:hidden`} onClick={close}><Ic d="M8 4H6a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2v-2M10 8h8a2 2 0 012 2v8a2 2 0 01-2 2h-8a2 2 0 01-2-2v-8a2 2 0 012-2z" />Duplicates</Link>
 <Link to="/admin/popular" className={`${item} sm:hidden`} onClick={close}><Ic d="M3 3v18h18M7 15l4-4 3 3 5-6" />What people read</Link>
+                  <Link to="/admin/approvals" className={`${item} sm:hidden`} onClick={close}><Ic d="M9 12l2 2 4-4M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />Approvals{toApprove > 0 ? ` (${toApprove})` : ""}</Link>
                   <Link to="/admin/health" className={`${item} sm:hidden`} onClick={close}><Ic d="M20.8 4.6a5.5 5.5 0 00-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 00-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 000-7.8z" />Library health</Link>
                   <Link to="/admin/storage" className={`${item} sm:hidden`} onClick={close}><Ic d="M3 5c0-1.1 4-2 9-2s9 .9 9 2-4 2-9 2-9-.9-9-2zm0 0v14c0 1.1 4 2 9 2s9-.9 9-2V5M3 12c0 1.1 4 2 9 2s9-.9 9-2" />Storage</Link>
                     </>

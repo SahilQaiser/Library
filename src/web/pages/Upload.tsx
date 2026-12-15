@@ -137,7 +137,7 @@ export default function Upload() {
     }
     // categories are best effort: the book is already published, and can be categorised from its page
     if (cats.length) { try { await api(`/api/books/${bookId}/categories`, { method: "PUT", json: { categoryIds: cats } }); } catch { /* categorise later */ } }
-    patch(id, { status: "done", pct: 1, msg: meta.title });
+    patch(id, { status: "done", pct: 1, msg: user?.role === "admin" ? meta.title : `${meta.title}: waiting for an admin to approve it` });
     qc.invalidateQueries({ queryKey: ["books"] });
     qc.invalidateQueries({ queryKey: ["categories"] });
   }

@@ -16,6 +16,7 @@ import Health from "./pages/Health";
 import Join from "./pages/Join";
 import Popular from "./pages/Popular";
 import Year from "./pages/Year";
+import Approvals from "./pages/Approvals";
 import Requests from "./pages/Requests";
 import Offline from "./pages/Offline";
 import Settings from "./pages/Settings";
@@ -78,6 +79,7 @@ export default function App() {
               <Route path="/admin/storage" element={<Storage />} />
               <Route path="/admin/health" element={<Health />} />
               <Route path="/admin/popular" element={<Popular />} />
+              <Route path="/admin/approvals" element={<Approvals />} />
               <Route path="/admin/duplicates" element={<Duplicates />} />
               <Route path="/admin/categories" element={<Categories />} />
               <Route path="/admin/activity" element={<Activity />} />

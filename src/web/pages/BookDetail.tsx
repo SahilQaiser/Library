@@ -62,6 +62,11 @@ export default function BookDetail() {
     },
     onError: (e: any) => setErr(e.message || "Couldn't mark it as read. Please try again."),
   });
+  const approve = useMutation({
+    mutationFn: () => api("/api/admin/approvals/approve", { method: "POST", json: { bookIds: [id] } }),
+    onSuccess: () => { for (const k of ["book", "books", "approvals", "approvals-count"]) qc.invalidateQueries({ queryKey: [k] }); },
+    onError: (e: any) => setErr(e.message || "Couldn't approve it. Please try again."),
+  });
   const recommend = useMutation({
     mutationFn: (on: boolean) => api(`/api/books/${id}/recommended`, { method: "PUT", json: { on } }),
     onSuccess: () => { for (const k of ["book", "books"]) qc.invalidateQueries({ queryKey: [k] }); },
@@ -122,6 +127,12 @@ export default function BookDetail() {
         {/* right: info */}
         <div className="contents sm:block sm:min-w-0 sm:flex-1">
           <div className="col-start-2 row-start-1 min-w-0 self-center sm:self-auto">
+          {b.approved === false && (
+            <div role="status" className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm">
+              <span className="min-w-0 flex-1">{user?.role === "admin" ? "This upload is waiting for your approval. Until then only you and its uploader can see it." : "Waiting for an admin to approve it. Until then only you and admins can see it."}</span>
+              {user?.role === "admin" && <button className="btn !py-1.5" disabled={approve.isPending} onClick={() => approve.mutate()}>{approve.isPending ? "Approving…" : "Approve"}</button>}
+            </div>
+          )}
           <h1 className="font-serif text-2xl font-bold leading-tight sm:text-4xl" dir="auto">{b.title}</h1>
           {b.visibility && b.visibility !== "public" && (
             <span className="mt-2 inline-block rounded-full border border-line px-2.5 py-0.5 text-xs text-muted">{b.visibility === "premium" ? "⭐ Premium members only" : "🔒 Restricted to selected people"}</span>

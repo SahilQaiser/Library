@@ -90,6 +90,38 @@ admin.post("/users/:id/reset-password", async (c) => {
   return c.json({ ok: true });
 });
 
+// ---- approving uploads from non-admins ----
+admin.get("/approvals", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT b.id, b.title, b.authors, b.format, b.size_bytes, b.added_at, b.language, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, u.name AS uploader_name, u.email AS uploader_email
+       FROM books b LEFT JOIN users u ON u.id = b.uploaded_by WHERE b.status = 'ready' AND b.approved = 0 ORDER BY b.added_at ASC LIMIT 200`,
+  ).all<any>();
+  return c.json({ books: results.map((r) => ({
+    id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[], format: r.format, sizeBytes: r.size_bytes, addedAt: r.added_at,
+    language: r.language, hasCover: !!r.has_cover, uploader: r.uploader_name || r.uploader_email || "Someone",
+  })) });
+});
+
+admin.get("/approvals/count", async (c) => {
+  const r = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM books WHERE status = 'ready' AND approved = 0").first<{ n: number }>();
+  return c.json({ count: r?.n ?? 0 });
+});
+
+/** Publish uploads so everyone who may see them can. */
+admin.post("/approvals/approve", async (c) => {
+  const b = await c.req.json<{ bookIds?: unknown }>().catch(() => ({}) as any);
+  const ids: string[] = Array.isArray(b.bookIds) ? [...new Set<string>(b.bookIds.map(String))].slice(0, 200) : [];
+  if (!ids.length) return c.json({ error: "Choose some books" }, 400);
+  let approved = 0;
+  for (let i = 0; i < ids.length; i += 50) {
+    const part = ids.slice(i, i + 50);
+    const r = await c.env.DB.prepare(`UPDATE books SET approved = 1, updated_at = ? WHERE status = 'ready' AND approved = 0 AND id IN (${part.map(() => "?").join(",")})`).bind(now(), ...part).run();
+    approved += r.meta.changes ?? 0;
+  }
+  if (approved) void logActivity(c, "book.approve", { type: "books", id: null, label: `${approved} book${approved === 1 ? "" : "s"}` });
+  return c.json({ approved });
+});
+
 // ---- invite links ----
 admin.get("/invites", async (c) => {
   const t = now();

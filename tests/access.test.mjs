@@ -789,6 +789,43 @@ test("year in reading: your own days and finished books for the year", async () 
   await send("member", "DELETE", "/api/stats");
 });
 
+test("upload approval: a non-admin's upload is hidden from everyone but its uploader and admins until approved", async () => {
+  const body = `zxapproval-${Math.random()}`;
+  const reg = await send("uploader", "POST", "/api/books", { sha256: sha(body), format: "epub", sizeBytes: body.length, title: "Zxapproval Tome", authors: ["U. Ploader"], language: "Urdu" });
+  assert.equal(reg.status, 201, await reg.clone().text());
+  const { id } = await reg.json();
+  assert.equal((await get("uploader", `/api/books/${id}/file`, { method: "PUT", body })).status, 200);
+  const done = await (await send("uploader", "POST", `/api/books/${id}/commit`, { title: "Zxapproval Tome" })).json();
+  assert.equal(done.approved, false);
+  const ids = async (who, path = "/api/books") => (await (await get(who, path)).json()).books.map((b) => b.id);
+  for (const who of ["member", "premium", "grantee"]) {
+    assert.ok(!(await ids(who)).includes(id), `${who}: not in the library`);
+    assert.ok(!(await ids(who, "/api/books?q=Zxapproval")).includes(id), `${who}: not in search`);
+    assert.equal((await get(who, `/api/books/${id}`)).status, 404, `${who}: no detail page`);
+    const f = await get(who, `/files/${id}`); assert.equal(f.status, 404, `${who}: no file`); await f.arrayBuffer();
+    assert.ok(!(await ids(who, "/api/books/new")).includes(id), `${who}: not in "new"`);
+    assert.ok(!(await (await get(who, "/api/books/languages")).json()).languages.some((l) => l.code === "ur"), `${who}: its language isn't counted`);
+  }
+  assert.ok((await ids("uploader")).includes(id), "its uploader sees it");
+  assert.equal((await (await get("uploader", `/api/books/${id}`)).json()).book.approved, false, "and knows it's waiting");
+  assert.ok((await ids("admin")).includes(id), "admins see it");
+  assert.equal((await get("member", "/api/admin/approvals")).status, 403);
+  const waiting = await (await get("admin", "/api/admin/approvals")).json();
+  assert.ok(waiting.books.some((b) => b.id === id));
+  assert.equal((await (await get("admin", "/api/admin/approvals/count")).json()).count >= 1, true);
+  assert.equal((await send("uploader", "POST", "/api/admin/approvals/approve", { bookIds: [id] })).status, 403, "the uploader can't approve their own");
+  assert.equal((await (await send("admin", "POST", "/api/admin/approvals/approve", { bookIds: [id] })).json()).approved, 1);
+  assert.ok((await ids("member")).includes(id), "visible to everyone once approved");
+  assert.equal((await get("member", `/api/books/${id}`)).status, 200);
+  // an admin's own upload is published straight away
+  const body2 = `zxapproval2-${Math.random()}`;
+  const id2 = (await (await send("admin", "POST", "/api/books", { sha256: sha(body2), format: "epub", sizeBytes: body2.length, title: "Zxapproval Admin" })).json()).id;
+  await get("admin", `/api/books/${id2}/file`, { method: "PUT", body: body2 });
+  assert.equal((await (await send("admin", "POST", `/api/books/${id2}/commit`, {})).json()).approved, true);
+  assert.ok((await ids("member")).includes(id2));
+  await send("admin", "DELETE", `/api/books/${id}`); await send("admin", "DELETE", `/api/books/${id2}`);
+});
+
 test("duplicate finder: admins only; same title + overlapping author, never other volumes or other authors", async () => {
   assert.equal((await get("member", "/api/admin/duplicates")).status, 403);
   const add = (id, title, authors, idx = null, fmt = "pdf") => db.prepare(

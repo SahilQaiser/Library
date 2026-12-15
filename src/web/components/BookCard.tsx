@@ -18,6 +18,7 @@ export default function BookCard({ book, pick }: { book: Book; pick?: { on: bool
           )}
           {saved && <span className="absolute left-1.5 top-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[11px] text-white" title="Saved for offline reading">⤓</span>}
           <span className="absolute bottom-1.5 right-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-white">{book.format}</span>
+          {book.approved === false && <span className="absolute right-1.5 top-1.5 rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-black" title="Only you and admins can see this until an admin approves it">Waiting for approval</span>}
         </Link>
         <div className="absolute bottom-1.5 left-1.5 z-10"><ListPicker bookId={book.id} title={book.title} compact /></div>
       </div>

@@ -14,10 +14,11 @@ export const isPremium = (u: AuthUser) => u.role === "admin" || u.premium;
 export function canSeeSql(user: AuthUser, alias = "b"): { sql: string; args: unknown[] } {
   if (user.role === "admin") return { sql: "1 = 1", args: [] };
   return {
-    sql: `(${alias}.visibility = 'public'
+    // a book still waiting for an admin's approval is visible only to the person who uploaded it
+    sql: `((${alias}.approved = 1 OR ${alias}.uploaded_by = ?) AND (${alias}.visibility = 'public'
         OR (${alias}.visibility = 'premium' AND ? = 1)
-        OR EXISTS (SELECT 1 FROM book_access ba WHERE ba.book_id = ${alias}.id AND ba.user_id = ?))`,
-    args: [user.premium ? 1 : 0, user.id],
+        OR EXISTS (SELECT 1 FROM book_access ba WHERE ba.book_id = ${alias}.id AND ba.user_id = ?)))`,
+    args: [user.id, user.premium ? 1 : 0, user.id],
   };
 }
 
