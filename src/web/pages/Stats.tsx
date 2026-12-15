@@ -189,7 +189,7 @@ export default function Stats() {
       <GoalCard year={new Date().getFullYear()} finished={d.finished.thisYear} todaySeconds={m.todaySeconds} last7={m.last7} />
 
       {empty ? (
-        <div className="card px-6 py-12 text-center text-muted">Nothing yet. <Link to="/" className="text-link hover:underline">Open a book</Link> and your reading time will build up here.</div>
+        <div className="card px-6 py-12 text-center text-muted">Nothing yet. <Link to="/books" className="text-link hover:underline">Open a book</Link> and your reading time will build up here.</div>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

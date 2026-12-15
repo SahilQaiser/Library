@@ -74,12 +74,12 @@ export default function BookDetail() {
   });
   const del = useMutation({
     mutationFn: () => api(`/api/books/${id}`, { method: "DELETE" }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["books"] }); qc.invalidateQueries({ queryKey: ["progress"] }); qc.invalidateQueries({ queryKey: ["bundles"] }); nav("/"); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["books"] }); qc.invalidateQueries({ queryKey: ["progress"] }); qc.invalidateQueries({ queryKey: ["bundles"] }); nav("/books"); },
   });
 
   if (isLoading) return <p className="text-muted">Loading…</p>;
   const b = data?.book;
-  if (!b) return <p className="text-muted">Book not found. <Link to="/" className="link">Back to library</Link></p>;
+  if (!b) return <p className="text-muted">Book not found. <Link to="/books" className="link">Back to library</Link></p>;
   const pct = prog.data?.progress ? Math.round(prog.data.progress.percent * 100) : 0;
   const desc = b.description ? stripHtml(b.description) : "";
   const long = desc.length > 600;
@@ -87,7 +87,7 @@ export default function BookDetail() {
 
   return (
     <div>
-      <Link to="/" className="mb-4 inline-block text-sm text-link hover:underline">← All books</Link>
+      <Link to="/books" className="mb-4 inline-block text-sm text-link hover:underline">← All books</Link>
       {/* phones: small cover beside the title, buttons underneath. sm+: cover and buttons in a left column. */}
       <div className="grid grid-cols-[8.5rem_1fr] gap-x-5 gap-y-7 sm:flex sm:gap-8">
         {/* left: cover + actions */}
@@ -140,7 +140,7 @@ export default function BookDetail() {
           <p className="mt-2 font-serif text-lg text-muted" dir="auto">by {b.authors.join(", ") || "Unknown author"}</p>
           {!!b.categories?.length && (
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {b.categories.map((c) => <Link key={c.id} to={`/?category=${encodeURIComponent(c.id)}`} className="rounded-full border border-line px-2.5 py-0.5 text-xs text-muted hover:bg-sunken hover:text-ink">{c.name}</Link>)}
+              {b.categories.map((c) => <Link key={c.id} to={`/books?category=${encodeURIComponent(c.id)}`} className="rounded-full border border-line px-2.5 py-0.5 text-xs text-muted hover:bg-sunken hover:text-ink">{c.name}</Link>)}
             </div>
           )}
           {b.series && <p className="mt-1 text-sm text-muted">{b.series}{b.seriesIndex != null && ` #${b.seriesIndex}`}</p>}

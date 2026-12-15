@@ -53,7 +53,7 @@ export default function Layout() {
   const toApprove = approvalsQ.data?.count ?? 0;
   // opened with no network: land on the saved books rather than a library that can't load
   useEffect(() => { if (!navigator.onLine && pathname === "/") nav("/offline", { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const q = pathname === "/" ? params.get("q") ?? "" : "";
+  const q = pathname === "/books" ? params.get("q") ?? "" : "";
   // Like an Android app: a main destination starts a fresh stack, so Back from it leaves instead of walking back through every page visited
   const top = (to: string, then?: () => void) => (e: MouseEvent<HTMLElement>) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
@@ -65,9 +65,9 @@ export default function Layout() {
   };
 
   const search = (value: string) => {
-    const next = new URLSearchParams(pathname === "/" ? params : undefined);
+    const next = new URLSearchParams(pathname === "/books" ? params : undefined);
     if (value) next.set("q", value); else next.delete("q");
-    nav({ pathname: "/", search: next.toString() }, { replace: pathname === "/" });
+    nav({ pathname: "/books", search: next.toString() }, { replace: pathname === "/books" });
   };
   const link = ({ isActive }: { isActive: boolean }) =>
     `rounded-md px-2.5 py-1.5 text-sm ${isActive ? "font-semibold text-ink" : "text-muted hover:text-ink"}`;
@@ -81,8 +81,7 @@ export default function Layout() {
             <span className="hidden sm:inline">Library</span>
           </Link>
           <nav className="hidden items-center sm:flex">
-            <NavLink to="/home" onClick={top("/home")} className={link}>Home</NavLink>
-            <NavLink to="/" end onClick={top("/")} className={link}>My Books</NavLink>
+            <NavLink to="/books" onClick={top("/books")} className={link}>My Books</NavLink>
             <NavLink to="/offline" onClick={top("/offline")} className={link}>Offline</NavLink>
             <NavLink to="/requests" onClick={top("/requests")} className={link}>Request a book{waiting > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white">{waiting}</span>}</NavLink>
             {user?.canUpload && <NavLink to="/upload" onClick={top("/upload")} className={link}>Upload</NavLink>}
@@ -120,7 +119,7 @@ export default function Layout() {
                 <>
                   <div className="border-b border-line px-5 py-2 text-sm text-muted sm:px-4 sm:text-xs">{user?.name && <div className="font-semibold text-ink sm:hidden">{user.name}</div>}{user?.email}</div>
                   <div className={heading}>Library</div>
-                  <Link to="/home" className={`${item} sm:hidden`} onClick={top("/home", close)}><Ic d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10" />Home</Link>
+                  <Link to="/books" className={`${item} sm:hidden`} onClick={top("/books", close)}><Ic d="M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5zM4 19.5V21h16" />My books</Link>
                   <Link to="/stats" className={item} onClick={close}><Ic d="M4 20V10M10 20V4M16 20v-8M22 20H2" />Reading stats</Link>
                   <Link to="/notes" className={item} onClick={close}><Ic d="M4 4h16v12H8l-4 4zM8 9h8M8 12h5" />Notes &amp; highlights</Link>
                   <Link to="/offline" className={`${item} sm:hidden`} onClick={top("/offline", close)}><Ic d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16" />Saved for offline</Link>

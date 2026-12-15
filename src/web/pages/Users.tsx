@@ -50,7 +50,7 @@ export default function Users() {
   const uploadsInfo = (u: Row) =>
     u.role === "admin" || u.can_upload
       ? (u.uploads > 0
-          ? <Link to={`/?uploader=${u.id}`} className="text-link hover:underline" title="Show this person's uploads">{u.uploads} {u.uploads === 1 ? "book" : "books"}</Link>
+          ? <Link to={`/books?uploader=${u.id}`} className="text-link hover:underline" title="Show this person's uploads">{u.uploads} {u.uploads === 1 ? "book" : "books"}</Link>
           : <span className="text-muted">{u.role === "admin" ? "—" : "none yet"}</span>)
       : <span className="text-muted">can't upload</span>;
   const statusInfo = (u: Row) =>

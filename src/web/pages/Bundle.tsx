@@ -26,7 +26,7 @@ export default function Bundle() {
   });
 
   if (isLoading) return <p className="text-muted">Loading…</p>;
-  if (isError || !data) return <p className="text-muted">This bundle isn’t available. <Link to="/" className="link">Back to library</Link></p>;
+  if (isError || !data) return <p className="text-muted">This bundle isn’t available. <Link to="/books" className="link">Back to library</Link></p>;
   const { bundle, volumes, progress } = data;
   const q = `?bundle=${encodeURIComponent(bundle.ref)}`;
   const allRead = progress.total > 0 && progress.finished === progress.total;
@@ -35,7 +35,7 @@ export default function Bundle() {
 
   return (
     <div>
-      <Link to="/" className="mb-4 inline-block text-sm text-link hover:underline">← All books</Link>
+      <Link to="/books" className="mb-4 inline-block text-sm text-link hover:underline">← All books</Link>
       <div className="flex flex-col gap-8 sm:flex-row">
         <div className="mx-auto w-full max-w-64 shrink-0 space-y-3 sm:mx-0 sm:w-56">
           <CoverStack covers={volumes.slice(0, 3).map((v) => ({ id: v.id, title: v.title, hasCover: v.hasCover, coverV: v.coverV }))} />
@@ -141,7 +141,7 @@ function BundleEditor({ bundle, volumes, onClose }: { bundle: Detail["bundle"]; 
   });
   const del = useMutation({
     mutationFn: () => api(`/api/bundles/${bundle.ref}`, { method: "DELETE" }),
-    onSuccess: () => { refresh(); nav("/"); }, onError: fail,
+    onSuccess: () => { refresh(); nav("/books"); }, onError: fail,
   });
 
   const move = (i: number, d: -1 | 1) => setItems((xs) => { const j = i + d; if (j < 0 || j >= xs.length) return xs; const n = [...xs]; [n[i], n[j]] = [n[j]!, n[i]!]; return n; });
