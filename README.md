@@ -19,9 +19,11 @@ A private, self-hosted ebook library that runs on Cloudflare (Workers + D1 + R2)
 **Reading**
 - EPUB, MOBI/AZW3 and PDF in one reader with themes, fonts, margins, page-turn animation, a table of contents, page numbers, bookmarks, and a progress bar you can drag.
 - **Search inside the book** (ebooks and PDFs).
-- **Highlights and notes** in four colours, for ebooks and PDFs, private to each person.
+- **Highlights and notes** in four colours, for ebooks and PDFs, private to each person. The **Notes & highlights** page (account menu) lists every one across all your books, searchable and filterable by colour or "with a note"; tap one to open the book at that spot.
+- **Ratings:** give a book 1 to 5 stars and a private note to yourself. Sort the library by your rating or filter to 3, 4 or 5 stars and up. Admins can mark books **Recommended**, shown as a row at the top of everyone's main page.
 - Reading progress syncs across devices, and can be reset per book. **Mark as read** records a book you read in print or long ago (and takes it off Want to read).
 - **Right-to-left books** (Arabic, Urdu, Kashmiri, Persian, Hebrew and others) turn pages the other way for taps, swipes, arrow keys and the seek bar. The direction comes from the language set on the book, or from the text itself; scanned PDFs follow the language you set.
+- **Reading goal:** set books to finish this year and/or minutes to read each day; the stats page shows progress rings and whether you are ahead of or behind pace.
 - **Reading stats and streaks** (account menu → Reading stats): current and longest streak, books finished, a 30-day chart and your most-read books, measured by **time**, **pages**, **words** or **sentences** (a toggle at the top). Time counts only while the page is open and you are active. Pages, words and sentences count what you reach by turning forward onto new ground; jumping around or re-reading in one sitting doesn't add. Scanned PDFs have no text, so they count pages only. Numbers are stored per day and book.
 
 **Offline**
@@ -30,6 +32,7 @@ A private, self-hosted ebook library that runs on Cloudflare (Workers + D1 + R2)
 - Saved books are listed on the **Offline** page. Signing out removes them from the device.
 
 **Uploading**
+- **Scan clean-up** (reader menu, PDFs): trim the dark edges around a photographed page, and boost the contrast so small print is darker on whiter paper.
 - **Covers:** upload or replace a cover from **Edit details**, or change it while reviewing an upload. The picture is shrunk on your device (at most 480 × 720, WebP) and only the small copy is sent; the original is never stored.
 - Details, cover and a hash are read in the browser. The file starts sending while you review and correct the details; nothing is published until you confirm. Duplicates are caught up front.
 - **Plain text (.txt, English):** a text file is turned into an EPUB in your browser and then uploaded like any other book. It is split at its own chapter headings if it has them; otherwise into even parts (about 1,500, 3,000 or 6,000 words, your choice) cut between sentences, with long unbroken text broken into paragraphs. Duplicates are caught as usual.

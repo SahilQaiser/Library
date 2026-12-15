@@ -32,6 +32,82 @@ function dur(sec: number) {
 
 const num = (n: number) => Math.round(n).toLocaleString();
 
+function Ring({ fraction, label, value, sub }: { fraction: number; label: string; value: string; sub: string }) {
+  const f = Math.max(0, Math.min(1, fraction)), r = 34, c = 2 * Math.PI * r;
+  return (
+    <div className="flex items-center gap-4">
+      <svg width="84" height="84" viewBox="0 0 84 84" role="img" aria-label={`${label}: ${Math.round(f * 100)}% of the goal`} className="shrink-0">
+        <circle cx="42" cy="42" r={r} fill="none" stroke="var(--c-line)" strokeWidth="9" />
+        {f > 0 && <circle cx="42" cy="42" r={r} fill="none" stroke={f >= 1 ? "var(--viz-good, #2f9e5b)" : "var(--c-accent)"} strokeWidth="9" strokeLinecap="round"
+                strokeDasharray={`${f * c} ${c}`} transform="rotate(-90 42 42)" />}
+        <text x="42" y="47" textAnchor="middle" className="fill-current text-[15px] font-semibold">{Math.round(f * 100)}%</text>
+      </svg>
+      <div className="min-w-0">
+        <div className="text-xs font-medium uppercase tracking-wide text-muted">{label}</div>
+        <div className="font-serif text-xl font-bold tabular-nums">{value}</div>
+        <div className="text-xs text-muted">{sub}</div>
+      </div>
+    </div>
+  );
+}
+
+interface Goal { year: number; books: number | null; dailyMinutes: number | null }
+
+/** A reading goal for this year: books to finish and/or minutes a day, with how you're doing. */
+function GoalCard({ year, finished, todaySeconds, last7 }: { year: number; finished: number; todaySeconds: number; last7: number[] }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["goal", year], queryFn: () => api<Goal>(`/api/stats/goal?year=${year}`) });
+  const [editing, setEditing] = useState(false);
+  const [books, setBooks] = useState("");
+  const [mins, setMins] = useState("");
+  const [err, setErr] = useState("");
+  const save = useMutation({
+    mutationFn: (v: { books: number | null; dailyMinutes: number | null }) => api<Goal>("/api/stats/goal", { method: "PUT", json: { year, ...v } }),
+    onSuccess: (g) => { qc.setQueryData(["goal", year], g); setEditing(false); setErr(""); },
+    onError: (e: Error) => setErr(e.message),
+  });
+  const g = q.data;
+  const open = () => { setBooks(g?.books ? String(g.books) : ""); setMins(g?.dailyMinutes ? String(g.dailyMinutes) : ""); setErr(""); setEditing(true); };
+  const num = (v: string) => (v.trim() === "" ? null : Number(v));
+
+  const start = new Date(year, 0, 1).getTime(), end = new Date(year + 1, 0, 1).getTime();
+  const elapsed = Math.min(1, Math.max(0, (Date.now() - start) / (end - start)));
+  let pace = "";
+  if (g?.books) {
+    const expected = g.books * elapsed, diff = finished - expected;
+    pace = finished >= g.books ? "Goal reached 🎉" : Math.abs(diff) < 0.5 ? "Right on track" : diff > 0 ? `${Math.floor(diff)} ahead of pace` : `${Math.ceil(-diff)} behind pace`;
+  }
+  const dailyGoal = (g?.dailyMinutes ?? 0) * 60;
+  const met = dailyGoal ? last7.filter((s) => s >= dailyGoal).length : 0;
+
+  return (
+    <section className="card p-4" aria-label="Reading goal">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-serif text-lg font-bold">Your {year} goal</h2>
+        {!editing && !q.isLoading && <button className="text-sm text-link hover:underline" onClick={open}>{g?.books || g?.dailyMinutes ? "Change" : "Set a goal"}</button>}
+      </div>
+      {editing ? (
+        <form className="mt-3 space-y-3" onSubmit={(e) => { e.preventDefault(); const b = num(books), m = num(mins); save.mutate({ books: b, dailyMinutes: m }); }}>
+          <label className="block space-y-1 text-sm"><span className="text-muted">Books to finish this year</span>
+            <input className="input" type="number" min={1} max={1000} inputMode="numeric" value={books} onChange={(e) => setBooks(e.target.value)} placeholder="e.g. 24" /></label>
+          <label className="block space-y-1 text-sm"><span className="text-muted">Minutes to read each day</span>
+            <input className="input" type="number" min={1} max={1440} inputMode="numeric" value={mins} onChange={(e) => setMins(e.target.value)} placeholder="e.g. 20" /></label>
+          <p className="text-xs text-muted">Fill in either or both. Leave both empty to remove the goal.</p>
+          {err && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{err}</p>}
+          <div className="flex gap-2"><button className="btn !py-1.5" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save goal"}</button><button type="button" className="btn-ghost !py-1.5" onClick={() => setEditing(false)}>Cancel</button></div>
+        </form>
+      ) : !g?.books && !g?.dailyMinutes ? (
+        <p className="mt-1 text-sm text-muted">Pick a number of books to finish this year, or minutes to read each day, and see how you’re doing.</p>
+      ) : (
+        <div className="mt-4 grid gap-5 sm:grid-cols-2">
+          {!!g.books && <Ring fraction={finished / g.books} label="Books" value={`${finished} of ${g.books}`} sub={`${pace}. Books marked as read by hand don’t count.`} />}
+          {!!g.dailyMinutes && <Ring fraction={todaySeconds / dailyGoal} label="Today" value={`${Math.floor(todaySeconds / 60)} of ${g.dailyMinutes} min`} sub={`Goal met on ${met} of the last 7 days`} />}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function Tile({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
     <div className="card p-4">
@@ -76,7 +152,9 @@ export default function Stats() {
       best = Math.max(best, run); prev = dt;
     }
     const bars = Array.from({ length: 30 }, (_, i) => { const dt = addDays(today, i - 29); return { date: dt, v: by.get(keyOf(dt)) ?? 0 }; });
-    return { today: sum(1), week: sum(7), month: sum(30), cur, best, bars, max: Math.max(metric === "seconds" ? 60 : 10, ...bars.map((b) => b.v)) };
+    const secondsOn = (n: number) => timeBy.get(keyOf(addDays(today, -n))) ?? 0;
+    const todaySeconds = secondsOn(0), last7 = Array.from({ length: 7 }, (_, i) => secondsOn(i));
+    return { todaySeconds, last7, today: sum(1), week: sum(7), month: sum(30), cur, best, bars, max: Math.max(metric === "seconds" ? 60 : 10, ...bars.map((b) => b.v)) };
   }, [q.data, metric]);
 
   if (q.isLoading) return <p className="text-muted">Loading…</p>;
@@ -105,6 +183,8 @@ export default function Stats() {
         <p className="-mt-3 text-xs text-muted">Counted from the text on the pages you turn to, starting from when this was added. Scanned PDFs have no text, so they only count pages.</p>
       )}
       {metric === "pages" && <p className="-mt-3 text-xs text-muted">New pages you reached by turning forward. Jumping around and re-reading the same page in one sitting don’t add to it.</p>}
+
+      <GoalCard year={new Date().getFullYear()} finished={d.finished.thisYear} todaySeconds={m.todaySeconds} last7={m.last7} />
 
       {empty ? (
         <div className="card px-6 py-12 text-center text-muted">Nothing yet. <Link to="/" className="text-link hover:underline">Open a book</Link> and your reading time will build up here.</div>

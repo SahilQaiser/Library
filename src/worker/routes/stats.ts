@@ -67,6 +67,28 @@ stats.get("/", async (c) => {
   });
 });
 
+/** My reading goal for a year: books to finish, and/or minutes to read a day. */
+stats.get("/goal", async (c) => {
+  const year = Math.floor(Number(c.req.query("year")));
+  const r = await c.env.DB.prepare("SELECT books, daily_minutes FROM reading_goals WHERE user_id = ? AND year = ?").bind(c.get("user").id, year).first<{ books: number | null; daily_minutes: number | null }>();
+  return c.json({ year, books: r?.books ?? null, dailyMinutes: r?.daily_minutes ?? null });
+});
+
+stats.put("/goal", async (c) => {
+  const b = await c.req.json<{ year?: unknown; books?: unknown; dailyMinutes?: unknown }>().catch(() => ({}) as any);
+  const thisYear = new Date().getUTCFullYear(), year = Math.floor(Number(b.year));
+  if (!(year >= thisYear - 1 && year <= thisYear + 1)) return c.json({ error: "Pick this year" }, 400);
+  const num = (v: unknown, max: number) => (v === null || v === undefined || v === "" ? null : Math.floor(Number(v)));
+  const books = num(b.books, 1000), mins = num(b.dailyMinutes, 1440);
+  if ((books !== null && !(books >= 1 && books <= 1000)) || (mins !== null && !(mins >= 1 && mins <= 1440))) return c.json({ error: "Goals must be between 1 and 1000 books, or 1 and 1440 minutes" }, 400);
+  if (books === null && mins === null) await c.env.DB.prepare("DELETE FROM reading_goals WHERE user_id = ? AND year = ?").bind(c.get("user").id, year).run();
+  else await c.env.DB.prepare(
+    `INSERT INTO reading_goals (user_id, year, books, daily_minutes) VALUES (?,?,?,?)
+     ON CONFLICT(user_id, year) DO UPDATE SET books = excluded.books, daily_minutes = excluded.daily_minutes`,
+  ).bind(c.get("user").id, year, books, mins).run();
+  return c.json({ year, books, dailyMinutes: mins });
+});
+
 /** Forget my reading history. */
 stats.delete("/", async (c) => {
   await c.env.DB.prepare("DELETE FROM reading_time WHERE user_id = ?").bind(c.get("user").id).run();

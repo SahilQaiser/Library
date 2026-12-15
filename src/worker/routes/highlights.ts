@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { now } from "../auth/session";
 import { requireReady } from "../auth/middleware";
-import { canSeeBook } from "../access";
+import { canSeeBook, canSeeSql } from "../access";
 
 // Highlights and notes are private to their owner.
 export const highlights = new Hono<AppEnv>();
@@ -14,6 +14,32 @@ const clip = (v: unknown, n: number) => { const s = String(v ?? "").trim().slice
 
 const shape = (r: any) => ({ id: r.id, bookId: r.book_id, cfi: r.cfi, color: r.color, text: r.text, note: r.note, createdAt: r.created_at, updatedAt: r.updated_at });
 const COLS = "id, book_id, cfi, color, text, note, created_at, updated_at";
+
+/** Every highlight and note I've made, across all my books (only books I can still open), newest first. */
+highlights.get("/all", async (c) => {
+  const me = c.get("user");
+  const PAGE = 40;
+  const q = c.req.query("q")?.trim(), color = c.req.query("color"), cur = (c.req.query("before") ?? "").split(":");
+  const acc = canSeeSql(me, "b");
+  const where = ["h.user_id = ?", "b.status = 'ready'", acc.sql];
+  const args: unknown[] = [me.id, ...acc.args];
+  if (COLORS.includes(color as any)) { where.push("h.color = ?"); args.push(color); }
+  if (c.req.query("notes") === "1") where.push("h.note IS NOT NULL");
+  if (q) {
+    const p = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
+    where.push("(h.text LIKE ? ESCAPE '\\' OR h.note LIKE ? ESCAPE '\\' OR b.title LIKE ? ESCAPE '\\')"); args.push(p, p, p);
+  }
+  if (cur.length >= 2 && Number.isFinite(Number(cur[0]))) { where.push("(h.updated_at < ? OR (h.updated_at = ? AND h.id < ?))"); args.push(Number(cur[0]), Number(cur[0]), cur.slice(1).join(":")); }
+  const { results } = await c.env.DB.prepare(
+    `SELECT h.id, h.book_id, h.cfi, h.color, h.text, h.note, h.created_at, h.updated_at, b.title, b.authors
+       FROM highlights h JOIN books b ON b.id = h.book_id WHERE ${where.join(" AND ")} ORDER BY h.updated_at DESC, h.id DESC LIMIT ?`,
+  ).bind(...args, PAGE + 1).all<any>();
+  const page = results.slice(0, PAGE), last = page[page.length - 1];
+  return c.json({
+    highlights: page.map((r) => ({ ...shape(r), bookTitle: r.title, bookAuthors: JSON.parse(r.authors || "[]") as string[] })),
+    next: results.length > PAGE && last ? `${last.updated_at}:${last.id}` : null,
+  });
+});
 
 highlights.get("/", async (c) => {
   const bookId = c.req.query("bookId");

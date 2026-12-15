@@ -207,7 +207,7 @@ export default function Reader() {
         const wantSplit = book.format === "pdf" && (mine === "on" || (mine === null && !!book.twoPage));
         splitRef.current = wantSplit;
         setLibTwoPage(book.format === "pdf" && !!book.twoPage);
-        const bk = await makeBook(new File([blob], `${book.title}.${book.format}`), book.format === "pdf" ? { split: wantSplit, rightFirst: !!(book.language && isRtlLanguage(book.language)) } : undefined);
+        const bk = await makeBook(new File([blob], `${book.title}.${book.format}`), book.format === "pdf" ? { split: wantSplit, rightFirst: !!(book.language && isRtlLanguage(book.language)), trim: settingsRef.current.pdfTrim, contrast: settingsRef.current.pdfContrast } : undefined);
         if (book.format === "pdf" && settingsRef.current.pdfSpread === "single") bk.rendition = { ...(bk.rendition ?? {}), spread: "none" };
         if ((book.language && isRtlLanguage(book.language)) || (!bk.dir && isRtlBook(bk))) bk.dir = "rtl"; // a language set in the library wins, even over a direction the file declares // most RTL EPUBs don't declare page-progression-direction, so go by language/script
         setRtl(bk.dir === "rtl");
@@ -400,7 +400,7 @@ export default function Reader() {
       viewRef.current = null;
       setOfferSplit(false);
     };
-  }, [id, settings.pdfSpread, splitPref]);
+  }, [id, settings.pdfSpread, settings.pdfTrim, settings.pdfContrast, splitPref]);
 
   // ---------- next volume (when this book is part of a bundle or series) ----------
   const groupsQ = useQuery({ queryKey: ["bundle-for", id], queryFn: () => api<{ groups: BundleLink[] }>(`/api/bundles/for-book/${id}`), retry: false });
@@ -451,6 +451,17 @@ export default function Reader() {
     if (isPdf) viewRef.current?.goTo(page - 1); else viewRef.current?.goToFraction((page - 1) / total);
     setGotoVal(""); setPanel(null);
   };
+  // opened from the Notes page: go straight to that highlight
+  const hlTarget = params.get("hl");
+  const hlDone = useRef<string | null>(null);
+  useEffect(() => {
+    if (!hlTarget || state !== "ready" || hlDone.current === hlTarget) return;
+    const h = hl.list.find((x) => x.id === hlTarget);
+    if (!h) return;
+    hlDone.current = hlTarget;
+    viewRef.current?.goTo(h.cfi.startsWith("pdf:") ? Number(h.cfi.split(":")[1]) : h.cfi);
+  }, [hlTarget, state, hl.list]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const openMark = (m: Bookmark) => {
     markJump();
     // a bookmark made in the other page layout: use how far through the book it was
@@ -726,6 +737,12 @@ export default function Reader() {
                     <button className={seg(settings.pdfSpread === "auto")} onClick={() => set({ pdfSpread: "auto" })}>Two pages on wide screens</button>
                     <button className={seg(settings.pdfSpread === "single")} onClick={() => set({ pdfSpread: "single" })}>Single page</button>
                   </div>
+                  <div className="mb-1.5 mt-4 opacity-60">Scan clean-up</div>
+                  <div className="flex gap-2">
+                    <button className={seg(settings.pdfTrim)} aria-pressed={settings.pdfTrim} onClick={() => set({ pdfTrim: !settings.pdfTrim })}>Trim dark edges</button>
+                    <button className={seg(settings.pdfContrast)} aria-pressed={settings.pdfContrast} onClick={() => set({ pdfContrast: !settings.pdfContrast })}>Boost contrast</button>
+                  </div>
+                  <p className="mt-1.5 text-xs opacity-60">For photographed or scanned pages. Trim leaves out the dark border; contrast makes small print darker on whiter paper.</p>
                   <div className="mb-1.5 mt-4 opacity-60">Scans with two pages on each sheet</div>
                   <div className="flex gap-2">
                     <button className={seg(!splitOn)} onClick={() => chooseSplit(false)}>Whole sheets</button>

@@ -24,6 +24,7 @@ export default function BookCard({ book, pick }: { book: Book; pick?: { on: bool
       <Link to={`/book/${book.id}`} className="block">
         <div className="mt-3 line-clamp-2 text-[15px] font-semibold leading-snug text-ink group-hover:text-link sm:mt-2.5 sm:text-sm" dir="auto">{book.title}</div>
         <div className="line-clamp-1 text-xs text-muted" dir="auto">{book.authors.join(", ") || "Unknown author"}</div>
+        {!!book.myRating && <div className="text-xs leading-none text-amber-500" aria-label={`You rated it ${book.myRating} of 5`}>{"★".repeat(book.myRating)}</div>}
         {pct !== null && (
           <div className="mt-1.5 flex items-center gap-2">
             <div className="h-1 flex-1 overflow-hidden rounded bg-line"><div className="h-1 bg-accent" style={{ width: `${pct}%` }} /></div>

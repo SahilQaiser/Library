@@ -577,6 +577,66 @@ test("bulk edit: only what you may change, visibility admin-only, authors add/re
   await db.prepare("DELETE FROM books WHERE id LIKE 'be-%'").run();
 });
 
+test("ratings: private to you, only on books you can open, sort and filter by them", async () => {
+  const put = (who, id, body) => send(who, "PUT", `/api/ratings/${id}`, body);
+  assert.equal((await put("member", BOOKS.priv.id, { stars: 5 })).status, 404, "a book you can't open can't be rated");
+  assert.equal((await put("member", BOOKS.pub.id, { stars: 6 })).status, 400);
+  assert.equal((await put("member", BOOKS.pub.id, { stars: 4, review: "  Lovely.  " })).status, 200);
+  assert.deepEqual((await (await get("member", `/api/ratings/${BOOKS.pub.id}`)).json()).rating, { stars: 4, review: "Lovely." });
+  assert.equal((await (await get("admin", `/api/ratings/${BOOKS.pub.id}`)).json()).rating, null, "nobody else sees it");
+  const list = async (who, q) => (await (await get(who, `/api/books?${q}`)).json()).books;
+  assert.equal((await list("member", "")).find((b) => b.id === BOOKS.pub.id).myRating, 4);
+  assert.deepEqual((await list("member", "rating=4")).map((b) => b.id), [BOOKS.pub.id]);
+  assert.deepEqual(await list("member", "rating=5"), []);
+  assert.equal((await list("member", "sort=rating"))[0].id, BOOKS.pub.id, "rated books come first");
+  assert.equal((await list("admin", "rating=1")).length, 0, "someone else's rating never counts for you");
+  await put("member", BOOKS.pub.id, { stars: null, review: "" });
+  assert.equal((await (await get("member", `/api/ratings/${BOOKS.pub.id}`)).json()).rating, null, "empty clears it");
+});
+
+test("recommended books: admins pick, everyone sees the row, restricted ones never leak", async () => {
+  assert.equal((await send("member", "PUT", `/api/books/${BOOKS.pub.id}/recommended`, { on: true })).status, 403);
+  assert.equal((await send("admin", "PUT", `/api/books/${BOOKS.pub.id}/recommended`, { on: "yes" })).status, 400);
+  assert.equal((await send("admin", "PUT", `/api/books/${BOOKS.pub.id}/recommended`, { on: true })).status, 200);
+  await send("admin", "PUT", `/api/books/${BOOKS.priv.id}/recommended`, { on: true });
+  const ids = async (who) => (await (await get(who, "/api/books?recommended=1")).json()).books.map((b) => b.id).sort();
+  assert.deepEqual(await ids("member"), [BOOKS.pub.id]);
+  assert.ok((await ids("admin")).includes(BOOKS.priv.id));
+  await send("admin", "PUT", `/api/books/${BOOKS.pub.id}/recommended`, { on: false });
+  await send("admin", "PUT", `/api/books/${BOOKS.priv.id}/recommended`, { on: false });
+  assert.deepEqual(await ids("member"), []);
+});
+
+test("notes page: all my highlights, only mine, only books I can open, searchable", async () => {
+  const t = Math.floor(Date.now() / 1000);
+  const add = (id, user, book, color, text, note, at) => db.prepare(
+    "INSERT INTO highlights (id, user_id, book_id, cfi, color, text, note, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(id, user, book, `epubcfi(/6/${id})`, color, text, note, at, at).run();
+  await add("hz1", USERS.member.id, BOOKS.pub.id, "yellow", "The quick brown fox", null, t - 30);
+  await add("hz2", USERS.member.id, BOOKS.pub.id, "green", "Jumps over", "remember this", t - 20);
+  await add("hz3", USERS.member.id, BOOKS.prem.id, "blue", "A premium passage", null, t - 10); // a book the member can't open
+  await add("hz4", USERS.admin.id, BOOKS.pub.id, "pink", "Admin only quote", null, t - 5);
+  const all = async (who, q = "") => (await (await get(who, `/api/highlights/all${q}`)).json());
+  assert.deepEqual((await all("member")).highlights.map((h) => h.id), ["hz2", "hz1"], "newest first; not the admin's; not a book she can't open");
+  assert.equal((await all("member")).highlights[0].bookTitle, BOOKS.pub.title);
+  assert.deepEqual((await all("member", "?notes=1")).highlights.map((h) => h.id), ["hz2"]);
+  assert.deepEqual((await all("member", "?color=yellow")).highlights.map((h) => h.id), ["hz1"]);
+  assert.deepEqual((await all("member", "?q=fox")).highlights.map((h) => h.id), ["hz1"]);
+  assert.deepEqual((await all("member", "?q=premium")).highlights, []);
+  assert.equal((await get(null, "/api/highlights/all")).status, 401);
+  await db.prepare("DELETE FROM highlights WHERE id LIKE 'hz%'").run();
+});
+
+test("reading goal: yours, this year, sensible numbers", async () => {
+  const year = new Date().getUTCFullYear();
+  assert.equal((await send("member", "PUT", "/api/stats/goal", { year, books: 0 })).status, 400);
+  assert.equal((await send("member", "PUT", "/api/stats/goal", { year: 1999, books: 5 })).status, 400);
+  assert.equal((await send("member", "PUT", "/api/stats/goal", { year, books: 24, dailyMinutes: 20 })).status, 200);
+  assert.deepEqual(await (await get("member", `/api/stats/goal?year=${year}`)).json(), { year, books: 24, dailyMinutes: 20 });
+  assert.equal((await (await get("admin", `/api/stats/goal?year=${year}`)).json()).books, null, "not shared");
+  await send("member", "PUT", "/api/stats/goal", { year, books: null, dailyMinutes: null });
+  assert.equal((await (await get("member", `/api/stats/goal?year=${year}`)).json()).books, null, "empty removes it");
+});
+
 test("duplicate finder: admins only; same title + overlapping author, never other volumes or other authors", async () => {
   assert.equal((await get("member", "/api/admin/duplicates")).status, 403);
   const add = (id, title, authors, idx = null, fmt = "pdf") => db.prepare(

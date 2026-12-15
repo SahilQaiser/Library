@@ -11,6 +11,7 @@ import Upload from "./pages/Upload";
 import Users from "./pages/Users";
 import Storage from "./pages/Storage";
 import Duplicates from "./pages/Duplicates";
+import Notes from "./pages/Notes";
 import Requests from "./pages/Requests";
 import Offline from "./pages/Offline";
 import Settings from "./pages/Settings";
@@ -60,6 +61,7 @@ export default function App() {
             <Route path="/settings" element={<Settings />} />
             <Route path="/sessions" element={<Sessions />} />
             <Route path="/stats" element={<Stats />} />
+            <Route path="/notes" element={<Notes />} />
             <Route path="/requests" element={<Requests />} />
             <Route element={<Protected uploader />}>
               <Route path="/upload" element={<Upload />} />

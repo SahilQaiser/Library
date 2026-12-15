@@ -9,6 +9,7 @@ import ListPicker, { type ListInfo } from "../components/ListPicker";
 import AccessPanel from "../components/AccessPanel";
 import OfflineButton from "../components/OfflineButton";
 import BookEditor from "../components/BookEditor";
+import Rating from "../components/Rating";
 import { bundleHref } from "../components/BundleCard";
 
 const stripHtml = (h: string) => new DOMParser().parseFromString(h, "text/html").body.textContent ?? "";
@@ -59,6 +60,11 @@ export default function BookDetail() {
       for (const k of ["progress", "bundles", "bundle", "books", "lists", "listBooks", "stats"]) qc.invalidateQueries({ queryKey: [k] });
     },
     onError: (e: any) => setErr(e.message || "Couldn't mark it as read. Please try again."),
+  });
+  const recommend = useMutation({
+    mutationFn: (on: boolean) => api(`/api/books/${id}/recommended`, { method: "PUT", json: { on } }),
+    onSuccess: () => { for (const k of ["book", "books"]) qc.invalidateQueries({ queryKey: [k] }); },
+    onError: (e: any) => setErr(e.message || "Couldn't change that. Please try again."),
   });
   const del = useMutation({
     mutationFn: () => api(`/api/books/${id}`, { method: "DELETE" }),
@@ -167,6 +173,17 @@ export default function BookDetail() {
             {detail("Added", new Date(b.addedAt * 1000).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }))}
             {detail("Added by", b.uploader?.name ?? null)}
           </dl>
+
+          <Rating bookId={b.id} />
+
+          {user?.role === "admin" && (
+            <div className="mt-6">
+              <button className="btn-ghost" disabled={recommend.isPending} onClick={() => recommend.mutate(!b.recommended)}>
+                {b.recommended ? "★ Recommended to everyone · remove" : "☆ Recommend to everyone"}
+              </button>
+              <p className="mt-1 text-xs text-muted">Recommended books are shown in a row at the top of everyone’s main page.</p>
+            </div>
+          )}
 
           {b.canEdit && (
             <div className="mt-8 space-y-6">

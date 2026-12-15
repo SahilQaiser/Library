@@ -28,14 +28,15 @@ const MAX_UPLOAD = 100 * 1024 * 1024; // free-plan request body limit
 const STALE_PENDING_SECONDS = 15 * 60; // an unfinished upload nobody has touched for this long may be taken over
 
 const COLS = `id, title, authors, series, series_index, description, language, publisher, format, size_bytes,
-  CASE WHEN cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, cover_v, two_page, added_at, visibility, uploaded_by`;
+  CASE WHEN cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, cover_v, two_page, recommended, added_at, visibility, uploaded_by`;
 
 export const shape = (r: any) => ({
   id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[],
   series: r.series, seriesIndex: r.series_index, description: r.description,
   language: r.language, publisher: r.publisher, format: r.format as Format,
-  sizeBytes: r.size_bytes, hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0), twoPage: !!r.two_page, addedAt: r.added_at, visibility: (r.visibility ?? "public") as Visibility,
+  sizeBytes: r.size_bytes, hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0), twoPage: !!r.two_page, recommended: !!r.recommended, addedAt: r.added_at, visibility: (r.visibility ?? "public") as Visibility,
   ...(r.percent !== undefined ? { percent: r.percent } : {}),
+  ...(r.my_rating !== undefined ? { myRating: r.my_rating } : {}),
 });
 
 const sortTitle = (t: string) => t.toLowerCase().replace(/^(the|a|an)\s+/, "").trim();
@@ -55,6 +56,10 @@ books.get("/", async (c) => {
   else if (category) { where.push("id IN (SELECT book_id FROM book_categories WHERE category_id = ?)"); args.push(category); }
   const uploader = c.req.query("uploader");
   if (uploader) { where.push("uploaded_by = ?"); args.push(uploader); }
+  const me = c.get("user").id;
+  if (c.req.query("recommended") === "1") where.push("recommended = 1");
+  const minStars = Math.floor(Number(c.req.query("rating")));
+  if (minStars >= 1 && minStars <= 5) { where.push("id IN (SELECT book_id FROM ratings WHERE user_id = ? AND stars >= ?)"); args.push(me, minStars); }
   const language = c.req.query("language");
   if (language === "none") where.push("(language IS NULL OR TRIM(language) = '')");
   else if (language) {
@@ -68,10 +73,12 @@ books.get("/", async (c) => {
     const p = `%${likeEscape(q)}%`;
     args.push(p, p, p);
   }
-  const sort = c.req.query("sort") === "added" ? "added_at DESC" : "sort_title ASC";
+  const mine = "(SELECT stars FROM ratings WHERE user_id = ? AND book_id = books.id)";
+  const sortKey = c.req.query("sort");
+  const sort = sortKey === "added" ? "added_at DESC" : sortKey === "rating" ? `COALESCE(my_rating, 0) DESC, sort_title ASC` : "sort_title ASC";
   const { results } = await c.env.DB.prepare(
-    `SELECT ${COLS} FROM books WHERE ${where.join(" AND ")} ORDER BY ${sort} LIMIT ? OFFSET ?`,
-  ).bind(...args, limit, offset).all();
+    `SELECT ${COLS}, ${mine} AS my_rating FROM books WHERE ${where.join(" AND ")} ORDER BY ${sort} LIMIT ? OFFSET ?`,
+  ).bind(me, ...args, limit, offset).all();
   return c.json({ books: results.map(shape) });
 });
 
@@ -298,6 +305,17 @@ books.put("/:id/categories", async (c) => {
     ...ids.map((cid) => c.env.DB.prepare("INSERT OR IGNORE INTO book_categories (book_id, category_id) SELECT ?, id FROM categories WHERE id = ?").bind(id, cid)),
   ]);
   void logActivity(c, "book.categories", { type: "book", id, label: await labelOf(c, "books", id) }, `${ids.length} categor${ids.length === 1 ? "y" : "ies"}`);
+  return c.json({ ok: true });
+});
+
+/** Admins pick books to show on everyone's main page ("Recommended"). */
+books.put("/:id/recommended", requireAdmin, async (c) => {
+  const b = await c.req.json<{ on?: unknown }>().catch(() => ({}) as any);
+  if (typeof b.on !== "boolean") return c.json({ error: "on must be true or false" }, 400);
+  const id = c.req.param("id");
+  const res = await c.env.DB.prepare("UPDATE books SET recommended = ?, updated_at = ? WHERE id = ? AND status = 'ready'").bind(b.on ? 1 : 0, now(), id).run();
+  if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
+  void logActivity(c, "book.recommend", { type: "book", id, label: await labelOf(c, "books", id) }, b.on ? "recommended it" : "stopped recommending it");
   return c.json({ ok: true });
 });
 

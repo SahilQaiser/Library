@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book, type BundleEntry, type Category } from "../lib/api";
 import { BundleCard, BundleRow } from "../components/BundleCard";
 import BookCard from "../components/BookCard";
+import Cover from "../components/Cover";
 import BulkEdit from "../components/BulkEdit";
 import Sheet from "../components/Sheet";
 import BookRow from "../components/BookRow";
@@ -41,12 +42,13 @@ export default function Library() {
   const uploader = params.get("uploader");
   const category = params.get("category");
   const language = params.get("language");
+  const rating = Math.floor(Number(params.get("rating"))) || 0; // minimum of my own stars
   const lists = useQuery({ queryKey: ["lists", "all"], queryFn: () => api<{ lists: ListInfo[] }>("/api/lists") });
   const wantList = lists.data?.lists.find((l) => l.name.toLowerCase() === "want to read");
   const listId = params.get("list") ?? (wantMode ? wantList?.id ?? null : null);
   const shelf: Shelf = listId ? { kind: "list", id: listId } : wantMode ? { kind: "list", id: "" } : status === "reading" ? { kind: "reading" } : status === "read" ? { kind: "read" } : { kind: "all" };
 
-  const [sort, setSort] = useState<"title" | "added">("added");
+  const [sort, setSort] = useState<"title" | "added" | "rating">("added");
   const [view, setView] = useState<"grid" | "list">(() => (localStorage.getItem("library.view") as "grid" | "list") || "grid");
   const [error, setError] = useState("");
   const [selecting, setSelecting] = useState(false);
@@ -62,8 +64,8 @@ export default function Library() {
   // switching shelf/category is not a new page: replace, so Back leaves the library instead of stepping through filters
   const go = (p: Record<string, string>) => setParams(q ? { ...p, q } : p, { replace: true });
   // changing one filter keeps the others (uploader, category, language)
-  const keep = (extra: Record<string, string> = {}, drop: "category" | "language" | null = null, dropBoth = false) => ({
-    ...(uploader ? { uploader } : {}), ...(category && drop !== "category" && !dropBoth ? { category } : {}), ...(language && drop !== "language" && !dropBoth ? { language } : {}), ...extra,
+  const keep = (extra: Record<string, string> = {}, drop: "category" | "language" | "rating" | null = null, dropBoth = false) => ({
+    ...(uploader ? { uploader } : {}), ...(category && drop !== "category" && !dropBoth ? { category } : {}), ...(language && drop !== "language" && !dropBoth ? { language } : {}), ...(rating && drop !== "rating" && !dropBoth ? { rating: String(rating) } : {}), ...extra,
   });
 
   const one = useQuery({
@@ -78,12 +80,13 @@ export default function Library() {
     queryKey: ["progress", "finished"], queryFn: () => api<{ books: Book[] }>("/api/progress?status=finished"), enabled: shelf.kind === "read",
   });
   const all = useQuery({
-    queryKey: ["books", q, sort, uploader, category, language],
-    queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(q)}&sort=${sort}&limit=1000${uploader ? `&uploader=${encodeURIComponent(uploader)}` : ""}${category ? `&category=${encodeURIComponent(category)}` : ""}${language ? `&language=${encodeURIComponent(language)}` : ""}`),
+    queryKey: ["books", q, sort, uploader, category, language, rating],
+    queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(q)}&sort=${sort}&limit=1000${uploader ? `&uploader=${encodeURIComponent(uploader)}` : ""}${category ? `&category=${encodeURIComponent(category)}` : ""}${language ? `&language=${encodeURIComponent(language)}` : ""}${rating ? `&rating=${rating}` : ""}`),
     placeholderData: (prev) => prev,
     enabled: shelf.kind === "all",
   });
   const langs = useQuery({ queryKey: ["books", "languages"], queryFn: () => api<{ languages: { code: string; label: string; count: number }[]; unset: number }>("/api/books/languages") });
+  const recommended = useQuery({ queryKey: ["books", "recommended"], queryFn: () => api<{ books: Book[] }>("/api/books?recommended=1&limit=20&sort=added") });
   const cats = useQuery({ queryKey: ["categories"], queryFn: () => api<{ categories: Category[]; uncategorized: number }>("/api/categories") });
   const bundlesQ = useQuery({ queryKey: ["bundles"], queryFn: () => api<{ bundles: BundleEntry[] }>("/api/bundles") });
   const inList = useQuery({
@@ -124,10 +127,10 @@ export default function Library() {
   // worth showing when there is a choice to make (or a language is already picked)
   const showLangs = !!langs.data && (langs.data.languages.length + (langs.data.unset > 0 ? 1 : 0) >= 2 || !!language);
   const categoryLabel = category === "none" ? "Uncategorized" : cats.data?.categories.find((c) => c.id === category)?.name ?? "Category";
-  const hasFilters = !!cats.data?.categories.some((c) => c.count) || showLangs;
-  const activeFilters = (category ? 1 : 0) + (language ? 1 : 0);
+  const hasFilters = !!cats.data?.categories.some((c) => c.count) || showLangs || !!all.data?.books.some((b) => b.myRating) || !!rating;
+  const activeFilters = (category ? 1 : 0) + (language ? 1 : 0) + (rating ? 1 : 0);
   const langLabel = language === "none" ? "No language set" : langs.data?.languages.find((l) => l.code === language)?.label ?? language ?? "";
-  const title = shelf.kind === "all" ? (category === "none" ? "Uncategorized" : category ? (cats.data?.categories.find((c) => c.id === category)?.name ?? "All books") : "All books") + (language ? ` · ${langLabel}` : "") : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : wantMode ? "Want to read" : (current?.name ?? "List");
+  const title = shelf.kind === "all" ? (category === "none" ? "Uncategorized" : category ? (cats.data?.categories.find((c) => c.id === category)?.name ?? "All books") : "All books") + (language ? ` · ${langLabel}` : "") + (rating ? ` · ${rating}★ and up` : "") : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : wantMode ? "Want to read" : (current?.name ?? "List");
   // volumes of a bundle/series are shown as one card (unless searching, or grouping is switched off)
   const bundleList = bundlesQ.data?.bundles ?? [];
   const grouped = shelf.kind === "all" && !q && group && bundleList.length > 0 && !selecting;
@@ -136,14 +139,14 @@ export default function Library() {
     enabled: !!uploader && user?.role === "admin",
   }).data?.users.find((u) => u.id === uploader);
   const matching = new Set((all.data?.books ?? []).map((b) => b.id));
-  const shownOf = (e: BundleEntry) => (category || uploader || language ? e.memberIds.filter((id) => matching.has(id)).length : undefined);
+  const shownOf = (e: BundleEntry) => (category || uploader || language || rating ? e.memberIds.filter((id) => matching.has(id)).length : undefined);
   let items: Item[] | undefined;
   if (grouped) {
     const covered = new Set(bundleList.flatMap((b) => b.memberIds));
     const key = (i: Item) => (i.type === "book" ? i.book.title : i.entry.title);
     const added = (i: Item) => (i.type === "book" ? i.book.addedAt : i.entry.addedAt);
     // with a category or uploader filter, show a bundle when any of its volumes matches, and its other matching books loose
-    const filtered = !!category || !!uploader || !!language;
+    const filtered = !!category || !!uploader || !!language || !!rating;
     items = all.data
       ? [...bundleList.filter((e) => !filtered || e.memberIds.some((id) => matching.has(id))).map((entry): Item => ({ type: "bundle", entry })), ...all.data.books.filter((b) => !covered.has(b.id)).map((book): Item => ({ type: "book", book }))]
           .sort((a, b) => (sort === "added" ? added(b) - added(a) : sortName(key(a)).localeCompare(sortName(key(b)))))
@@ -281,6 +284,13 @@ export default function Library() {
               )}
             </div>
           )}
+          {(rating > 0 || !!all.data?.books.some((b) => b.myRating)) && (
+            <div>
+              <h3 className="mb-1.5 px-3 font-serif text-xs font-bold uppercase tracking-wider text-muted">My rating</h3>
+              <button className={side(shelf.kind === "all" && !rating)} onClick={() => go(keep({}, "rating"))}>Any</button>
+              {[3, 4, 5].map((n) => <button key={n} className={side(shelf.kind === "all" && rating === n)} aria-pressed={rating === n} onClick={() => go(keep({ rating: String(n) }, "rating"))}>{n}★{n < 5 ? " and up" : ""}</button>)}
+            </div>
+          )}
           <div>
             <div className="mb-1.5 flex items-center justify-between px-3">
               <h3 className="font-serif text-xs font-bold uppercase tracking-wider text-muted">My lists</h3>
@@ -320,6 +330,19 @@ export default function Library() {
         )}
 
         <section>
+          {shelf.kind === "all" && !q && !category && !language && !uploader && !rating && !!recommended.data?.books.length && (
+            <div className="mb-8" aria-label="Recommended">
+              <h2 className="mb-3 font-serif text-lg font-bold">Recommended</h2>
+              <div className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 pb-1 sm:-mx-0 sm:px-0">
+                {recommended.data.books.map((b) => (
+                  <Link key={b.id} to={`/book/${b.id}`} className="block w-24 shrink-0 sm:w-28" title={b.title}>
+                    <Cover book={b} />
+                    <div className="mt-1.5 line-clamp-2 text-xs font-medium leading-snug" dir="auto">{b.title}</div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
           {shelf.kind === "all" && hasFilters && (
             <div className="mb-5 flex flex-wrap items-center gap-2 lg:hidden">
               <button className={`${chip(false)} inline-flex items-center gap-1.5 font-medium`} aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
@@ -328,6 +351,7 @@ export default function Library() {
               </button>
               {category && <button className="rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "category"))} aria-label={`Remove filter: ${categoryLabel}`}>{categoryLabel} ✕</button>}
               {language && <button className="rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "language"))} aria-label={`Remove filter: ${langLabel}`}>{langLabel} ✕</button>}
+              {rating > 0 && <button className="rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "rating"))} aria-label={`Remove filter: ${rating} stars and up`}>{rating}★ and up ✕</button>}
             </div>
           )}
           <div className="mb-7 flex flex-wrap items-center gap-x-3 gap-y-4 border-b border-line pb-5 sm:mb-4 sm:pb-2">
@@ -371,6 +395,7 @@ export default function Library() {
                 <select className="input !w-auto min-w-0 flex-1 !py-2 text-sm sm:flex-none sm:!py-1" value={sort} onChange={(e) => { setSort(e.target.value as any); if (params.has("page")) goPage(1); }} aria-label="Sort">
                   <option value="title">Title A–Z</option>
                   <option value="added">Recently added</option>
+                  <option value="rating">My rating</option>
                 </select>
               )}
               <div className="flex overflow-hidden rounded-md border border-line text-sm" role="group" aria-label="View">
@@ -479,6 +504,13 @@ export default function Library() {
                 </div>
               </div>
             )}
+            <div>
+              <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-muted">My rating</div>
+              <div className="flex flex-wrap gap-2">
+                <button className={chip(!rating)} onClick={() => go(keep({}, "rating"))}>Any</button>
+                {[3, 4, 5].map((n) => <button key={n} className={chip(rating === n)} aria-pressed={rating === n} onClick={() => go(keep({ rating: String(n) }, "rating"))}>{n}★{n < 5 ? " and up" : ""}</button>)}
+              </div>
+            </div>
           </div>
         </Sheet>
       )}

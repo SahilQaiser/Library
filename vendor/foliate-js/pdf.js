@@ -12,25 +12,86 @@ const textLayerBuilderCSS = await fetchText(pdfjsPath('text_layer_builder.css'))
 // https://raw.githubusercontent.com/mozilla/pdf.js/refs/tags/v5.5.207/web/annotation_layer_builder.css
 const annotationLayerBuilderCSS = await fetchText(pdfjsPath('annotation_layer_builder.css'))
 
-// `half` ('left' | 'right') shows only that half of the page: for scans that hold two book pages per sheet
-const render = async (page, doc, zoom, half) => {
+// Scan clean-up. `region` is the part of the page shown ({ x, y, w, h } in page units, w/h smaller than the page for a
+// half page or a trimmed one); `clean.contrast` stretches the levels of what was drawn.
+const enhance = canvas => {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    const d = img.data
+    const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)]
+    // look at the middle of the page only, so a dark edge doesn't count as print, and about 400k pixels of it
+    const W = canvas.width, H = canvas.height
+    const x0 = Math.floor(W * 0.04), x1 = Math.ceil(W * 0.96), y0 = Math.floor(H * 0.04), y1 = Math.ceil(H * 0.96)
+    const stride = Math.max(1, Math.round(Math.sqrt(((x1 - x0) * (y1 - y0)) / 400000)))
+    let n = 0
+    for (let y = y0; y < y1; y += stride) for (let x = x0; x < x1; x += stride) { const i = (y * W + x) * 4; hist[0][d[i]]++; hist[1][d[i + 1]]++; hist[2][d[i + 2]]++; n++ }
+    const percentile = (h, frac, fromTop) => {
+        let acc = 0
+        for (let k = 0; k < 256; k++) { const v = fromTop ? 255 - k : k; acc += h[v]; if (acc >= n * frac) return v }
+        return fromTop ? 0 : 255
+    }
+    // the darkest print goes to black; the paper (found per colour, so a cream or grey tint) goes to white
+    const lo = Math.min(...hist.map(h => percentile(h, 0.004, false)))
+    const hi = hist.map(h => percentile(h, 0.02, true))
+    const black = Math.min(lo, Math.floor(Math.min(...hi) * 0.5)) // never crush the midtones
+    if (Math.min(...hi) - black < 40) return // already flat or blank: leave it
+    const luts = hi.map(top => { const lut = new Uint8Array(256); for (let v = 0; v < 256; v++) lut[v] = Math.max(0, Math.min(255, Math.round((v - black) * 255 / (top - black)))); return lut })
+    for (let i = 0; i < d.length; i += 4) { d[i] = luts[0][d[i]]; d[i + 1] = luts[1][d[i + 1]]; d[i + 2] = luts[2][d[i + 2]] }
+    ctx.putImageData(img, 0, 0)
+}
+
+/** Find the paper in a scan (bright, with dark edges around it) so the edges can be left out. Returns a region or null. */
+const findCrop = async (page, base) => {
+    const full = page.getViewport({ scale: 1 })
+    const scale = 220 / Math.max(full.width, full.height)
+    const vp = page.getViewport({ scale })
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(vp.width)); canvas.height = Math.max(1, Math.round(vp.height))
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    await page.render({ canvasContext: ctx, viewport: vp }).promise
+    const x0 = Math.round(base.x * scale), y0 = Math.round(base.y * scale)
+    const w = Math.max(1, Math.round(base.w * scale)), h = Math.max(1, Math.round(base.h * scale))
+    const px = ctx.getImageData(x0, y0, Math.min(w, canvas.width - x0), Math.min(h, canvas.height - y0)).data
+    const W = Math.min(w, canvas.width - x0), H = Math.min(h, canvas.height - y0)
+    const gray = new Uint8Array(W * H)
+    const hist = new Uint32Array(256)
+    for (let i = 0; i < W * H; i++) { const g = (px[i * 4] * 77 + px[i * 4 + 1] * 150 + px[i * 4 + 2] * 29) >> 8; gray[i] = g; hist[g]++ }
+    let acc = 0, paper = 255
+    for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= W * H * 0.05) { paper = v; break } }
+    if (paper < 90) return null // a dark page: nothing to tell paper from edge
+    const cut = paper * 0.6
+    const rows = new Float32Array(H), cols = new Float32Array(W)
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (gray[y * W + x] >= cut) { rows[y]++; cols[x]++ }
+    const first = (arr, need) => arr.findIndex(v => v >= need)
+    const last = (arr, need) => { for (let i = arr.length - 1; i >= 0; i--) if (arr[i] >= need) return i; return -1 }
+    const top = first(rows, W * 0.3), bottom = last(rows, W * 0.3), left = first(cols, H * 0.3), right = last(cols, H * 0.3)
+    if (top < 0 || left < 0 || bottom <= top || right <= left) return null
+    const padX = W * 0.008, padY = H * 0.008
+    const l = Math.max(0, left - padX), r = Math.min(W, right + 1 + padX), t = Math.max(0, top - padY), b = Math.min(H, bottom + 1 + padY)
+    const region = { x: base.x + l / scale, y: base.y + t / scale, w: (r - l) / scale, h: (b - t) / scale }
+    const area = (region.w * region.h) / (base.w * base.h)
+    return area < 0.45 || area > 0.97 ? null : region // too small to be right, or nothing worth trimming
+}
+
+const render = async (page, doc, zoom, region, clean) => {
     const scale = zoom * devicePixelRatio
     doc.documentElement.style.transform = `scale(${1 / devicePixelRatio})`
     doc.documentElement.style.transformOrigin = 'top left'
     doc.documentElement.style.setProperty('--scale-factor', scale)
-    const whole = page.getViewport({ scale })
-    const viewport = half === 'right' ? page.getViewport({ scale, offsetX: -whole.width / 2 }) : whole
+    const viewport = page.getViewport({ scale, offsetX: -region.x * scale, offsetY: -region.y * scale })
 
     // the canvas must be in the `PDFDocument`'s `ownerDocument`
     // (`globalThis.document` by default); that's where the fonts are loaded
     const canvas = document.createElement('canvas')
-    canvas.height = viewport.height
-    canvas.width = half ? Math.round(viewport.width / 2) : viewport.width
-    const canvasContext = canvas.getContext('2d')
+    canvas.height = Math.round(region.h * scale)
+    canvas.width = Math.round(region.w * scale)
+    const canvasContext = canvas.getContext('2d', { willReadFrequently: !!clean?.contrast })
     await page.render({ canvasContext, viewport }).promise
+    if (clean?.contrast) enhance(canvas)
     doc.querySelector('#canvas').replaceChildren(doc.adoptNode(canvas))
-    // a half page: trim the text and link layers to the half that is shown (clip-path, so it holds at any pixel ratio)
-    if (half) Object.assign(doc.body.style, { width: `${canvas.width}px`, height: `${canvas.height}px`, clipPath: 'inset(0)' })
+    // only part of the page is shown (a half, or a trimmed scan): trim the text and link layers to it
+    // (clip-path, so it holds at any pixel ratio)
+    if (region.partial) Object.assign(doc.body.style, { width: `${canvas.width}px`, height: `${canvas.height}px`, clipPath: 'inset(0)' })
 
     const container = doc.querySelector('.textLayer')
     const textLayer = new pdfjsLib.TextLayer({
@@ -70,9 +131,9 @@ const render = async (page, doc, zoom, half) => {
         .render({ annotations: await page.getAnnotations() })
 }
 
-const renderPage = async (page, getImageBlob, half) => {
+const renderPage = async (page, getImageBlob, region, clean) => {
     const full = page.getViewport({ scale: 1 })
-    const viewport = half ? { width: full.width / 2, height: full.height } : full
+    const viewport = getImageBlob ? full : { width: region.w, height: region.h }
     if (getImageBlob) {
         const canvas = document.createElement('canvas')
         canvas.height = viewport.height
@@ -107,7 +168,7 @@ const renderPage = async (page, getImageBlob, half) => {
         <div class="textLayer"></div>
         <div class="annotationLayer"></div>
     `], { type: 'text/html' }))
-    const onZoom = ({ doc, scale }) => render(page, doc, scale, half)
+    const onZoom = ({ doc, scale }) => render(page, doc, scale, region, clean)
     return { src, onZoom }
 }
 
@@ -123,7 +184,7 @@ const SPREAD_RATIO = 1.2 // a page this much wider than tall is taken to hold tw
  * `split`: show every wide page as two pages, one per half. `rightFirst` puts the right half first
  * (books read right to left).
  */
-export const makePDF = async (file, { split = false, rightFirst = false } = {}) => {
+export const makePDF = async (file, { split = false, rightFirst = false, trim = false, contrast = false } = {}) => {
     const transport = new pdfjsLib.PDFDataRangeTransport(file.size, [])
     transport.requestDataRange = (begin, end) => {
         file.slice(begin, end).arrayBuffer().then(chunk => {
@@ -184,7 +245,13 @@ export const makePDF = async (file, { split = false, rightFirst = false } = {}) 
         load: async () => {
             const cached = cache.get(n)
             if (cached) return cached
-            const url = await renderPage(await pdf.getPage(i + 1), false, half)
+            const page = await pdf.getPage(i + 1)
+            const full = page.getViewport({ scale: 1 })
+            const base = half ? { x: half === 'right' ? full.width / 2 : 0, y: 0, w: full.width / 2, h: full.height } : { x: 0, y: 0, w: full.width, h: full.height }
+            const found = trim ? await findCrop(page, base).catch(() => null) : null
+            const region = { ...(found ?? base) }
+            region.partial = region.w < full.width - 0.5 || region.h < full.height - 0.5
+            const url = await renderPage(page, false, region, { contrast })
             cache.set(n, url)
             return url
         },
