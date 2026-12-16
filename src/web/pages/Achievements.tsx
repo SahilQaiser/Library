@@ -1,19 +1,21 @@
 import { Link } from "react-router-dom";
 import { useStats } from "../lib/useStats";
 import { achievements, earnedTiers, totalTiers } from "../lib/achievements";
+import { useChallengeMonths } from "../lib/challenges";
 
 /** Badges for your reading: each has a few levels, earned as your numbers grow. Private to you. */
 export default function Achievements() {
   const q = useStats();
+  const months = useChallengeMonths(12);
   if (q.isLoading) return <p className="text-muted">Loading…</p>;
   if (q.isError || !q.data) return <p role="alert" className="text-muted">Couldn’t load your achievements. Check your connection and try again.</p>;
-  const list = achievements(q.data);
+  const list = achievements(q.data, months.rows?.filter((r) => r.done).length ?? 0);
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <div>
         <Link to="/" className="mb-3 inline-block text-sm text-link hover:underline">← Home</Link>
         <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Achievements</h1>
-        <p className="mt-1 text-sm text-muted">{earnedTiers(list)} of {totalTiers(list)} earned. They’re worked out from your reading, notes and ratings, and only you can see them. Streaks look back about a year.</p>
+        <p className="mt-1 text-sm text-muted">{earnedTiers(list)} of {totalTiers(list)} earned. They’re worked out from your reading, notes and ratings, and only you can see them. Streaks and monthly challenges look back about a year.</p>
       </div>
       <ul className="grid gap-4 sm:grid-cols-2">
         {list.map((a) => {

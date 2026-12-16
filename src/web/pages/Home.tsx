@@ -1,9 +1,10 @@
 import { Link } from "react-router-dom";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { flushReadingTime } from "../lib/readingTime";
 import { MIN_ACTIVE, addDays, bestStreak, keyOf, useStats, type Stats } from "../lib/useStats";
 import { achievements, earnedTiers, totalTiers } from "../lib/achievements";
+import { challengeFor, useChallengeMonths } from "../lib/challenges";
 import { HL_COLORS, type Highlight } from "../lib/highlights";
 import { Ring } from "./Stats";
 import BookCard from "../components/BookCard";
@@ -105,13 +106,6 @@ function HighlightOfTheDay() {
   );
 }
 
-const CHALLENGES = [
-  { id: "days", title: "Read on 12 different days", target: 12, unit: "days" },
-  { id: "hours", title: "Read for 8 hours", target: 8 * 3600, unit: "time" },
-  { id: "book", title: "Finish a book", target: 1, unit: "books" },
-] as const;
-
-const challengeFor = (year: number, month: number) => CHALLENGES[(year * 12 + month) % CHALLENGES.length]!;
 
 /** This month's challenge: one of a few, picked by the month (nothing is stored; progress comes from your reading). */
 function MonthlyChallenge() {
@@ -155,27 +149,9 @@ const HISTORY_MONTHS = 6;
 
 /** How the last few months' challenges went. Worked out from your reading each time, so nothing is stored. */
 function ChallengeHistory() {
-  const stats = useStats();
-  const now = new Date();
-  const months = Array.from({ length: HISTORY_MONTHS }, (_, i) => {
-    const start = new Date(now.getFullYear(), now.getMonth() - 1 - i, 1);
-    return { start, end: new Date(start.getFullYear(), start.getMonth() + 1, 1), c: challengeFor(start.getFullYear(), start.getMonth()) };
-  });
-  const years = [...new Set(months.filter((m) => m.c.id === "book").map((m) => m.start.getFullYear()))];
-  const finished = useQueries({ queries: years.map((y) => ({ queryKey: ["year", y], queryFn: () => api<{ finished: { at: number }[] }>(`/api/stats/year?year=${y}`) })) });
-  if (stats.isLoading || finished.some((f) => f.isLoading)) return null;
-  if (stats.isError || !stats.data || finished.some((f) => f.isError)) return null; // a side card: stay quiet rather than show half a history
-  const finishedAt = finished.flatMap((f) => f.data?.finished.map((x) => x.at * 1000) ?? []);
-  const rows = months.map(({ start, end, c }) => {
-    const a = keyOf(start), b = keyOf(end);
-    const days = stats.data!.days.filter((d) => d.day >= a && d.day < b);
-    const value = c.id === "days" ? days.filter((d) => d.seconds >= MIN_ACTIVE).length
-      : c.id === "hours" ? days.reduce((x, d) => x + d.seconds, 0)
-      : finishedAt.filter((t) => t >= start.getTime() && t < end.getTime()).length;
-    const text = c.unit === "time" ? `${Math.floor(value / 3600)} of ${c.target / 3600} h` : `${value} of ${c.target} ${c.unit}`;
-    return { key: a, month: start.toLocaleDateString(undefined, { month: "long" }), title: c.title, done: value >= c.target, text };
-  });
-  if (!stats.data.days.length && !finishedAt.length) return null; // never read anything yet: no history to show
+  const { rows: all, hasReading } = useChallengeMonths(HISTORY_MONTHS);
+  if (!all || !hasReading) return null; // a side card: stay quiet rather than show half a history, or when there's nothing to look back on
+  const rows = all.filter((r) => !r.current);
   const won = rows.filter((r) => r.done).length;
   return (
     <div className="card p-5 sm:col-span-2">
@@ -270,8 +246,9 @@ function CurrentlyReading() {
 
 function AchievementsCard() {
   const q = useStats();
+  const months = useChallengeMonths(12);
   if (q.isLoading || q.isError || !q.data) return null;
-  const list = achievements(q.data);
+  const list = achievements(q.data, months.rows?.filter((r) => r.done).length ?? 0);
   const earned = earnedTiers(list), total = totalTiers(list);
   const close = list.filter((a) => a.next).sort((x, y) => (y.value / y.next!) - (x.value / x.next!))[0]; // the badge you're closest to
   return (
