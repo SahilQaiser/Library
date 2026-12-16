@@ -7,6 +7,7 @@ import BookCard from "../components/BookCard";
 import Cover from "../components/Cover";
 import BulkEdit from "../components/BulkEdit";
 import Sheet from "../components/Sheet";
+import ListPeople from "../components/ListPeople";
 import { PREFS_CHANGED, setPref } from "../lib/prefs";
 import BookRow from "../components/BookRow";
 import type { ListInfo } from "../components/ListPicker";
@@ -15,8 +16,8 @@ import { forgetQueuedProgress } from "../lib/offline";
 
 type Audience = "private" | "public" | "premium";
 const AUD_ICON: Record<Audience, string> = { private: "", public: "🌐 ", premium: "⭐ " };
-interface ListDetail { id: string; name: string; count: number; isPublic: boolean; audience: Audience; mine: boolean; owner: string }
-interface PublicList { id: string; name: string; count: number; owner: string }
+interface ListDetail { id: string; name: string; count: number; isPublic: boolean; audience: Audience; mine: boolean; owner: string; people?: number; canEdit?: boolean }
+interface PublicList { id: string; name: string; count: number; owner: string; withMe?: boolean }
 
 type Item = { type: "book"; book: Book } | { type: "bundle"; entry: BundleEntry };
 const sortName = (t: string) => t.toLowerCase().replace(/^(the|a|an)\s+/, "").trim();
@@ -86,6 +87,7 @@ export default function Library() {
   const [fold, setFold] = useState<Record<string, boolean>>(readFold); // sidebar sections folded away
   const toggleFold = (id: string) => setFold((f) => { const n = { ...f, [id]: !f[id] }; if (!n[id]) delete n[id]; setPref(FOLD_KEY, JSON.stringify(n)); return n; });
   useEffect(() => { const on = () => setFold(readFold()); window.addEventListener(PREFS_CHANGED, on); return () => window.removeEventListener(PREFS_CHANGED, on); }, []);
+  const [peopleOpen, setPeopleOpen] = useState(false); // owner: pick who a list is shared with
   const [listsOpen, setListsOpen] = useState(false); // phone: the lists sheet
   const [filtersOpen, setFiltersOpen] = useState(false); // phone: the category and language sheet
   useEffect(() => { setError(""); }, [listId, status]); // a message about one shelf shouldn't follow you to another
@@ -382,7 +384,7 @@ export default function Library() {
             <SideSection id="shared" title="Shared lists" hint={shelf.kind === "list" && !wantMode && current && !current.mine ? current.name : ""} fold={fold} toggle={toggleFold}>
               {publicLists.data.lists.map((l) => (
                 <button key={l.id} className={side(shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })} title={`by ${l.owner}`}>
-                  <span className="min-w-0 text-left"><span className="block truncate">{l.name}</span><span className="block truncate text-[11px] font-normal text-muted">by {l.owner}</span></span>
+                  <span className="min-w-0 text-left"><span className="block truncate">{l.name}</span><span className="block truncate text-[11px] font-normal text-muted">{l.withMe ? "👥 " : ""}by {l.owner}</span></span>
                   <span className="ml-2 text-xs text-muted">{l.count}</span>
                 </button>
               ))}
@@ -450,17 +452,19 @@ export default function Library() {
                 <select className="rounded-full border border-line bg-surface px-2 py-0.5 text-xs" aria-label="Who can see this list"
                   title="Who can see this list. Books you can't share (restricted ones) are always hidden from other people."
                   value={current.audience} disabled={setAudience.isPending} onChange={(e) => setAudience.mutate(e.target.value as Audience)}>
-                  <option value="private">🔒 Only me</option>
+                  <option value="private">{current.people ? "👥 Only chosen people" : "🔒 Only me"}</option>
                   <option value="public">🌐 Everyone</option>
                   {(user?.role === "admin" || user?.premium) && <option value="premium">⭐ Premium members</option>}
                 </select>
+                <button className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs hover:bg-sunken" onClick={() => setPeopleOpen(true)}
+                  title="Pick the members who can open this list and add books to it">👥 Share with people{current.people ? ` (${current.people})` : ""}</button>
                 <button className="text-sm text-link hover:underline" onClick={() => { const n = prompt("Rename list", current.name); if (n?.trim() && n.trim() !== current.name) rename.mutate(n); }}>Rename</button>
                 <button className="text-sm text-red-700 hover:underline dark:text-red-400" onClick={() => confirm(`Delete the list “${current.name}”? The books themselves are kept.`) && remove.mutate()}>Delete list</button>
               </>
             )}
             {current && !current.mine && (
               <>
-                <span className="rounded-full border border-line px-2.5 py-0.5 text-xs text-muted">{current.audience === "premium" ? "⭐ Premium list" : "🌐 Public list"} by {current.owner}</span>
+                <span className="rounded-full border border-line px-2.5 py-0.5 text-xs text-muted">{current.canEdit ? "👥 Shared with you" : current.audience === "premium" ? "⭐ Premium list" : "🌐 Public list"} by {current.owner}{current.canEdit ? " · you can add books" : ""}</span>
                 <button className="btn !px-3 !py-1 text-sm" disabled={copy.isPending} onClick={() => copy.mutate()}>Save a copy</button>
               </>
             )}
@@ -507,7 +511,7 @@ export default function Library() {
                   : shelf.kind === "read" ? "Books you finish will appear here."
                   : wantMode ? "Nothing here yet. Tap “Want to Read” on a book to save it for later."
                   : shelf.kind === "list" && one.isError ? "This list isn’t available. It may have been made private or deleted."
-                  : shelf.kind === "list" ? (current && !current.mine ? "This list is empty." : "This list is empty. Use the ＋ on any book to add it.")
+                  : shelf.kind === "list" ? (current && !current.mine && !current.canEdit ? "This list is empty." : "This list is empty. Use the ＋ on any book to add it.")
                   : "The library is empty. An admin can add books from the Admin menu."}
               </div>
             )}
@@ -524,6 +528,7 @@ export default function Library() {
           )}
         </section>
       </div>
+      {peopleOpen && current?.mine && <ListPeople listId={current.id} listName={current.name} onClose={() => setPeopleOpen(false)} />}
       {listsOpen && (
         <Sheet title="Lists" onClose={() => setListsOpen(false)}
           footer={<button className="btn-ghost w-full" onClick={() => { setListsOpen(false); newList(); }}>＋ New list</button>}>
@@ -640,7 +645,7 @@ export default function Library() {
             {picked.size > 0 && <button className="text-muted hover:underline" onClick={() => setPicked(new Set())}>Clear</button>}
             <button className="btn-ghost ml-auto !py-1.5 sm:order-last sm:ml-0" onClick={stopSelecting}>Done</button>
             <span className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto [&>select]:min-w-0 [&>select]:flex-1 sm:[&>select]:flex-none">
-              {shelf.kind === "list" && current?.mine && (
+              {shelf.kind === "list" && (current?.mine || current?.canEdit) && (
                 <button className="btn-ghost !py-1.5 text-sm" disabled={!picked.size || dropFromList.isPending}
                   onClick={() => { if (confirm(`Remove ${picked.size} book${picked.size === 1 ? "" : "s"} from “${current.name}”? The books themselves are kept.`)) dropFromList.mutate(); }}>− Remove from list</button>
               )}

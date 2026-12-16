@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 
-export interface ListInfo { id: string; name: string; count: number; has: boolean; isPublic?: boolean; audience?: "private" | "public" | "premium" }
+export interface ListInfo { id: string; name: string; count: number; has: boolean; isPublic?: boolean; people?: number; by?: string; audience?: "private" | "public" | "premium" }
 
 /** "Add to list" dropdown: tick the lists a book belongs to, or create a new one inline. */
 export default function ListPicker({ bookId, bundleRef, title, compact = false }: { bookId?: string; bundleRef?: string; title?: string; compact?: boolean }) {
@@ -20,7 +20,7 @@ export default function ListPicker({ bookId, bundleRef, title, compact = false }
   const [sheet, setSheet] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const key = ["lists", "for", target];
-  const { data } = useQuery({ queryKey: key, queryFn: () => api<{ lists: ListInfo[] }>(`/api/lists?${query}`), enabled: open });
+  const { data } = useQuery({ queryKey: key, queryFn: () => api<{ lists: ListInfo[] }>(`/api/lists?${query}&withShared=1`), enabled: open });
   const refresh = () => qc.invalidateQueries({ queryKey: ["lists"] });
 
   const toggle = useMutation({
@@ -105,7 +105,7 @@ export default function ListPicker({ bookId, bundleRef, title, compact = false }
               {data?.lists.map((l) => (
                 <label key={l.id} className={`flex cursor-pointer items-center gap-3 rounded-lg px-2 hover:bg-sunken ${sheetMode ? "py-3.5" : "py-2"}`}>
                   <input type="checkbox" className={`accent-sky-500 ${sheetMode ? "h-5 w-5" : "h-4 w-4"}`} checked={l.has} disabled={toggle.isPending} onChange={() => toggle.mutate(l)} />
-                  <span className={`min-w-0 flex-1 truncate ${sheetMode ? "text-base" : "text-sm"}`}>{l.name}</span>
+                  <span className={`min-w-0 flex-1 truncate ${sheetMode ? "text-base" : "text-sm"}`}>{l.name}{l.by && <span className="text-xs text-muted"> · 👥 {l.by}</span>}</span>
                   <span className="text-xs text-muted">{l.count}</span>
                 </label>
               ))}

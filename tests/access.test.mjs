@@ -1128,3 +1128,51 @@ test("shared links: a preview only for books everybody can see, and a public cov
   await db.prepare("UPDATE books SET description = NULL WHERE id = ?").bind(BOOKS.pub.id).run();
   await db.prepare("UPDATE books SET cover_key = ? WHERE id IN (?,?)").bind(null, BOOKS.pub.id, BOOKS.prem.id).run();
 });
+
+test("lists shared with chosen people: only they see it, they can add books, never a restricted one, only the owner manages it", async () => {
+  // the admin's private list, shared with the member only
+  await db.prepare("INSERT INTO shelves (id, user_id, name, created_at, is_public, premium_only) VALUES ('sh-people', ?, 'Zxpeople', 1, 0, 0)").bind(USERS.admin.id).run();
+  await db.prepare("INSERT INTO shelf_books (shelf_id, book_id, added_at) VALUES ('sh-people', ?, 1)").bind(BOOKS.prem.id).run();
+  // nobody is chosen yet: invisible to everyone but the owner
+  assert.equal((await get("member", "/api/lists/sh-people")).status, 404);
+
+  // only the owner can see the member directory and change it; the directory never carries emails
+  const dir = await get("admin", "/api/lists/sh-people/members");
+  assert.equal(dir.status, 200);
+  const dirBody = await dir.text();
+  assert.ok(!dirBody.includes("@"), "directory has no email addresses");
+  assert.ok(!dirBody.includes(USERS.disabled.id) && !dirBody.includes(USERS.admin.id), "no disabled users, not the owner");
+  assert.equal((await get("member", "/api/lists/sh-people/members")).status, 404);
+  assert.equal((await send("member", "PUT", `/api/lists/sh-people/members/${USERS.member.id}`)).status, 404, "a member can't invite themselves");
+  assert.equal((await send("admin", "PUT", `/api/lists/sh-people/members/${USERS.disabled.id}`)).status, 404, "disabled users can't be chosen");
+  assert.equal((await send("admin", "PUT", `/api/lists/sh-people/members/${USERS.admin.id}`)).status, 400, "not yourself");
+
+  assert.equal((await send("admin", "PUT", `/api/lists/sh-people/members/${USERS.member.id}`)).status, 200);
+  // the chosen member sees it (without the restricted book); others still don't
+  const one = await (await get("member", "/api/lists/sh-people")).json();
+  assert.equal(one.list.canEdit, true);
+  assert.equal(one.list.mine, false);
+  await assertNoLeak(await get("member", "/api/lists/sh-people/books"), BOOKS.prem, BOOKS.priv);
+  assert.ok((await (await get("member", "/api/lists/public")).json()).lists.some((l) => l.id === "sh-people" && l.withMe));
+  assert.equal((await get("grantee", "/api/lists/sh-people")).status, 404);
+  assert.ok(!(await (await get("grantee", "/api/lists/public")).json()).lists.some((l) => l.id === "sh-people"));
+
+  // they can add a book they can see, not one they can't, and not manage the list
+  assert.equal((await send("member", "PUT", `/api/lists/sh-people/books/${BOOKS.pub.id}`)).status, 200);
+  assert.equal((await send("member", "PUT", `/api/lists/sh-people/books/${BOOKS.prem.id}`)).status, 404);
+  assert.ok((await (await get("member", "/api/lists/sh-people/books")).json()).books.some((b) => b.id === BOOKS.pub.id));
+  assert.ok((await (await get("member", "/api/lists?withShared=1")).json()).lists.some((l) => l.id === "sh-people" && l.by));
+  assert.ok(!(await (await get("member", "/api/lists")).json()).lists.some((l) => l.id === "sh-people"), "my own lists stay mine");
+  assert.equal((await send("member", "PATCH", "/api/lists/sh-people", { name: "Hijack" })).status, 404);
+  assert.equal((await send("member", "DELETE", "/api/lists/sh-people")).status, 200); // silently scoped to own lists
+  assert.ok(await db.prepare("SELECT 1 FROM shelves WHERE id = 'sh-people'").first(), "a member's delete did nothing");
+  assert.equal((await send("member", "DELETE", `/api/lists/sh-people/members/${USERS.member.id}`)).status, 404);
+
+  // someone else who wasn't chosen can't add to it
+  assert.equal((await send("grantee", "PUT", `/api/lists/sh-people/books/${BOOKS.pub.id}`)).status, 404);
+
+  // removing them, or disabling the owner, closes it again
+  assert.equal((await send("admin", "DELETE", `/api/lists/sh-people/members/${USERS.member.id}`)).status, 200);
+  assert.equal((await get("member", "/api/lists/sh-people")).status, 404);
+  await db.prepare("DELETE FROM shelves WHERE id = 'sh-people'").run();
+});
