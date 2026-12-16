@@ -121,6 +121,7 @@ export default function Layout() {
                   <div className={heading}>Library</div>
                   <Link to="/books" className={`${item} sm:hidden`} onClick={top("/books", close)}><Ic d="M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5zM4 19.5V21h16" />My books</Link>
                   <Link to="/stats" className={item} onClick={close}><Ic d="M4 20V10M10 20V4M16 20v-8M22 20H2" />Reading stats</Link>
+                  <Link to="/achievements" className={item} onClick={close}><Ic d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0zM17 5h3v2a3 3 0 01-3 3M7 5H4v2a3 3 0 003 3" />Achievements</Link>
                   <Link to="/notes" className={item} onClick={close}><Ic d="M4 4h16v12H8l-4 4zM8 9h8M8 12h5" />Notes &amp; highlights</Link>
                   <Link to="/offline" className={`${item} sm:hidden`} onClick={top("/offline", close)}><Ic d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16" />Saved for offline</Link>
                   <Link to="/requests" className={`${item} sm:hidden`} onClick={top("/requests", close)}><Ic d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />Request a book{waiting > 0 ? ` (${waiting})` : ""}</Link>

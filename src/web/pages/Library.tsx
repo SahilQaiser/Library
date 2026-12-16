@@ -354,15 +354,6 @@ export default function Library() {
       <div className="min-w-0 space-y-14 sm:space-y-8">
         {error && <p className="rounded-md bg-red-500/10 p-3 text-sm text-red-700 dark:text-red-300">{error}</p>}
 
-        {shelf.kind === "all" && !q && !!reading.data?.books.length && (
-          <section>
-            <h2 className="mb-5 border-b border-line pb-3 font-serif text-lg font-bold sm:mb-3 sm:pb-2">Currently reading</h2>
-            <div className="no-scrollbar -mx-5 flex scroll-pl-5 snap-x snap-mandatory gap-5 overflow-x-auto px-5 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-x-4 sm:gap-y-7 sm:overflow-visible sm:px-0 sm:pb-0 md:grid-cols-4 lg:grid-cols-5">
-              {reading.data.books.slice(0, 5).map((b) => <div key={b.id} className="w-[9.5rem] shrink-0 snap-start sm:w-auto"><BookCard book={b} /></div>)}
-            </div>
-          </section>
-        )}
-
         <section>
           {shelf.kind === "all" && !q && !category && !language && !uploader && !rating && !freshHidden && !!fresh.data?.books.length && (
             <div className="mb-8" aria-label="New since your last visit">

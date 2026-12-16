@@ -955,3 +955,15 @@ test("discover: random unread books, never ones I can't see or have started", as
   await db.prepare("DELETE FROM progress WHERE user_id = ? AND book_id = ?").bind(USERS.member.id, BOOKS.pub.id).run();
   assert.equal((await get(null, "/api/books/discover")).status, 401);
 });
+
+test("achievement counts: only my own highlights, notes and ratings", async () => {
+  const ins = (id, user, note) => db.prepare(
+    "INSERT INTO highlights (id, user_id, book_id, cfi, color, text, note, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(id, user, BOOKS.pub.id, `epubcfi(/6/${id})`, "yellow", "t", note, T, T).run();
+  await ins("ha-1", USERS.member.id, null);
+  await ins("ha-2", USERS.member.id, "a note");
+  await ins("ha-3", USERS.admin.id, "not hers");
+  const made = async (who) => (await (await get(who, "/api/stats?yearStart=0")).json()).made;
+  assert.deepEqual(await made("member"), { highlights: 2, notes: 1, ratings: 0 });
+  assert.equal((await made("admin")).highlights, 1);
+  await db.prepare("DELETE FROM highlights WHERE id LIKE 'ha-%'").run();
+});

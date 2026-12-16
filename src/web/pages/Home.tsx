@@ -2,29 +2,15 @@ import { Link } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { flushReadingTime } from "../lib/readingTime";
+import { MIN_ACTIVE, addDays, bestStreak, keyOf, useStats, type Stats } from "../lib/useStats";
+import { achievements, earnedTiers, totalTiers } from "../lib/achievements";
 import { HL_COLORS, type Highlight } from "../lib/highlights";
 import { Ring } from "./Stats";
 import BookCard from "../components/BookCard";
 import type { Book } from "../lib/api";
 
-const MIN_ACTIVE = 60; // seconds of reading that make a day count towards a streak
-const pad = (n: number) => String(n).padStart(2, "0");
-const keyOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-
-interface Stats {
-  days: { day: string; seconds: number; words: number }[]; finished: { thisYear: number };
-  books: { id: string; authors: string[]; seconds: number }[];
-}
 interface Goal { year: number; books: number | null; dailyMinutes: number | null }
 type Daily = { highlight: (Highlight & { bookTitle: string; bookAuthors: string[] }) | null };
-
-const yearStart = () => Math.floor(new Date(new Date().getFullYear(), 0, 1).getTime() / 1000);
-/** Same key and request as the Stats page, so the two share one answer. */
-function useStats() {
-  const ys = yearStart();
-  return useQuery({ queryKey: ["stats", ys], queryFn: async () => { await flushReadingTime(); return api<Stats>(`/api/stats?yearStart=${ys}`); } });
-}
 
 function Streak() {
   const q = useStats();
@@ -35,12 +21,7 @@ function Streak() {
   const today = new Date();
   let cur = 0, d = active(today) ? today : addDays(today, -1); // not having read yet today doesn't break the streak
   while (active(d)) { cur++; d = addDays(d, -1); }
-  let best = 0, run = 0, prev: Date | null = null;
-  for (const k of [...secs.keys()].filter((k) => (secs.get(k) ?? 0) >= MIN_ACTIVE).sort()) {
-    const dt = new Date(`${k}T12:00:00`);
-    run = prev && Math.round((dt.getTime() - prev.getTime()) / 86400000) === 1 ? run + 1 : 1;
-    best = Math.max(best, run); prev = dt;
-  }
+  const best = bestStreak(q.data.days);
   const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
   const mins = Math.floor((secs.get(keyOf(today)) ?? 0) / 60);
   return (
@@ -270,6 +251,44 @@ function ReadingDna() {
   );
 }
 
+function CurrentlyReading() {
+  const q = useQuery({ queryKey: ["progress", "reading"], queryFn: () => api<{ books: Book[] }>("/api/progress") });
+  const books = q.data?.books.slice(0, 6) ?? [];
+  if (!books.length) return null; // nothing in progress: no strip
+  return (
+    <section aria-label="Currently reading">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 className="font-serif text-lg font-bold">Currently reading</h2>
+        <Link to="/books?status=reading" className="text-sm text-link hover:underline">See all</Link>
+      </div>
+      <div className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:px-0">
+        {books.map((b) => <div key={b.id} className="w-32 shrink-0 sm:w-36"><BookCard book={b} /></div>)}
+      </div>
+    </section>
+  );
+}
+
+function AchievementsCard() {
+  const q = useStats();
+  if (q.isLoading || q.isError || !q.data) return null;
+  const list = achievements(q.data);
+  const earned = earnedTiers(list), total = totalTiers(list);
+  const close = list.filter((a) => a.next).sort((x, y) => (y.value / y.next!) - (x.value / x.next!))[0]; // the badge you're closest to
+  return (
+    <Link to="/achievements" className="card block p-5 transition hover:bg-sunken sm:col-span-2">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-muted">Achievements</h2>
+        <span className="text-sm text-link">View all →</span>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2">
+        <p className="font-serif text-xl font-bold">{earned} <span className="text-base font-semibold text-muted">of {total} earned</span></p>
+        <div className="flex gap-1.5 text-xl" aria-hidden>{list.map((a) => <span key={a.id} className={a.earned ? "" : "opacity-25 grayscale"}>{a.icon}</span>)}</div>
+      </div>
+      {close && <p className="mt-2 text-xs text-muted">Next up: {close.hint(close.next!)} ({Math.floor(close.value).toLocaleString()} so far).</p>}
+    </Link>
+  );
+}
+
 function Discover() {
   const q = useQuery({ queryKey: ["discover"], queryFn: () => api<{ books: Book[] }>("/api/books/discover"), staleTime: 5 * 60_000 });
   const books = q.data?.books ?? [];
@@ -294,6 +313,7 @@ export default function Home() {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Home</h1>
+      <CurrentlyReading />
       <Link to="/books" className="group flex items-center gap-4 rounded-xl bg-accent px-5 py-5 text-white shadow-sm transition hover:brightness-110 sm:py-6">
         <svg className="h-9 w-9 shrink-0 opacity-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5zM4 19.5V21h16M9 7h7M9 11h5" /></svg>
         <span className="min-w-0 flex-1">
@@ -308,6 +328,7 @@ export default function Home() {
         <HighlightOfTheDay />
         <MonthlyChallenge />
         <ChallengeHistory />
+        <AchievementsCard />
         <ReadingDna />
       </div>
       <Discover />

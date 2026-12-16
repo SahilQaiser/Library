@@ -23,6 +23,7 @@ import Offline from "./pages/Offline";
 import Settings from "./pages/Settings";
 import Sessions from "./pages/Sessions";
 import Stats from "./pages/Stats";
+import Achievements from "./pages/Achievements";
 import AppLock from "./components/AppLock";
 import Categories from "./pages/Categories";
 import Activity from "./pages/Activity";
@@ -70,6 +71,7 @@ export default function App() {
             <Route path="/settings" element={<Settings />} />
             <Route path="/sessions" element={<Sessions />} />
             <Route path="/stats" element={<Stats />} />
+            <Route path="/achievements" element={<Achievements />} />
             <Route path="/notes" element={<Notes />} />
             <Route path="/year" element={<Year />} />
             <Route path="/requests" element={<Requests />} />

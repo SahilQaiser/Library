@@ -43,7 +43,7 @@ stats.get("/", async (c) => {
   const since = dayStr(Date.now() - 400 * DAY_MS);
   const yearStart = Math.floor(Number(c.req.query("yearStart")) || 0);
   const acc = canSeeSql(user, "b");
-  const [days, total, top, finished] = await Promise.all([
+  const [days, total, top, finished, made] = await Promise.all([
     c.env.DB.prepare("SELECT day, SUM(seconds) AS seconds, SUM(pages) AS pages, SUM(words) AS words, SUM(sentences) AS sentences FROM reading_time WHERE user_id = ? AND day >= ? GROUP BY day ORDER BY day").bind(user.id, since).all<any>(),
     c.env.DB.prepare("SELECT COALESCE(SUM(seconds), 0) AS seconds, COALESCE(SUM(pages), 0) AS pages, COALESCE(SUM(words), 0) AS words, COALESCE(SUM(sentences), 0) AS sentences, COUNT(DISTINCT day) AS days FROM reading_time WHERE user_id = ?").bind(user.id).first<any>(),
     c.env.DB.prepare(
@@ -55,6 +55,10 @@ stats.get("/", async (c) => {
       `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN p.updated_at >= ? AND p.locator != '' THEN 1 ELSE 0 END), 0) AS thisYear
          FROM progress p JOIN books b ON b.id = p.book_id WHERE p.user_id = ? AND p.percent >= 0.98 AND b.status = 'ready' AND ${acc.sql}`,
     ).bind(yearStart, user.id, ...acc.args).first<{ total: number; thisYear: number }>(),
+    c.env.DB.prepare(
+      `SELECT (SELECT COUNT(*) FROM highlights WHERE user_id = ?) AS highlights, (SELECT COUNT(*) FROM highlights WHERE user_id = ? AND note IS NOT NULL) AS notes,
+              (SELECT COUNT(*) FROM ratings WHERE user_id = ?) AS ratings`,
+    ).bind(user.id, user.id, user.id).first<{ highlights: number; notes: number; ratings: number }>(),
   ]);
   return c.json({
     days: days.results,
@@ -64,6 +68,7 @@ stats.get("/", async (c) => {
     // every book you've read (the page picks the top few for whichever measure is showing)
     books: top.results.map((r) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]"), seconds: r.seconds, pages: r.pages, words: r.words, sentences: r.sentences })),
     finished: { total: finished?.total ?? 0, thisYear: finished?.thisYear ?? 0 },
+    made: { highlights: made?.highlights ?? 0, notes: made?.notes ?? 0, ratings: made?.ratings ?? 0 }, // for achievements
   });
 });
 
