@@ -11,7 +11,7 @@ import InstallPrompt from "./InstallPrompt";
 import CommandPalette from "./CommandPalette";
 import { useInstall } from "../lib/install";
 
-function Menu({ label, children, align = "right", control }: { label: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right"; control?: [boolean, Dispatch<SetStateAction<boolean>>] }) {
+function Menu({ label, children, align = "right", control, hideOnPhone = false }: { label: ReactNode; hideOnPhone?: boolean; children: (close: () => void) => ReactNode; align?: "left" | "right"; control?: [boolean, Dispatch<SetStateAction<boolean>>] }) {
   const [own, setOwn] = useState(false);
   const [open, setOpen] = control ?? [own, setOwn]; // the phone tab bar can open the account menu too
   useEffect(() => {
@@ -22,7 +22,7 @@ function Menu({ label, children, align = "right", control }: { label: ReactNode;
   }, [open]);
   return (
     <div className="relative">
-      <button className="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-sm hover:bg-sunken" onClick={() => setOpen((v) => !v)} aria-expanded={open}>{label}</button>
+      <button className={`${hideOnPhone ? "hidden sm:flex" : "flex"} items-center gap-1 rounded-md px-2.5 py-1.5 text-sm hover:bg-sunken`} onClick={() => setOpen((v) => !v)} aria-expanded={open}>{label}</button>
       {open && (
         <>
           <div className="fixed inset-0 z-30 bg-black/40 sm:bg-transparent" onClick={() => setOpen(false)} />
@@ -119,7 +119,7 @@ export default function Layout() {
               </Menu></div>
             )}
             <button className="hidden rounded-md px-2.5 py-1.5 text-sm hover:bg-sunken sm:block" onClick={() => setDark(!dark)} aria-label="Toggle dark mode" title={dark ? "Light mode" : "Dark mode"}>{dark ? "☀" : "☾"}</button>
-            <Menu control={[me, setMe]} label={
+            <Menu control={[me, setMe]} hideOnPhone label={
               <>
                 <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-sunken text-xs font-semibold uppercase">{(user?.name || user?.email || "?")[0]}{toApprove > 0 && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-[var(--c-page,white)] sm:hidden" aria-label={`${toApprove} uploads waiting for approval`} />}</span>
                 <span className="hidden max-w-32 truncate md:inline">{user?.name || user?.email}</span>
