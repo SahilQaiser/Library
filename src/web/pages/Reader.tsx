@@ -168,19 +168,46 @@ export default function Reader() {
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const [fabHint, setFabHint] = useState(false);
   const [fabShake, setFabShake] = useState(false);
-  const dragInfo = useRef<{ sx: number; sy: number; moved: boolean } | null>(null);
+  const dragInfo = useRef<{ sx: number; sy: number; moved: boolean; hold?: number } | null>(null);
+  // where the floating pin lives: either edge, any height. Press and hold to pick it up and move it; it remembers on this device.
+  const [fabPos, setFabPos] = useState<{ side: "left" | "right"; y: number }>(() => {
+    try { const v = JSON.parse(localStorage.getItem("reader.fab") || "null"); if ((v?.side === "left" || v?.side === "right") && v.y >= 0.1 && v.y <= 0.9) return v; } catch { /* use the default */ }
+    return { side: "right", y: 0.62 };
+  });
+  const [carrying, setCarrying] = useState<{ x: number; y: number } | null>(null); // the button itself, being moved
   const LIFT = 26; // the pin rides above your finger so you can see where it will land
-  const fabDown = (e: React.PointerEvent) => { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); dragInfo.current = { sx: e.clientX, sy: e.clientY, moved: false }; setFabHint(false); };
+  const fabDown = (e: React.PointerEvent) => {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const info = { sx: e.clientX, sy: e.clientY, moved: false } as { sx: number; sy: number; moved: boolean; hold?: number };
+    const x = e.clientX, y = e.clientY;
+    info.hold = window.setTimeout(() => { // held still: pick the button up
+      if (dragInfo.current !== info || info.moved) return;
+      navigator.vibrate?.(10);
+      setFabHint(false);
+      setCarrying({ x, y });
+    }, 380);
+    dragInfo.current = info;
+    setFabHint(false);
+  };
   const fabMove = (e: React.PointerEvent) => {
     const d = dragInfo.current;
     if (!d) return;
-    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 8) d.moved = true;
+    if (carrying) { setCarrying({ x: e.clientX, y: e.clientY }); return; }
+    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 8) { d.moved = true; clearTimeout(d.hold); }
     if (d.moved) setDrag({ x: e.clientX, y: e.clientY - LIFT });
   };
   const fabUp = (e: React.PointerEvent) => {
     const d = dragInfo.current;
     dragInfo.current = null;
+    if (d) clearTimeout(d.hold);
     setDrag(null);
+    if (carrying) { // put the button down on the nearest edge
+      const next = { side: e.clientX < window.innerWidth / 2 ? "left" as const : "right" as const, y: Math.min(0.88, Math.max(0.12, e.clientY / window.innerHeight)) };
+      setFabPos(next);
+      try { localStorage.setItem("reader.fab", JSON.stringify(next)); } catch { /* private mode */ }
+      setCarrying(null);
+      return;
+    }
     if (!d) return;
     if (!d.moved) { // a tap
       if (markerRef.current) goMarker();
@@ -784,16 +811,17 @@ export default function Reader() {
       {/* the floating pin: drag me onto the line where you stopped */}
       {state === "ready" && settings.markPlace && (
         <>
-          <div className="absolute right-2 z-20" style={{ top: "62%" }}>
+          <div className="absolute z-20" style={carrying ? { position: "fixed", left: carrying.x - 22, top: carrying.y - 22, zIndex: 50 } : { top: `${fabPos.y * 100}%`, [fabPos.side]: 8, transform: "translateY(-50%)" }}>
             {fabHint && (
-              <div className="pointer-events-none absolute right-12 top-1/2 w-max max-w-[60vw] -translate-y-1/2 rounded-xl bg-rose-600 px-3 py-2 text-sm text-white shadow-lg" role="status">
+              <div className={`pointer-events-none absolute top-1/2 w-max max-w-[60vw] -translate-y-1/2 rounded-xl bg-rose-600 px-3 py-2 text-sm text-white shadow-lg ${fabPos.side === "right" ? "right-12" : "left-12"}`} role="status">
                 {marker ? "Tap me to jump back to your place" : "Drag me onto the line where you stopped"}
-                <span className="absolute -right-1 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 bg-rose-600" aria-hidden />
+                <span className={`absolute top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 bg-rose-600 ${fabPos.side === "right" ? "-right-1" : "-left-1"}`} aria-hidden />
+                <span className="mt-0.5 block text-xs opacity-80">Hold me to move me</span>
               </div>
             )}
-            <button type="button" onPointerDown={fabDown} onPointerMove={fabMove} onPointerUp={fabUp} onPointerCancel={() => { dragInfo.current = null; setDrag(null); }}
+            <button type="button" onPointerDown={fabDown} onPointerMove={fabMove} onPointerUp={fabUp} onPointerCancel={() => { if (dragInfo.current) clearTimeout(dragInfo.current.hold); dragInfo.current = null; setDrag(null); setCarrying(null); }}
               aria-label={marker ? "Your place marker: tap to jump to it, or drag to move it" : "Mark my place: drag this onto the line where you stopped"} title={marker ? "Tap to jump to your place · drag to move it" : "Drag me onto the line where you stopped"}
-              style={{ touchAction: "none", opacity: drag ? 0.35 : ui || fabHint ? 0.95 : 0.4 }}
+              style={{ touchAction: "none", opacity: drag ? 0.35 : carrying || ui || fabHint ? 0.95 : 0.4, transform: carrying ? "scale(1.2)" : undefined }}
               className={`grid h-11 w-11 select-none place-items-center rounded-full bg-rose-600 text-white shadow-lg transition-opacity active:scale-95 ${fabShake ? "animate-[place-shake_.4s]" : !marker && !drag ? "animate-[place-bob_3.2s_ease-in-out_infinite]" : ""}`}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill={marker ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 22s7-6.2 7-12a7 7 0 10-14 0c0 5.8 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" fill={marker ? "#e11d48" : "none"} /></svg>
             </button>
