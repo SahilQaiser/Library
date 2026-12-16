@@ -439,6 +439,7 @@ export default function Library() {
           <div className="mb-7 flex flex-wrap items-center gap-x-3 gap-y-4 border-b border-line pb-5 sm:mb-4 sm:pb-2">
             <h2 className="font-serif text-2xl font-bold sm:text-xl">{title}</h2>
             {items && <span className="text-sm text-muted">{items.length} {grouped ? (items.length === 1 ? "title" : "titles") : shelf.kind === "list" ? (items.length === 1 ? "item" : "items") : items.length === 1 ? "book" : "books"}{q ? ` matching “${q}”` : ""}</span>}
+            {q && <button className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs hover:bg-sunken sm:hidden" onClick={() => setParams((p) => { const n = new URLSearchParams(p); n.delete("q"); return n; }, { replace: true })}>Clear search ✕</button>}
             {uploader && (
               <button className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs hover:bg-sunken" onClick={() => go({})} title="Show everything again">
                 Uploaded by {uploaderName ? uploaderName.name || uploaderName.email : "one person"} ✕
