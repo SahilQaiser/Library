@@ -2,6 +2,7 @@ export interface Env {
   DB: D1Database;
   BUCKET: R2Bucket;
   ASSETS: Fetcher;
+  IMAGES?: ImagesBinding; // turns covers into JPEG for link previews; without it the cover is sent as it is
   // optional overrides for the storage page (defaults are the Cloudflare free-plan limits)
   // optional keys for the metadata lookup (wrangler secret put ...); without it only Open Library is used
   GOOGLE_BOOKS_KEY?: string;

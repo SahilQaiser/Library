@@ -1093,7 +1093,7 @@ test("shared links: a preview only for books everybody can see, and a public cov
   const pub = await page(`/book/${BOOKS.pub.id}`);
   assert.ok(pub.includes(`og:title" content="${BOOKS.pub.title}`), "public book title is previewed");
   assert.ok(pub.includes("A great story"), "markup is stripped from the description");
-  assert.ok(pub.includes(`/covers/${BOOKS.pub.id}`), "its cover is offered");
+  assert.ok(pub.includes(`/preview/${BOOKS.pub.id}.jpg`), "its cover is offered, as the preview picture");
   assert.ok(pub.includes("app"), "it is still the app page");
   // restricted, hidden, unpublished and unknown books show nothing about themselves
   for (const b of [BOOKS.prem, BOOKS.priv, BOOKS.draft]) {
@@ -1109,6 +1109,9 @@ test("shared links: a preview only for books everybody can see, and a public cov
   // a public cover can be fetched without signing in; restricted ones can't
   await db.prepare("UPDATE books SET cover_key = ? WHERE id = ?").bind(`covers/${BOOKS.prem.id}.webp`, BOOKS.prem.id).run();
   assert.equal((await get(null, `/covers/${BOOKS.pub.id}`)).status, 200);
+  assert.equal((await get(null, `/preview/${BOOKS.pub.id}.jpg`)).status, 200, "the preview picture needs no login for a public book");
+  assert.equal((await get(null, `/preview/${BOOKS.prem.id}.jpg`)).status, 404, "…but not for a restricted one");
+  assert.equal((await get(null, `/preview/${BOOKS.draft.id}.jpg`)).status, 404);
   assert.equal((await get(null, `/covers/${BOOKS.prem.id}`)).status, 401);
   assert.equal((await get(null, `/covers/${BOOKS.priv.id}`)).status, 401);
   assert.equal((await get("member", `/covers/${BOOKS.prem.id}`)).status, 404, "signed-in people still go through the access check");

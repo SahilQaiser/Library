@@ -47,7 +47,7 @@ share.get("/book/:id", async (c) => {
   const r = await c.env.DB.prepare(`SELECT id, title, authors, description, cover_key FROM books WHERE id = ? AND ${PUBLIC}`).bind(c.req.param("id")).first<any>();
   if (!r) return page(c, null);
   const authors = (JSON.parse(r.authors || "[]") as string[]).join(", ");
-  return page(c, { title: authors ? `${r.title} · ${authors}` : r.title, description: plain(r.description, 200) || SAFE_DESC, image: r.cover_key ? `${url.origin}/covers/${r.id}` : undefined });
+  return page(c, { title: authors ? `${r.title} · ${authors}` : r.title, description: plain(r.description, 200) || SAFE_DESC, image: r.cover_key ? `${url.origin}/preview/${r.id}.jpg` : undefined });
 });
 
 share.get("/bundle/:ref", async (c) => {
@@ -75,7 +75,33 @@ share.get("/bundle/:ref", async (c) => {
     cover = results.find((x) => x.cover_key) ?? null;
   }
   const volumes = count ? `${count} ${count === 1 ? "volume" : "volumes"}` : "";
-  return page(c, { title: volumes ? `${title} · ${volumes}` : title, description: description || SAFE_DESC, image: cover ? `${url.origin}/covers/${cover.id}` : undefined });
+  return page(c, { title: volumes ? `${title} · ${volumes}` : title, description: description || SAFE_DESC, image: cover ? `${url.origin}/preview/${cover.id}.jpg` : undefined });
+});
+
+/**
+ * The picture in a link preview. Chat apps are fussy about image types (WhatsApp often ignores WebP, which is what covers are stored as),
+ * so it is sent as a JPEG of a sensible size. Only for books everybody can see, and without a login: the chat app has none.
+ */
+share.get("/preview/:file", async (c) => {
+  const id = c.req.param("file").replace(/\.jpe?g$/i, "");
+  const r = await c.env.DB.prepare(`SELECT cover_key FROM books WHERE id = ? AND ${PUBLIC}`).bind(id).first<{ cover_key: string | null }>();
+  if (!r?.cover_key) return c.body(null, 404);
+  const obj = await c.env.BUCKET.get(r.cover_key);
+  if (!obj) return c.body(null, 404);
+  const headers = { "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" };
+  if (c.env.IMAGES) {
+    try {
+      const out = await c.env.IMAGES.input(obj.body).transform({ width: 600, fit: "scale-down" }).output({ format: "image/jpeg", quality: 82 });
+      return new Response(out.image(), { headers: { ...headers, "content-type": "image/jpeg" } });
+    } catch (e) { console.error("preview image", e); /* fall back to the cover as it is */ }
+    const again = await c.env.BUCKET.get(r.cover_key); // the first read was used up
+    if (!again) return c.body(null, 404);
+    const h = new Headers(headers); again.writeHttpMetadata(h);
+    return new Response(again.body, { headers: h });
+  }
+  const h = new Headers(headers);
+  obj.writeHttpMetadata(h);
+  return new Response(obj.body, { headers: h });
 });
 
 /**
