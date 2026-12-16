@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useState, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useDarkMode } from "../lib/theme";
@@ -11,8 +11,9 @@ import InstallPrompt from "./InstallPrompt";
 import CommandPalette from "./CommandPalette";
 import { useInstall } from "../lib/install";
 
-function Menu({ label, children, align = "right" }: { label: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right" }) {
-  const [open, setOpen] = useState(false);
+function Menu({ label, children, align = "right", control }: { label: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right"; control?: [boolean, Dispatch<SetStateAction<boolean>>] }) {
+  const [own, setOwn] = useState(false);
+  const [open, setOpen] = control ?? [own, setOwn]; // the phone tab bar can open the account menu too
   useEffect(() => {
     if (!open) return;
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
@@ -55,6 +56,7 @@ export default function Layout() {
   // opened with no network: land on the saved books rather than a library that can't load
   useEffect(() => { if (!navigator.onLine && pathname === "/") nav("/offline", { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [palette, setPalette] = useState(false);
+  const [me, setMe] = useState(false); // the account menu (also opened from the phone tab bar)
   useEffect(() => { // Ctrl/⌘ + K opens the quick search from anywhere
     const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((v) => !v); } };
     window.addEventListener("keydown", k);
@@ -81,7 +83,7 @@ export default function Layout() {
     `rounded-md px-2.5 py-1.5 text-sm ${isActive ? "font-semibold text-ink" : "text-muted hover:text-ink"}`;
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="flex min-h-dvh flex-col pb-[calc(3.75rem+env(safe-area-inset-bottom))] sm:pb-0">
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
       <header className="sticky top-0 z-40 border-b border-line bg-page">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-3 sm:gap-4 sm:px-4 sm:py-2.5">
@@ -90,8 +92,7 @@ export default function Layout() {
             <span>Library</span>
           </Link>
           <nav className="hidden items-center sm:flex">
-            <NavLink to="/books" onClick={top("/books")} className={link}>My Books</NavLink>
-            <NavLink to="/offline" onClick={top("/offline")} className={link}>Offline</NavLink>
+            <NavLink to="/books" onClick={top("/books")} className={link}>Books</NavLink>
             {user?.canUpload && <NavLink to="/upload" onClick={top("/upload")} className={link}>Upload</NavLink>}
           </nav>
           <div className="relative hidden min-w-0 flex-1 sm:block sm:max-w-md sm:flex-none sm:basis-96">
@@ -100,9 +101,6 @@ export default function Layout() {
             <button type="button" className="absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-line px-1.5 py-0.5 text-[11px] text-muted hover:bg-sunken sm:block" onClick={() => setPalette(true)} title="Quick search across books, lists, highlights, journal and pages" aria-label="Open quick search"><kbd className="font-sans">{isMac ? "⌘" : "Ctrl"} K</kbd></button>
           </div>
           <div className="ml-auto flex items-center gap-1">
-            <button className="grid h-9 w-9 place-items-center rounded-full text-muted hover:bg-sunken sm:hidden" onClick={() => setPalette(true)} aria-label="Quick search: books, lists, highlights, journal, pages" title="Quick search">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-            </button>
             {user?.role === "admin" && (
               <div className="hidden sm:block"><Menu label={<>Admin{toApprove > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white" title="Uploads waiting for approval">{toApprove}</span>} <span className="text-[10px]">▾</span></>}>
                 {(close) => (
@@ -121,7 +119,7 @@ export default function Layout() {
               </Menu></div>
             )}
             <button className="hidden rounded-md px-2.5 py-1.5 text-sm hover:bg-sunken sm:block" onClick={() => setDark(!dark)} aria-label="Toggle dark mode" title={dark ? "Light mode" : "Dark mode"}>{dark ? "☀" : "☾"}</button>
-            <Menu label={
+            <Menu control={[me, setMe]} label={
               <>
                 <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-sunken text-xs font-semibold uppercase">{(user?.name || user?.email || "?")[0]}{toApprove > 0 && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-[var(--c-page,white)] sm:hidden" aria-label={`${toApprove} uploads waiting for approval`} />}</span>
                 <span className="hidden max-w-32 truncate md:inline">{user?.name || user?.email}</span>
@@ -130,12 +128,11 @@ export default function Layout() {
               {(close) => (
                 <>
                   <div className="border-b border-line px-5 py-2 text-sm text-muted sm:px-4 sm:text-xs">{user?.name && <div className="font-semibold text-ink sm:hidden">{user.name}</div>}{user?.email}</div>
-                  <div className={heading}>Library</div>
-                  <Link to="/books" className={`${item} sm:hidden`} onClick={top("/books", close)}><Ic d="M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5zM4 19.5V21h16" />My books</Link>
+                  <div className={heading}>My reading</div>
                   <Link to="/stats" className={item} onClick={close}><Ic d="M4 20V10M10 20V4M16 20v-8M22 20H2" />Reading stats</Link>
                   <Link to="/achievements" className={item} onClick={close}><Ic d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0zM17 5h3v2a3 3 0 01-3 3M7 5H4v2a3 3 0 003 3" />Achievements</Link>
                   <Link to="/notes" className={item} onClick={close}><Ic d="M4 4h16v12H8l-4 4zM8 9h8M8 12h5" />Notes &amp; highlights</Link>
-                  <Link to="/offline" className={`${item} sm:hidden`} onClick={top("/offline", close)}><Ic d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16" />Saved for offline</Link>
+                  <Link to="/offline" className={item} onClick={top("/offline", close)}><Ic d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16" />Saved for offline</Link>
                   <Link to="/requests" className={`${item} sm:hidden`} onClick={top("/requests", close)}><Ic d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />Request a book{waiting > 0 ? ` (${waiting})` : ""}</Link>
                   {user?.canUpload && user.role !== "admin" && <Link to="/upload" className={item} onClick={close}><Ic d="M12 21V9m0 0l-4 4m4-4l4 4M4 3h16" />Upload books</Link>}
                   {user?.role === "admin" && (
@@ -178,6 +175,24 @@ export default function Layout() {
         <p className="text-xs text-muted">Can’t find a book you’re looking for?</p>
         <Link to="/requests" className="mt-2 inline-flex rounded-full border border-line bg-surface px-4 py-1.5 text-sm font-medium text-link hover:bg-sunken">Request a book{waiting > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white" title="Requests waiting for you">{waiting}</span>}</Link>
       </footer>
+      {/* phones: a tab bar for the four places you go most */}
+      <nav className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-page/95 backdrop-blur sm:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }} aria-label="Main">
+        {([
+          { label: "Home", on: pathname === "/" && !me, d: "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10", go: top("/") , to: "/" },
+          { label: "Books", on: (pathname === "/books" || pathname.startsWith("/book/") || pathname.startsWith("/bundle/")) && !me, d: "M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5zM4 19.5V21h16", go: top("/books"), to: "/books" },
+        ] as const).map((t) => (
+          <Link key={t.label} to={t.to} onClick={t.go} aria-current={t.on ? "page" : undefined} className={`flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-[11px] ${t.on ? "font-semibold text-accent" : "text-muted"}`}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={t.d} /></svg>{t.label}
+          </Link>
+        ))}
+        <button className="flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-[11px] text-muted" onClick={() => { setMe(false); setPalette(true); }} aria-label="Search books, lists, highlights, journal and pages">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>Search
+        </button>
+        <button className={`relative flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-[11px] ${me ? "font-semibold text-accent" : "text-muted"}`} onClick={() => setMe(!me)} aria-expanded={me} aria-label="Account and reading menu">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M12 11a4 4 0 100-8 4 4 0 000 8z" /></svg>Me
+          {toApprove > 0 && <span className="absolute right-[28%] top-1.5 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-[var(--c-page,white)]" aria-label={`${toApprove} uploads waiting for approval`} />}
+        </button>
+      </nav>
     </div>
   );
 }
