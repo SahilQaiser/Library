@@ -92,7 +92,6 @@ export default function Layout() {
           <nav className="hidden items-center sm:flex">
             <NavLink to="/books" onClick={top("/books")} className={link}>My Books</NavLink>
             <NavLink to="/offline" onClick={top("/offline")} className={link}>Offline</NavLink>
-            <NavLink to="/requests" onClick={top("/requests")} className={link}>Request a book{waiting > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white">{waiting}</span>}</NavLink>
             {user?.canUpload && <NavLink to="/upload" onClick={top("/upload")} className={link}>Upload</NavLink>}
           </nav>
           <div className="relative hidden min-w-0 flex-1 sm:block sm:max-w-md sm:flex-none sm:basis-96">
@@ -177,7 +176,7 @@ export default function Layout() {
       <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-8 sm:px-4 sm:py-6"><Outlet /></main>
       <footer className="mt-10 border-t border-line bg-sunken/60 px-5 py-6 text-center sm:px-4">
         <p className="text-xs text-muted">Can’t find a book you’re looking for?</p>
-        <Link to="/requests" className="mt-2 inline-flex rounded-full border border-line bg-surface px-4 py-1.5 text-sm font-medium text-link hover:bg-sunken">Request a book</Link>
+        <Link to="/requests" className="mt-2 inline-flex rounded-full border border-line bg-surface px-4 py-1.5 text-sm font-medium text-link hover:bg-sunken">Request a book{waiting > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white" title="Requests waiting for you">{waiting}</span>}</Link>
       </footer>
     </div>
   );
