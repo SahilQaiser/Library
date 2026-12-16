@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, type Book } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { currentStreak, useStats } from "../lib/useStats";
+import { useChallengeMonths } from "../lib/challenges";
 import type { ListInfo } from "./ListPicker";
 
 interface Result { key: string; group: string; label: string; sub?: string; to: string; dir?: boolean }
@@ -42,10 +43,14 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     queryFn: () => api<{ entries: Entry[] }>(`/api/journal/all?q=${encodeURIComponent(term)}`),
   });
   const stats = useStats(); // for the streak line
+  const challenge = useChallengeMonths(0).rows?.[0]; // this month's challenge
   const lists = useQuery({ queryKey: ["lists", "all"], queryFn: () => api<{ lists: ListInfo[] }>("/api/lists") });
 
   const results = useMemo<Result[]>(() => {
     const needle = term.toLowerCase(), out: Result[] = [];
+    if (challenge && (!needle || ["challenge", "monthly", "month", "goal", challenge.month.toLowerCase()].some((w) => w.startsWith(needle) || needle.startsWith(w)))) {
+      out.push({ key: "challenge", group: "Monthly challenge", label: `${challenge.month}: ${challenge.title}`, sub: challenge.done ? "Completed 🎉" : challenge.text, to: "/" });
+    }
     if (stats.data && (!needle || ["streak", "reading", "stats", "calendar", "today"].some((w) => w.startsWith(needle) || needle.startsWith(w)))) {
       const { streak, readToday, secondsToday } = currentStreak(stats.data.days);
       out.push({ key: "streak", group: "Reading streak", label: `${streak}-day reading streak${streak > 0 && !readToday ? " (read today to keep it)" : ""}`, sub: `${Math.floor(secondsToday / 60)} min read today · see your reading calendar`, to: "/stats" });
@@ -60,7 +65,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     for (const p of pages.slice(0, needle ? 4 : 8)) out.push({ key: `p${p.to}`, group: "Go to", label: p.label, to: p.to });
     if (needle) out.push({ key: "all", group: "Search", label: `Search all books for “${term}”`, to: `/books?q=${encodeURIComponent(term)}` });
     return out;
-  }, [term, found.data, notes.data, journal.data, lists.data, stats.data, user]);
+  }, [term, found.data, notes.data, journal.data, lists.data, stats.data, challenge, user]);
 
   const go = (r: Result | undefined) => { if (!r) return; onClose(); nav(r.to); };
   const onKey = (e: React.KeyboardEvent) => {
