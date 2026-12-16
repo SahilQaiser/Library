@@ -189,9 +189,9 @@ export default function Layout() {
       <footer className="mt-10 border-t border-line bg-sunken/60 px-5 py-6 text-center sm:px-4">
         <p className="text-xs text-muted">Can’t find a book you’re looking for?</p>
         <Link to="/requests" className="mt-2 inline-flex rounded-full border border-line bg-surface px-4 py-1.5 text-sm font-medium text-link hover:bg-sunken">Request a book{waiting > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white" title="Requests waiting for you">{waiting}</span>}</Link>
-        {versionQ.data?.id && (
-          <p className="mt-4 text-[11px] text-muted" title={`${versionQ.data.id}${versionQ.data.at ? ` · deployed ${new Date(versionQ.data.at).toLocaleString()}` : ""}`}>Deploy: version {versionQ.data.id.slice(0, 8)}</p>
-        )}
+        <p className="mt-4 text-[11px] text-muted" title={`Version ${__APP_VERSION__}${__APP_COMMIT__ ? `, commit ${__APP_COMMIT__}` : ""}${versionQ.data?.id ? `, deploy ${versionQ.data.id}` : ""}${versionQ.data?.at ? `, deployed ${new Date(versionQ.data.at).toLocaleString()}` : ""}`}>
+          {__APP_VERSION__ === "dev" ? "dev build" : `v${__APP_VERSION__}`}{__APP_COMMIT__ && <> · {__APP_COMMIT__}</>}{versionQ.data?.id && <> · deploy {versionQ.data.id.slice(0, 8)}</>}
+        </p>
       </footer>
       {/* phones: a tab bar for the four places you go most */}
       <nav className="fixed inset-x-0 bottom-0 z-[35] flex border-t border-line bg-page/95 backdrop-blur sm:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }} aria-label="Main">

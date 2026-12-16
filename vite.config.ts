@@ -3,8 +3,12 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { viteStaticCopy } from "vite-plugin-static-copy";
+import { buildInfo } from "./scripts/build-info.mjs";
+
+const info = buildInfo();
 
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(info.version), __APP_COMMIT__: JSON.stringify(info.commit) },
   plugins: [
     react(),
     tailwindcss(),

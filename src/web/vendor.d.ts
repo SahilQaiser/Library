@@ -8,3 +8,7 @@ declare module "*/foliate-js/overlayer.js" {
 declare module "*/foliate-js/epubcfi.js" {
   export const compare: (a: string, b: string) => number;
 }
+
+/** Set at build time from git (see scripts/build-info.mjs). */
+declare const __APP_VERSION__: string;
+declare const __APP_COMMIT__: string;
