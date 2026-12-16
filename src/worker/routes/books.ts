@@ -42,29 +42,32 @@ export const shape = (r: any) => ({
 const sortTitle = (t: string) => t.toLowerCase().replace(/^(the|a|an)\s+/, "").trim();
 const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => "\\" + m);
 
-books.get("/", async (c) => {
-  const q = c.req.query("q")?.trim();
-  const limit = Math.min(Math.max(Math.floor(Number(c.req.query("limit"))) || 500, 1), 1000);
-  const offset = Math.max(Math.floor(Number(c.req.query("offset"))) || 0, 0);
+/** The filters the library understands, as SQL: shared by the book list and by smart collections' counts. `get` reads a filter by name. */
+export async function bookFilter(db: D1Database, user: AppEnv["Variables"]["user"], get: (k: string) => string | undefined) {
+  const q = get("q")?.trim();
   const where = ["status = 'ready'"];
   const args: unknown[] = [];
-  const acc = canSeeSql(c.get("user"), "books"); // restricted books are invisible, not merely locked
+  const acc = canSeeSql(user, "books"); // restricted books are invisible, not merely locked
   where.push(acc.sql);
   args.push(...acc.args);
-  const category = c.req.query("category");
+  const category = get("category");
   if (category === "none") where.push("id NOT IN (SELECT book_id FROM book_categories)"); // "Uncategorized"
   else if (category) { where.push("id IN (SELECT book_id FROM book_categories WHERE category_id = ?)"); args.push(category); }
-  const uploader = c.req.query("uploader");
+  const uploader = get("uploader");
   if (uploader) { where.push("uploaded_by = ?"); args.push(uploader); }
-  const me = c.get("user").id;
-  if (c.req.query("recommended") === "1") where.push("recommended = 1");
-  const minStars = Math.floor(Number(c.req.query("rating")));
+  const me = user.id;
+  if (get("recommended") === "1") where.push("recommended = 1");
+  const minStars = Math.floor(Number(get("rating")));
   if (minStars >= 1 && minStars <= 5) { where.push("id IN (SELECT book_id FROM ratings WHERE user_id = ? AND stars >= ?)"); args.push(me, minStars); }
-  const language = c.req.query("language");
+  const state = get("state"); // my own progress: unread = never opened, reading = under 98%, finished = 98% or more
+  if (state === "unread") { where.push("id NOT IN (SELECT book_id FROM progress WHERE user_id = ?)"); args.push(me); }
+  else if (state === "reading") { where.push("id IN (SELECT book_id FROM progress WHERE user_id = ? AND percent < 0.98)"); args.push(me); }
+  else if (state === "finished") { where.push("id IN (SELECT book_id FROM progress WHERE user_id = ? AND percent >= 0.98)"); args.push(me); }
+  const language = get("language");
   if (language === "none") where.push("(language IS NULL OR TRIM(language) = '')");
   else if (language) {
     // the same language is written many ways ("ur", "Urdu", "ur-PK"): find the spellings in use that mean this one
-    const { results: spellings } = await c.env.DB.prepare(`SELECT DISTINCT language FROM books WHERE status = 'ready' AND language IS NOT NULL AND ${acc.sql}`).bind(...acc.args).all<{ language: string }>();
+    const { results: spellings } = await db.prepare(`SELECT DISTINCT language FROM books WHERE status = 'ready' AND language IS NOT NULL AND ${acc.sql}`).bind(...acc.args).all<{ language: string }>();
     const raws = spellings.map((r) => r.language).filter((l) => languageKey(l) === language).slice(0, 90);
     if (raws.length) { where.push(`language IN (${raws.map(() => "?").join(",")})`); args.push(...raws); } else where.push("1 = 0");
   }
@@ -73,6 +76,14 @@ books.get("/", async (c) => {
     const p = `%${likeEscape(q)}%`;
     args.push(p, p, p);
   }
+  return { where, args };
+}
+
+books.get("/", async (c) => {
+  const limit = Math.min(Math.max(Math.floor(Number(c.req.query("limit"))) || 500, 1), 1000);
+  const offset = Math.max(Math.floor(Number(c.req.query("offset"))) || 0, 0);
+  const me = c.get("user").id;
+  const { where, args } = await bookFilter(c.env.DB, c.get("user"), (k) => c.req.query(k));
   const mine = "(SELECT stars FROM ratings WHERE user_id = ? AND book_id = books.id)";
   const sortKey = c.req.query("sort");
   const sort = sortKey === "added" ? "added_at DESC" : sortKey === "rating" ? `COALESCE(my_rating, 0) DESC, sort_title ASC` : "sort_title ASC";

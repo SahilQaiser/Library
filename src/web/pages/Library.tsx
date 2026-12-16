@@ -52,6 +52,8 @@ function SideSection({ id, title, hint, fold, toggle, action, children }: {
     </div>
   );
 }
+const STATES = [{ id: "unread", label: "Unread" }, { id: "reading", label: "Started" }, { id: "finished", label: "Finished" }];
+interface Smart { id: string; name: string; filters: { category?: string; language?: string; rating?: number; state?: string }; count: number }
 const FOLD_KEY = "library.sidebar";
 const readFold = (): Record<string, boolean> => { try { return JSON.parse(localStorage.getItem(FOLD_KEY) || "{}"); } catch { return {}; } };
 
@@ -67,6 +69,8 @@ export default function Library() {
   const category = params.get("category");
   const language = params.get("language");
   const rating = Math.floor(Number(params.get("rating"))) || 0; // minimum of my own stars
+  const stateParam = params.get("state");
+  const state = STATES.some((s) => s.id === stateParam) ? stateParam : null; // my own reading state: unread, reading or finished
   const lists = useQuery({ queryKey: ["lists", "all"], queryFn: () => api<{ lists: ListInfo[] }>("/api/lists") });
   const wantList = lists.data?.lists.find((l) => l.name.toLowerCase() === "want to read");
   const listId = params.get("list") ?? (wantMode ? wantList?.id ?? null : null);
@@ -96,8 +100,8 @@ export default function Library() {
   // switching shelf/category is not a new page: replace, so Back leaves the library instead of stepping through filters
   const go = (p: Record<string, string>) => setParams(q ? { ...p, q } : p, { replace: true });
   // changing one filter keeps the others (uploader, category, language)
-  const keep = (extra: Record<string, string> = {}, drop: "category" | "language" | "rating" | null = null, dropBoth = false) => ({
-    ...(uploader ? { uploader } : {}), ...(category && drop !== "category" && !dropBoth ? { category } : {}), ...(language && drop !== "language" && !dropBoth ? { language } : {}), ...(rating && drop !== "rating" && !dropBoth ? { rating: String(rating) } : {}), ...extra,
+  const keep = (extra: Record<string, string> = {}, drop: "category" | "language" | "rating" | "state" | null = null, dropBoth = false) => ({
+    ...(uploader ? { uploader } : {}), ...(state && drop !== "state" && !dropBoth ? { state } : {}), ...(category && drop !== "category" && !dropBoth ? { category } : {}), ...(language && drop !== "language" && !dropBoth ? { language } : {}), ...(rating && drop !== "rating" && !dropBoth ? { rating: String(rating) } : {}), ...extra,
   });
 
   const one = useQuery({
@@ -105,6 +109,23 @@ export default function Library() {
     enabled: shelf.kind === "list" && !!listId, retry: false,
   });
   const current = shelf.kind === "list" ? one.data?.list : undefined;
+  const smartQ = useQuery({ queryKey: ["smart"], queryFn: () => api<{ collections: Smart[] }>("/api/smart") });
+  const smartList = smartQ.data?.collections ?? [];
+  const current4 = { category: category ?? undefined, language: language ?? undefined, rating: rating || undefined, state: state ?? undefined };
+  const sameFilters = (f: Smart["filters"]) => f.category === current4.category && f.language === current4.language && f.rating === current4.rating && f.state === current4.state;
+  const activeSmart = shelf.kind === "all" && !uploader ? smartList.find((x) => sameFilters(x.filters)) : undefined;
+  const saveSmart = useMutation({
+    mutationFn: (name: string) => api("/api/smart", { method: "POST", json: { name, filters: current4 } }),
+    onSuccess: () => { setError(""); qc.invalidateQueries({ queryKey: ["smart"] }); },
+    onError: (e: any) => setError(e.message),
+  });
+  const dropSmart = useMutation({
+    mutationFn: (id: string) => api(`/api/smart/${id}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["smart"] }),
+    onError: (e: any) => setError(e.message),
+  });
+  const openSmart = (f: Smart["filters"]) => go({ ...(f.category ? { category: f.category } : {}), ...(f.language ? { language: f.language } : {}), ...(f.rating ? { rating: String(f.rating) } : {}), ...(f.state ? { state: f.state } : {}) });
+  const askSaveSmart = () => { const n = prompt("Name for this smart collection (it keeps showing the books that match these filters)", title === "All books" ? "" : title.replace(" · ", ", ")); if (n?.trim()) saveSmart.mutate(n); };
   const publicLists = useQuery({ queryKey: ["lists", "public"], queryFn: () => api<{ lists: PublicList[] }>("/api/lists/public") });
 
   const reading = useQuery({ queryKey: ["progress", "reading"], queryFn: () => api<{ books: Book[] }>("/api/progress") });
@@ -112,8 +133,8 @@ export default function Library() {
     queryKey: ["progress", "finished"], queryFn: () => api<{ books: Book[] }>("/api/progress?status=finished"), enabled: shelf.kind === "read",
   });
   const all = useQuery({
-    queryKey: ["books", q, sort, uploader, category, language, rating],
-    queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(q)}&sort=${sort}&limit=1000${uploader ? `&uploader=${encodeURIComponent(uploader)}` : ""}${category ? `&category=${encodeURIComponent(category)}` : ""}${language ? `&language=${encodeURIComponent(language)}` : ""}${rating ? `&rating=${rating}` : ""}`),
+    queryKey: ["books", q, sort, uploader, category, language, rating, state],
+    queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(q)}&sort=${sort}&limit=1000${uploader ? `&uploader=${encodeURIComponent(uploader)}` : ""}${category ? `&category=${encodeURIComponent(category)}` : ""}${language ? `&language=${encodeURIComponent(language)}` : ""}${rating ? `&rating=${rating}` : ""}${state ? `&state=${state}` : ""}`),
     placeholderData: (prev) => prev,
     enabled: shelf.kind === "all",
   });
@@ -169,10 +190,10 @@ export default function Library() {
   const showLangs = !!langs.data && (langs.data.languages.length + (langs.data.unset > 0 ? 1 : 0) >= 2 || !!language);
   const shelfName = shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : wantMode ? "Want to read" : shelf.kind === "all" ? "All books" : "";
   const categoryLabel = category === "none" ? "Uncategorized" : cats.data?.categories.find((c) => c.id === category)?.name ?? "Category";
-  const hasFilters = !!cats.data?.categories.some((c) => c.count) || showLangs || !!all.data?.books.some((b) => b.myRating) || !!rating;
-  const activeFilters = (category ? 1 : 0) + (language ? 1 : 0) + (rating ? 1 : 0);
+  const hasFilters = !!cats.data?.categories.some((c) => c.count) || showLangs || !!all.data?.books.some((b) => b.myRating) || !!rating || true; // the reading-state filter is always available
+  const activeFilters = (category ? 1 : 0) + (language ? 1 : 0) + (rating ? 1 : 0) + (state ? 1 : 0);
   const langLabel = language === "none" ? "No language set" : langs.data?.languages.find((l) => l.code === language)?.label ?? language ?? "";
-  const title = shelf.kind === "all" ? (category === "none" ? "Uncategorized" : category ? (cats.data?.categories.find((c) => c.id === category)?.name ?? "All books") : "All books") + (language ? ` · ${langLabel}` : "") + (rating ? ` · ${rating}★ and up` : "") : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : wantMode ? "Want to read" : (current?.name ?? "List");
+  const title = shelf.kind === "all" ? (category === "none" ? "Uncategorized" : category ? (cats.data?.categories.find((c) => c.id === category)?.name ?? "All books") : "All books") + (language ? ` · ${langLabel}` : "") + (rating ? ` · ${rating}★ and up` : "") + (state ? ` · ${STATES.find((x) => x.id === state)!.label}` : "") : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : wantMode ? "Want to read" : (current?.name ?? "List");
   // volumes of a bundle/series are shown as one card (unless searching, or grouping is switched off)
   const bundleList = bundlesQ.data?.bundles ?? [];
   const grouped = shelf.kind === "all" && !q && group && bundleList.length > 0 && !selecting;
@@ -181,14 +202,14 @@ export default function Library() {
     enabled: !!uploader && user?.role === "admin",
   }).data?.users.find((u) => u.id === uploader);
   const matching = new Set((all.data?.books ?? []).map((b) => b.id));
-  const shownOf = (e: BundleEntry) => (category || uploader || language || rating ? e.memberIds.filter((id) => matching.has(id)).length : undefined);
+  const shownOf = (e: BundleEntry) => (category || uploader || language || rating || state ? e.memberIds.filter((id) => matching.has(id)).length : undefined);
   let items: Item[] | undefined;
   if (grouped) {
     const covered = new Set(bundleList.flatMap((b) => b.memberIds));
     const key = (i: Item) => (i.type === "book" ? i.book.title : i.entry.title);
     const added = (i: Item) => (i.type === "book" ? i.book.addedAt : i.entry.addedAt);
     // with a category or uploader filter, show a bundle when any of its volumes matches, and its other matching books loose
-    const filtered = !!category || !!uploader || !!language || !!rating;
+    const filtered = !!category || !!uploader || !!language || !!rating || !!state;
     items = all.data
       ? [...bundleList.filter((e) => !filtered || e.memberIds.some((id) => matching.has(id))).map((entry): Item => ({ type: "bundle", entry })), ...all.data.books.filter((b) => !covered.has(b.id)).map((book): Item => ({ type: "book", book }))]
           .sort((a, b) => (sort === "added" ? added(b) - added(a) : sortName(key(a)).localeCompare(sortName(key(b)))))
@@ -293,6 +314,21 @@ export default function Library() {
             <button className={side(shelf.kind === "read")} onClick={() => go({ status: "read" })}>Read</button>
             <button className={side(wantMode)} onClick={() => go({ status: "want" })}><span>Want to read</span>{!!wantList?.count && <span className="ml-2 text-xs text-muted">{wantList.count}</span>}</button>
           </SideSection>
+          {(smartList.length > 0 || (shelf.kind === "all" && activeFilters > 0)) && (
+            <SideSection id="smart" title="Smart collections" hint={activeSmart?.name ?? ""} fold={fold} toggle={toggleFold}
+              action={shelf.kind === "all" && activeFilters > 0 && !activeSmart ? <button className="px-2 text-sm text-link hover:underline" onClick={askSaveSmart} disabled={saveSmart.isPending}>＋ Save view</button> : undefined}>
+              {smartList.map((x) => (
+                <div key={x.id} className="group relative">
+                  <button className={side(activeSmart?.id === x.id)} aria-pressed={activeSmart?.id === x.id} onClick={() => openSmart(x.filters)}>
+                    <span className="truncate">{x.name}</span><span className="ml-2 text-xs text-muted">{x.count}</span>
+                  </button>
+                  <button className="absolute right-1 top-1/2 hidden -translate-y-1/2 rounded bg-sunken px-1.5 text-xs text-muted hover:text-red-700 group-hover:block group-focus-within:block dark:hover:text-red-400" aria-label={`Delete smart collection ${x.name}`} title="Delete (the books are kept)"
+                    onClick={() => confirm(`Delete the smart collection “${x.name}”? The books themselves are kept.`) && dropSmart.mutate(x.id)}>✕</button>
+                </div>
+              ))}
+              {smartList.length === 0 && <p className="px-3 text-sm text-muted">Pick some filters, then save the view to keep it here with a live count.</p>}
+            </SideSection>
+          )}
           {!!cats.data?.categories.some((c) => c.count) && (
             <SideSection id="categories" title="Categories" hint={category ? categoryLabel : ""} fold={fold} toggle={toggleFold}>
               <button className={side(shelf.kind === "all" && !category)} onClick={() => go(keep({}, "category"))}>All categories</button>
@@ -323,6 +359,10 @@ export default function Library() {
               )}
             </SideSection>
           )}
+          <SideSection id="state" title="My reading" hint={state ? STATES.find((x) => x.id === state)!.label : ""} fold={fold} toggle={toggleFold}>
+            <button className={side(shelf.kind === "all" && !state)} onClick={() => go(keep({}, "state"))}>Any</button>
+            {STATES.map((x) => <button key={x.id} className={side(shelf.kind === "all" && state === x.id)} aria-pressed={state === x.id} onClick={() => go(keep({ state: x.id }, "state"))}>{x.label}</button>)}
+          </SideSection>
           {(rating > 0 || !!all.data?.books.some((b) => b.myRating)) && (
             <SideSection id="rating" title="My rating" hint={rating ? `${rating}★ and up` : ""} fold={fold} toggle={toggleFold}>
               <button className={side(shelf.kind === "all" && !rating)} onClick={() => go(keep({}, "rating"))}>Any</button>
@@ -393,6 +433,7 @@ export default function Library() {
               {category && <button className="rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "category"))} aria-label={`Remove filter: ${categoryLabel}`}>{categoryLabel} ✕</button>}
               {language && <button className="rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "language"))} aria-label={`Remove filter: ${langLabel}`}>{langLabel} ✕</button>}
               {rating > 0 && <button className="rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "rating"))} aria-label={`Remove filter: ${rating} stars and up`}>{rating}★ and up ✕</button>}
+              {state && <button className="rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "state"))} aria-label={`Remove filter: ${STATES.find((x) => x.id === state)!.label}`}>{STATES.find((x) => x.id === state)!.label} ✕</button>}
             </div>
           )}
           <div className="mb-7 flex flex-wrap items-center gap-x-3 gap-y-4 border-b border-line pb-5 sm:mb-4 sm:pb-2">
@@ -517,6 +558,21 @@ export default function Library() {
             </div>
           }>
           <div className="space-y-5">
+            {(smartList.length > 0 || activeFilters > 0) && (
+              <div>
+                <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-muted">Smart collections</div>
+                <div className="flex flex-wrap gap-2">
+                  {smartList.map((x) => (
+                    <span key={x.id} className="inline-flex items-center">
+                      <button className={`${chip(activeSmart?.id === x.id)} ${activeSmart?.id === x.id ? "!rounded-r-none" : ""}`} aria-pressed={activeSmart?.id === x.id} onClick={() => openSmart(x.filters)}>{x.name} ({x.count})</button>
+                      {activeSmart?.id === x.id && <button className="rounded-r-full border border-l-0 border-accent px-3 py-2 text-sm text-red-700 dark:text-red-400" aria-label={`Delete smart collection ${x.name}`} onClick={() => confirm(`Delete the smart collection “${x.name}”? The books themselves are kept.`) && dropSmart.mutate(x.id)}>✕</button>}
+                    </span>
+                  ))}
+                  {activeFilters > 0 && !activeSmart && <button className="rounded-full border border-dashed border-accent px-4 py-2 text-sm text-accent" onClick={askSaveSmart} disabled={saveSmart.isPending}>＋ Save these filters</button>}
+                  {smartList.length === 0 && activeFilters === 0 && <p className="text-sm text-muted">Pick some filters, then save them here.</p>}
+                </div>
+              </div>
+            )}
             {!!cats.data?.categories.some((c) => c.count) && (
               <div>
                 <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-muted">Category</div>
@@ -545,6 +601,13 @@ export default function Library() {
                 </div>
               </div>
             )}
+            <div>
+              <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-muted">My reading</div>
+              <div className="flex flex-wrap gap-2">
+                <button className={chip(!state)} onClick={() => go(keep({}, "state"))}>Any</button>
+                {STATES.map((x) => <button key={x.id} className={chip(state === x.id)} aria-pressed={state === x.id} onClick={() => go(keep({ state: x.id }, "state"))}>{x.label}</button>)}
+              </div>
+            </div>
             <div>
               <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-muted">My rating</div>
               <div className="flex flex-wrap gap-2">

@@ -967,3 +967,34 @@ test("achievement counts: only my own highlights, notes and ratings", async () =
   assert.equal((await made("admin")).highlights, 1);
   await db.prepare("DELETE FROM highlights WHERE id LIKE 'ha-%'").run();
 });
+
+test("smart collections: mine only, live counts that respect access, reading-state filter", async () => {
+  const mk = async (who, name, filters) => (await send(who, "POST", "/api/smart", { name, filters }));
+  assert.equal((await mk("member", "Empty", {})).status, 400, "needs at least one filter");
+  assert.equal((await mk("member", "", { state: "unread" })).status, 400, "needs a name");
+  assert.equal((await mk("member", "Junk", { state: "bogus", evil: "x" })).status, 400, "unknown filters are dropped, leaving nothing");
+  const made = await (await mk("member", "My unread", { state: "unread" })).json();
+  const list = async (who) => (await (await get(who, "/api/smart")).json()).collections;
+  const find = async (who) => (await list(who)).find((x) => x.id === made.id);
+  // the member can open only the public book among the three (+ the pending draft is never ready)
+  assert.equal((await find("member")).count, 1);
+  assert.equal((await find("member")).filters.state, "unread");
+  assert.equal(await find("admin"), undefined, "other people never see it");
+  await assertNoLeak(await get("member", "/api/smart"), BOOKS.prem, BOOKS.priv, BOOKS.draft);
+  // starting the book takes it out of "unread" for her, and the books list agrees
+  await db.prepare("INSERT INTO progress (user_id, book_id, locator, percent, updated_at) VALUES (?,?,?,?,?)").bind(USERS.member.id, BOOKS.pub.id, "x", 0.2, T).run();
+  assert.equal((await find("member")).count, 0);
+  const unread = await (await get("member", "/api/books?state=unread")).json();
+  const reading = await (await get("member", "/api/books?state=reading")).json();
+  assert.ok(!unread.books.some((b) => b.id === BOOKS.pub.id));
+  assert.ok(reading.books.some((b) => b.id === BOOKS.pub.id));
+  assert.equal((await send("admin", "DELETE", `/api/smart/${made.id}`)).status, 200); // deletes nothing: not hers
+  assert.ok(await find("member"));
+  assert.equal((await send("admin", "PATCH", `/api/smart/${made.id}`, { name: "Hijack" })).status, 404);
+  assert.equal((await send("member", "PATCH", `/api/smart/${made.id}`, { name: "Renamed" })).status, 200);
+  assert.equal((await find("member")).name, "Renamed");
+  assert.equal((await send("member", "DELETE", `/api/smart/${made.id}`)).status, 200);
+  assert.equal(await find("member"), undefined);
+  assert.equal((await get(null, "/api/smart")).status, 401);
+  await db.prepare("DELETE FROM progress WHERE user_id = ? AND book_id = ?").bind(USERS.member.id, BOOKS.pub.id).run();
+});
