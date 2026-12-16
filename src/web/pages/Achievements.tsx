@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { useStats } from "../lib/useStats";
 import { achievements, earnedTiers, totalTiers } from "../lib/achievements";
 import { useChallengeMonths } from "../lib/challenges";
+import ReadingDna from "../components/ReadingDna";
 
 /** Badges for your reading: each has a few levels, earned as your numbers grow. Private to you. */
 export default function Achievements() {
@@ -17,6 +18,7 @@ export default function Achievements() {
         <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Achievements</h1>
         <p className="mt-1 text-sm text-muted">{earnedTiers(list)} of {totalTiers(list)} earned. They’re worked out from your reading, notes and ratings, and only you can see them. Streaks and monthly challenges look back about a year.</p>
       </div>
+      <ReadingDna wide={false} />
       <ul className="grid gap-4 sm:grid-cols-2">
         {list.map((a) => {
           const shown = a.format ? a.format(a.value) : Math.floor(a.value).toLocaleString();
