@@ -14,6 +14,7 @@ import { lockEnabled, lockNow } from "../lib/appLock";
 import { endReadingSession, noteReadingActivity, noteReadingProgress, useReadingTimer } from "../lib/readingTime";
 import { useBookSearch } from "../lib/useBookSearch";
 import { useHighlights } from "../lib/useHighlights";
+import { useWakeLock } from "../lib/wakeLock";
 import HighlightUI from "../components/HighlightUI";
 import { PREFS_CHANGED, setPref } from "../lib/prefs";
 
@@ -116,6 +117,8 @@ export default function Reader() {
     settingsSeen.current = settings;
     applySettings(viewRef.current, settings);
   }, [settings]);
+
+  useWakeLock(state === "ready" && settings.keepAwake); // the screen stays on while a book is open
 
   // auto-hide chrome after a few idle seconds (overlays, so the page never re-flows)
   useEffect(() => {
@@ -738,6 +741,12 @@ export default function Reader() {
             <span>Auto-hide toolbars</span>
             <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.autoHide} onChange={(e) => set({ autoHide: e.target.checked })} />
           </label>
+          {"wakeLock" in navigator && (
+            <label className="flex items-center justify-between">
+              <span>Keep screen on while reading</span>
+              <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.keepAwake} onChange={(e) => set({ keepAwake: e.target.checked })} />
+            </label>
+          )}
 
           {fixed ? (
             <>

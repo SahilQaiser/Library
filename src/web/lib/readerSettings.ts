@@ -20,13 +20,13 @@ export const MARGINS = {
 
 export interface Settings {
   theme: ThemeName; font: keyof typeof FONTS; size: number; lineHeight: number;
-  justify: boolean; margin: keyof typeof MARGINS; flow: "paginated" | "scrolled"; animated: boolean; autoHide: boolean;
+  justify: boolean; margin: keyof typeof MARGINS; flow: "paginated" | "scrolled"; animated: boolean; autoHide: boolean; keepAwake: boolean; // keep the screen on while reading
   pdfSpread: "auto" | "single"; // PDFs: two-page spreads on wide screens, or always one page
   pdfTrim: boolean; // scans: leave out the dark edges around the paper
   pdfContrast: boolean; // scans: make the print darker and the paper whiter
 }
 export const DEFAULTS: Settings = {
-  theme: "dark", font: "book", size: 100, lineHeight: 1.6, justify: false, margin: "medium", flow: "paginated", animated: true, autoHide: true, pdfSpread: "auto", pdfTrim: false, pdfContrast: false,
+  theme: "dark", font: "book", size: 100, lineHeight: 1.6, justify: false, margin: "medium", flow: "paginated", animated: true, autoHide: true, keepAwake: true, pdfSpread: "auto", pdfTrim: false, pdfContrast: false,
 };
 export const loadSettings = (): Settings => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem("reader.settings") || "{}") }; }
