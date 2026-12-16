@@ -221,7 +221,7 @@ function AchievementsCard() {
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2">
         <p className="font-serif text-xl font-bold">{earned} <span className="text-base font-semibold text-muted">of {total} earned</span></p>
-        <div className="flex gap-1.5 text-xl" aria-hidden>{list.map((a) => <span key={a.id} className={a.earned ? "" : "opacity-25 grayscale"}>{a.icon}</span>)}</div>
+        <div className="flex flex-wrap gap-1.5 text-xl" aria-hidden>{list.map((a) => <span key={a.id} className={a.earned ? "" : "opacity-25 grayscale"}>{a.icon}</span>)}</div>
       </div>
       {close && <p className="mt-2 text-xs text-muted">Next up: {close.hint(close.next!)} ({Math.floor(close.value).toLocaleString()} so far).</p>}
     </Link>
@@ -261,7 +261,7 @@ export default function Home() {
         </span>
         <span className="text-2xl transition group-hover:translate-x-1" aria-hidden>→</span>
       </Link>
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <Streak />
         <GoalRing />
         <HomeCalendar />
