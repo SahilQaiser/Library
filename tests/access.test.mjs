@@ -963,7 +963,7 @@ test("achievement counts: only my own highlights, notes and ratings", async () =
   await ins("ha-2", USERS.member.id, "a note");
   await ins("ha-3", USERS.admin.id, "not hers");
   const made = async (who) => (await (await get(who, "/api/stats?yearStart=0")).json()).made;
-  assert.deepEqual(await made("member"), { highlights: 2, notes: 1, ratings: 0, journal: 0, smart: 0 });
+  assert.deepEqual(await made("member"), { highlights: 2, notes: 1, ratings: 0, journal: 0, smart: 0, seriesDone: 0 });
   assert.equal((await made("admin")).highlights, 1);
   await send("member", "POST", "/api/journal", { bookId: BOOKS.pub.id, body: "an entry" });
   await send("member", "POST", "/api/smart", { name: "Mine", filters: { state: "unread" } });
@@ -1040,4 +1040,21 @@ test("journal across books: only mine, only books I can open, searchable, paged"
   assert.equal((await all("member")).next, null);
   assert.equal((await get(null, "/api/journal/all")).status, 401);
   await db.prepare("DELETE FROM journal_entries WHERE id LIKE 'jz%'").run();
+});
+
+test("completed series: every volume read and none missing, only books I can see", async () => {
+  const addBook = (id, series, idx, vis = "public") => db.prepare(
+    `INSERT INTO books (id, sha256, status, title, sort_title, authors, series, series_index, format, size_bytes, r2_key, cover_key, uploaded_by, added_at, updated_at, visibility)
+     VALUES (?,?,?,?,?,?,?,?,'epub',5,?,?,?,?,?,?)`).bind(id, sha(id), "ready", id, id, '["A"]', series, idx, `books/${id}.epub`, null, null, T, T, vis).run();
+  const read = (id, pct) => db.prepare("INSERT INTO progress (user_id, book_id, locator, percent, updated_at) VALUES (?,?,?,?,?)").bind(USERS.member.id, id, "x", pct, T).run();
+  const done = async () => (await (await get("member", "/api/stats?yearStart=0")).json()).made.seriesDone;
+  await addBook("sr-a1", "Zxfull", 1); await addBook("sr-a2", "Zxfull", 2);   // complete and finished
+  await addBook("sr-b1", "Zxgap", 1); await addBook("sr-b3", "Zxgap", 3);     // volume 2 missing
+  await addBook("sr-c1", "Zxhalf", 1); await addBook("sr-c2", "Zxhalf", 2);   // volume 2 not finished
+  await addBook("sr-d1", "Zxhid", 1); await addBook("sr-d2", "Zxhid", 2, "private"); // volume 2 hidden from her
+  for (const id of ["sr-a1", "sr-a2", "sr-b1", "sr-b3", "sr-c1", "sr-d1"]) await read(id, 1);
+  await read("sr-c2", 0.4);
+  assert.equal(await done(), 1, "only the complete, finished series: not the gap, the unfinished volume, or the one with a single volume visible to her");
+  await db.prepare("DELETE FROM progress WHERE book_id LIKE 'sr-%'").run();
+  await db.prepare("DELETE FROM books WHERE id LIKE 'sr-%'").run();
 });

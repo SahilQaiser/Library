@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { requireReady } from "../auth/middleware";
 import { canSeeBook, canSeeSql } from "../access";
+import { volumeSlots } from "../../web/lib/volumes";
 
 // Reading stats: how long you actively read, per day and per book. Only ever your own numbers.
 export const stats = new Hono<AppEnv>();
@@ -43,7 +44,7 @@ stats.get("/", async (c) => {
   const since = dayStr(Date.now() - 400 * DAY_MS);
   const yearStart = Math.floor(Number(c.req.query("yearStart")) || 0);
   const acc = canSeeSql(user, "b");
-  const [days, total, top, finished, made] = await Promise.all([
+  const [days, total, top, finished, made, seriesRows] = await Promise.all([
     c.env.DB.prepare("SELECT day, SUM(seconds) AS seconds, SUM(pages) AS pages, SUM(words) AS words, SUM(sentences) AS sentences FROM reading_time WHERE user_id = ? AND day >= ? GROUP BY day ORDER BY day").bind(user.id, since).all<any>(),
     c.env.DB.prepare("SELECT COALESCE(SUM(seconds), 0) AS seconds, COALESCE(SUM(pages), 0) AS pages, COALESCE(SUM(words), 0) AS words, COALESCE(SUM(sentences), 0) AS sentences, COUNT(DISTINCT day) AS days FROM reading_time WHERE user_id = ?").bind(user.id).first<any>(),
     c.env.DB.prepare(
@@ -60,7 +61,24 @@ stats.get("/", async (c) => {
               (SELECT COUNT(*) FROM ratings WHERE user_id = ?) AS ratings,
               (SELECT COUNT(*) FROM journal_entries WHERE user_id = ?) AS journal, (SELECT COUNT(*) FROM smart_collections WHERE user_id = ?) AS smart`,
     ).bind(user.id, user.id, user.id, user.id, user.id).first<{ highlights: number; notes: number; ratings: number; journal: number; smart: number }>(),
+    // series I've finished at least one book of (only those can be completed): every volume I can see, with how far I got
+    c.env.DB.prepare(
+      `SELECT b.series, b.series_index AS idx, b.id, COALESCE(p.percent, 0) AS percent FROM books b LEFT JOIN progress p ON p.book_id = b.id AND p.user_id = ?
+        WHERE b.status = 'ready' AND b.series IS NOT NULL AND TRIM(b.series) != '' AND ${acc.sql}
+          AND LOWER(TRIM(b.series)) IN (SELECT LOWER(TRIM(b2.series)) FROM books b2 JOIN progress p2 ON p2.book_id = b2.id AND p2.user_id = ? WHERE p2.percent >= 0.98 AND b2.series IS NOT NULL)`,
+    ).bind(user.id, ...acc.args, user.id).all<{ series: string; idx: number | null; id: string; percent: number }>(),
   ]);
+  // series completed: two or more volumes, none missing from the run, every volume finished
+  const bySeries = new Map<string, { id: string; seriesIndex: number | null; percent: number }[]>();
+  for (const r of seriesRows.results) {
+    const k = r.series.toLowerCase().replace(/\s+/g, " ").trim();
+    (bySeries.get(k) ?? bySeries.set(k, []).get(k)!).push({ id: r.id, seriesIndex: r.idx, percent: r.percent });
+  }
+  let seriesDone = 0;
+  for (const vols of bySeries.values()) {
+    const m = volumeSlots(vols);
+    if (m && !m.missing.length && vols.every((v) => v.percent >= 0.98)) seriesDone++;
+  }
   return c.json({
     days: days.results,
     totalSeconds: total?.seconds ?? 0,
@@ -69,7 +87,7 @@ stats.get("/", async (c) => {
     // every book you've read (the page picks the top few for whichever measure is showing)
     books: top.results.map((r) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]"), seconds: r.seconds, pages: r.pages, words: r.words, sentences: r.sentences })),
     finished: { total: finished?.total ?? 0, thisYear: finished?.thisYear ?? 0 },
-    made: { highlights: made?.highlights ?? 0, notes: made?.notes ?? 0, ratings: made?.ratings ?? 0, journal: made?.journal ?? 0, smart: made?.smart ?? 0 }, // for achievements
+    made: { highlights: made?.highlights ?? 0, notes: made?.notes ?? 0, ratings: made?.ratings ?? 0, journal: made?.journal ?? 0, smart: made?.smart ?? 0, seriesDone }, // for achievements
   });
 });
 

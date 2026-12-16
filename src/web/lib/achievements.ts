@@ -21,6 +21,7 @@ export function achievements(s: Stats, challenges = 0): Achievement[] {
     { id: "journal", title: "Diarist", icon: "📓", tiers: [1, 10, 50], value: s.made.journal, hint: (n) => `Write ${plural(n, "journal entry", "journal entries")}` },
     { id: "smart", title: "Curator", icon: "🗂", tiers: [1, 3, 10], value: s.made.smart, hint: (n) => `Save ${plural(n, "smart collection")}` },
     { id: "challenges", title: "Challenger", icon: "🏆", tiers: [1, 3, 6, 12], value: challenges, hint: (n) => `Complete ${plural(n, "monthly challenge")}` },
+    { id: "series", title: "Completionist", icon: "🧩", tiers: [1, 3, 10], value: s.made.seriesDone, hint: (n) => `Finish ${plural(n, "complete series", "complete series")} (every volume, none missing)` },
     { id: "ratings", title: "Critic", icon: "⭐", tiers: [1, 10, 50], value: s.made.ratings, hint: (n) => `Rate ${plural(n, "book")}` },
   ];
   return defs.map((d) => {
