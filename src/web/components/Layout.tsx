@@ -98,7 +98,7 @@ export default function Layout() {
           <div className="relative min-w-0 flex-1 sm:max-w-md sm:flex-none sm:basis-96">
             <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted">⌕</span>
             <input className="input !rounded-full !py-2 !pl-9 text-sm sm:!py-1.5 sm:!pl-8 sm:!pr-14" type="search" placeholder="Search title, author, series" value={q} onChange={(e) => search(e.target.value)} aria-label="Search books" />
-            <button type="button" className="absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-line px-1.5 py-0.5 text-[11px] text-muted hover:bg-sunken sm:block" onClick={() => setPalette(true)} title="Quick search across books, lists, highlights and pages" aria-label="Open quick search"><kbd className="font-sans">{isMac ? "⌘" : "Ctrl"} K</kbd></button>
+            <button type="button" className="absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-line px-1.5 py-0.5 text-[11px] text-muted hover:bg-sunken sm:block" onClick={() => setPalette(true)} title="Quick search across books, lists, highlights, journal and pages" aria-label="Open quick search"><kbd className="font-sans">{isMac ? "⌘" : "Ctrl"} K</kbd></button>
           </div>
           <div className="ml-auto flex items-center gap-1">
             {user?.role === "admin" && (

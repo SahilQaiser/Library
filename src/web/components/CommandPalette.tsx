@@ -6,6 +6,7 @@ import { useAuth } from "../lib/auth";
 import type { ListInfo } from "./ListPicker";
 
 interface Result { key: string; group: string; label: string; sub?: string; to: string; dir?: boolean }
+interface Entry { id: string; bookId: string; body: string; bookTitle: string }
 interface Note { id: string; bookId: string; text: string | null; note: string | null; bookTitle: string }
 
 const PAGES: { label: string; to: string; admin?: boolean; uploader?: boolean }[] = [
@@ -35,6 +36,10 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     queryKey: ["palette", "notes", term], enabled: term.length > 1, staleTime: 30_000,
     queryFn: () => api<{ highlights: Note[] }>(`/api/highlights/all?q=${encodeURIComponent(term)}`),
   });
+  const journal = useQuery({
+    queryKey: ["palette", "journal", term], enabled: term.length > 1, staleTime: 30_000,
+    queryFn: () => api<{ entries: Entry[] }>(`/api/journal/all?q=${encodeURIComponent(term)}`),
+  });
   const lists = useQuery({ queryKey: ["lists", "all"], queryFn: () => api<{ lists: ListInfo[] }>("/api/lists") });
 
   const results = useMemo<Result[]>(() => {
@@ -44,11 +49,12 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
       for (const b of found.data?.books ?? []) out.push({ key: `b${b.id}`, group: "Books", label: b.title, sub: b.authors.join(", ") || undefined, to: `/book/${b.id}`, dir: true });
       for (const l of (lists.data?.lists ?? []).filter((l) => l.name.toLowerCase().includes(needle)).slice(0, 4)) out.push({ key: `l${l.id}`, group: "Lists", label: l.name, sub: `${l.count} ${l.count === 1 ? "book" : "books"}`, to: `/books?list=${l.id}`, dir: true });
       for (const h of (notes.data?.highlights ?? []).slice(0, 4)) out.push({ key: `h${h.id}`, group: "Highlights & notes", label: (h.note || h.text || "").slice(0, 140), sub: h.bookTitle, to: `/read/${h.bookId}?hl=${h.id}`, dir: true });
+      for (const j of (journal.data?.entries ?? []).slice(0, 4)) out.push({ key: `j${j.id}`, group: "Reading journal", label: j.body.replace(/\s+/g, " ").slice(0, 140), sub: j.bookTitle, to: `/book/${j.bookId}`, dir: true });
     }
     for (const p of pages.slice(0, needle ? 4 : 8)) out.push({ key: `p${p.to}`, group: "Go to", label: p.label, to: p.to });
     if (needle) out.push({ key: "all", group: "Search", label: `Search all books for “${term}”`, to: `/books?q=${encodeURIComponent(term)}` });
     return out;
-  }, [term, found.data, notes.data, lists.data, user]);
+  }, [term, found.data, notes.data, journal.data, lists.data, user]);
 
   const go = (r: Result | undefined) => { if (!r) return; onClose(); nav(r.to); };
   const onKey = (e: React.KeyboardEvent) => {
@@ -58,14 +64,14 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     else if (e.key === "Escape") { e.preventDefault(); onClose(); }
   };
   useEffect(() => { listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [at]);
-  const busy = term.length > 0 && (found.isFetching || notes.isFetching);
+  const busy = term.length > 0 && (found.isFetching || notes.isFetching || journal.isFetching);
 
   return (
     <div className="fixed inset-0 z-[70] flex items-start justify-center bg-black/40 p-3 pt-[8vh] sm:pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-label="Search" className="flex max-h-[75dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl">
         <div className="flex items-center gap-3 border-b border-line px-4 py-3">
           <span className="text-muted" aria-hidden>⌕</span>
-          <input autoFocus className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted" dir="auto" placeholder="Search books, lists, highlights, pages…" value={text}
+          <input autoFocus className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted" dir="auto" placeholder="Search books, lists, highlights, journal, pages…" value={text}
             onChange={(e) => setText(e.target.value)} onKeyDown={onKey} role="combobox" aria-expanded aria-controls="palette-results" aria-activedescendant={results[at] ? `pal-${results[at]!.key}` : undefined} aria-label="Search" />
           {busy && <span className="text-xs text-muted">…</span>}
           <kbd className="hidden rounded border border-line px-1.5 py-0.5 text-[11px] text-muted sm:inline">Esc</kbd>
@@ -80,7 +86,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
               </button>
             </li>
           ))}
-          {term && !busy && !found.isError && !found.data?.books.length && !notes.data?.highlights.length && results.length <= 1 && <li className="px-4 py-3 text-sm text-muted">No matches yet. Press Enter to search all books.</li>}
+          {term && !busy && !found.isError && !found.data?.books.length && !notes.data?.highlights.length && !journal.data?.entries.length && results.length <= 1 && <li className="px-4 py-3 text-sm text-muted">No matches yet. Press Enter to search all books.</li>}
           {found.isError && <li role="alert" className="px-4 py-3 text-sm text-muted">Couldn’t search just now. Check your connection.</li>}
         </ul>
         <div className="hidden items-center gap-4 border-t border-line px-4 py-2 text-[11px] text-muted sm:flex"><span>↑↓ to move</span><span>Enter to open</span><span>Esc to close</span></div>
