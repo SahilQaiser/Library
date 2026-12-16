@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { now } from "../auth/session";
 import { requireReady } from "../auth/middleware";
-import { canSeeBook } from "../access";
+import { canSeeBook, canSeeSql } from "../access";
 
 // Reading journal: private, dated notes about a book, in my own words. Only ever my own entries.
 export const journal = new Hono<AppEnv>();
@@ -12,6 +12,30 @@ const MAX_PER_BOOK = 500;
 const body = (v: unknown) => String(v ?? "").trim().slice(0, 5000);
 const shape = (r: any) => ({ id: r.id, bookId: r.book_id, body: r.body, percent: r.percent, createdAt: r.created_at, updatedAt: r.updated_at });
 const COLS = "id, book_id, body, percent, created_at, updated_at";
+
+/** Every journal entry I've written, across all my books (only books I can still open), newest first, searchable. */
+journal.get("/all", async (c) => {
+  const me = c.get("user");
+  const PAGE = 30;
+  const q = c.req.query("q")?.trim(), cur = (c.req.query("before") ?? "").split(":");
+  const acc = canSeeSql(me, "b");
+  const where = ["j.user_id = ?", "b.status = 'ready'", acc.sql];
+  const args: unknown[] = [me.id, ...acc.args];
+  if (q) {
+    const p = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
+    where.push("(j.body LIKE ? ESCAPE '\\' OR b.title LIKE ? ESCAPE '\\')"); args.push(p, p);
+  }
+  if (cur.length >= 2 && Number.isFinite(Number(cur[0]))) { where.push("(j.created_at < ? OR (j.created_at = ? AND j.id < ?))"); args.push(Number(cur[0]), Number(cur[0]), cur.slice(1).join(":")); }
+  const { results } = await c.env.DB.prepare(
+    `SELECT j.id, j.book_id, j.body, j.percent, j.created_at, j.updated_at, b.title, b.authors
+       FROM journal_entries j JOIN books b ON b.id = j.book_id WHERE ${where.join(" AND ")} ORDER BY j.created_at DESC, j.id DESC LIMIT ?`,
+  ).bind(...args, PAGE + 1).all<any>();
+  const page = results.slice(0, PAGE), last = page[page.length - 1];
+  return c.json({
+    entries: page.map((r) => ({ ...shape(r), bookTitle: r.title, bookAuthors: JSON.parse(r.authors || "[]") as string[] })),
+    next: results.length > PAGE && last ? `${last.created_at}:${last.id}` : null,
+  });
+});
 
 journal.get("/", async (c) => {
   const bookId = c.req.query("bookId");

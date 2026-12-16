@@ -1025,3 +1025,19 @@ test("reading journal: private to its owner, only for books I can open", async (
   assert.equal((await mine("member")).length, 0);
   assert.equal((await get(null, `/api/journal?bookId=${BOOKS.pub.id}`)).status, 401);
 });
+
+test("journal across books: only mine, only books I can open, searchable, paged", async () => {
+  const ins = (id, user, book, body, at) => db.prepare("INSERT INTO journal_entries (id, user_id, book_id, body, percent, created_at, updated_at) VALUES (?,?,?,?,?,?,?)").bind(id, user, book, body, null, at, at).run();
+  await ins("jz1", USERS.member.id, BOOKS.pub.id, "The quick brown fox", T - 30);
+  await ins("jz2", USERS.member.id, BOOKS.pub.id, "Jumps over", T - 20);
+  await ins("jz3", USERS.member.id, BOOKS.prem.id, "A premium thought", T - 10); // a book the member can't open
+  await ins("jz4", USERS.admin.id, BOOKS.pub.id, "Admin only", T - 5);
+  const all = async (who, q = "") => (await (await get(who, `/api/journal/all${q}`)).json());
+  assert.deepEqual((await all("member")).entries.map((e) => e.id), ["jz2", "jz1"], "newest first; not the admin's; not a book she can't open");
+  assert.equal((await all("member")).entries[0].bookTitle, BOOKS.pub.title);
+  assert.deepEqual((await all("member", "?q=fox")).entries.map((e) => e.id), ["jz1"]);
+  assert.deepEqual((await all("member", "?q=premium")).entries, []);
+  assert.equal((await all("member")).next, null);
+  assert.equal((await get(null, "/api/journal/all")).status, 401);
+  await db.prepare("DELETE FROM journal_entries WHERE id LIKE 'jz%'").run();
+});
