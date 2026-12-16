@@ -48,7 +48,7 @@ before(async () => {
     modules: true, scriptPath: "dist/library/index.js", modulesRoot: "dist/library",
     compatibilityDate: "2026-11-01", compatibilityFlags: ["nodejs_compat"],
     d1Databases: { DB: "test-db" }, r2Buckets: { BUCKET: "test-bucket" },
-    serviceBindings: { ASSETS: async () => new Response("<!doctype html><html><head><title>Library</title></head><body>app</body></html>", { headers: { "content-type": "text/html" } }) },
+    serviceBindings: { ASSETS: async () => { const r = new Response("<!doctype html><html><head><title>Library</title></head><body>app</body></html>", { headers: { "content-type": "text/html" } }); Object.defineProperty(r, "headers", { value: Object.freeze(Object.assign(new Headers(r.headers), { set() { throw new TypeError("Can't modify immutable headers.") }, append() { throw new TypeError("Can't modify immutable headers.") }, delete() { throw new TypeError("Can't modify immutable headers.") } })) }); return r; } },
     bindings: { GOOGLE_BOOKS_KEY: "g-key" },
     // the metadata lookup talks to outside services; tests answer in their place
     outboundService: async (req) => {
@@ -1101,6 +1101,11 @@ test("shared links: a preview only for books everybody can see, and a public cov
     assert.ok(!html.includes(b.title) && !html.includes("og:title"), `no preview for ${b.id}`);
   }
   assert.ok(!(await page("/book/does-not-exist")).includes("og:title"));
+  for (const path of ["/book/does-not-exist", `/book/${BOOKS.prem.id}`, `/book/${BOOKS.pub.id}`, "/bundle/nope"]) {
+    const r = await get(null, path);
+    assert.equal(r.status, 200, `${path} serves the app page`);
+    assert.match(r.headers.get("content-type") ?? "", /text\/html/);
+  }
   // a public cover can be fetched without signing in; restricted ones can't
   await db.prepare("UPDATE books SET cover_key = ? WHERE id = ?").bind(`covers/${BOOKS.prem.id}.webp`, BOOKS.prem.id).run();
   assert.equal((await get(null, `/covers/${BOOKS.pub.id}`)).status, 200);

@@ -19,7 +19,7 @@ import { stats } from "./routes/stats";
 import { smart } from "./routes/smart";
 import { journal } from "./routes/journal";
 import { marker } from "./routes/marker";
-import { share } from "./routes/share";
+import { share, editable } from "./routes/share";
 import { lookup } from "./routes/lookup";
 
 const app = new Hono<AppEnv>();
@@ -64,7 +64,7 @@ app.route("/", files); // /files/:id, /covers/:id
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
 
 // anything the worker was asked for but has no route for (it only sees a few paths first) is just the app's own files / page
-app.notFound((c) => c.env.ASSETS.fetch(c.req.raw));
+app.notFound(async (c) => editable(await c.env.ASSETS.fetch(c.req.raw)));
 
 app.onError((err, c) => {
   console.error(err);

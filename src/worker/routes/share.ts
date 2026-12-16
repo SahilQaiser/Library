@@ -17,11 +17,14 @@ const unb64 = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.rep
 
 interface Preview { title: string; description: string; image?: string }
 
+/** A copy whose headers can be changed: a response straight from the static files is read-only, and the app adds its own headers to every response. */
+export const editable = (res: Response) => new Response(res.body, { status: res.status, statusText: res.statusText, headers: new Headers(res.headers) });
+
 /** The app's own page, with the preview tags added when there is something safe to preview. */
 async function page(c: { env: AppEnv["Bindings"]; req: { url: string } }, preview: Preview | null): Promise<Response> {
   const url = new URL(c.req.url);
   const res = await c.env.ASSETS.fetch(new Request(new URL("/", url)));
-  if (!preview) return res;
+  if (!preview) return editable(res);
   const tags = [
     `<meta property="og:type" content="book">`,
     `<meta property="og:site_name" content="Library">`,
