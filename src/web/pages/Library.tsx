@@ -311,10 +311,11 @@ export default function Library() {
         </div>
         <nav className="no-scrollbar sticky top-20 hidden max-h-[calc(100vh-6rem)] space-y-5 overflow-y-auto lg:block">
           <SideSection id="shelves" title="Bookshelves" hint={shelfName} fold={fold} toggle={toggleFold}>
-            <button className={side(shelf.kind === "all")} onClick={() => go({})}>All books</button>
+            <button className={side(shelf.kind === "all" && state !== "unread")} onClick={() => go({})}>All books</button>
             <button className={side(shelf.kind === "reading")} onClick={() => go({ status: "reading" })}>Currently reading</button>
             <button className={side(shelf.kind === "read")} onClick={() => go({ status: "read" })}>Read</button>
             <button className={side(wantMode)} onClick={() => go({ status: "want" })}><span>Want to read</span>{!!wantList?.count && <span className="ml-2 text-xs text-muted">{wantList.count}</span>}</button>
+            <button className={side(shelf.kind === "all" && state === "unread")} aria-pressed={state === "unread"} onClick={() => go(keep({ state: "unread" }, "state"))} title="Books you haven't started">Unread</button>
           </SideSection>
           {(smartList.length > 0 || (shelf.kind === "all" && activeFilters > 0)) && (
             <SideSection id="smart" title="Smart collections" hint={activeSmart?.name ?? ""} fold={fold} toggle={toggleFold}
@@ -346,25 +347,6 @@ export default function Library() {
               ))}
             </SideSection>
           )}
-          {showLangs && (
-            <SideSection id="languages" title="Languages" hint={language ? langLabel : ""} fold={fold} toggle={toggleFold}>
-              <button className={side(shelf.kind === "all" && !language)} onClick={() => go(keep({}, "language"))}>All languages</button>
-              {langs.data!.languages.map((l) => (
-                <button key={l.code} className={side(shelf.kind === "all" && language === l.code)} aria-pressed={language === l.code} onClick={() => go(keep({ language: l.code }, "language"))}>
-                  <span className="truncate">{l.label}</span><span className="ml-2 text-xs text-muted">{l.count}</span>
-                </button>
-              ))}
-              {(langs.data!.unset > 0 || language === "none") && (
-                <button className={side(shelf.kind === "all" && language === "none")} onClick={() => go(keep({ language: "none" }, "language"))}>
-                  <span className="truncate">No language set</span><span className="ml-2 text-xs text-muted">{langs.data!.unset}</span>
-                </button>
-              )}
-            </SideSection>
-          )}
-          <SideSection id="state" title="My reading" hint={state ? STATES.find((x) => x.id === state)!.label : ""} fold={fold} toggle={toggleFold}>
-            <button className={side(shelf.kind === "all" && !state)} onClick={() => go(keep({}, "state"))}>Any</button>
-            {STATES.map((x) => <button key={x.id} className={side(shelf.kind === "all" && state === x.id)} aria-pressed={state === x.id} onClick={() => go(keep({ state: x.id }, "state"))}>{x.label}</button>)}
-          </SideSection>
           {(rating > 0 || !!all.data?.books.some((b) => b.myRating)) && (
             <SideSection id="rating" title="My rating" hint={rating ? `${rating}★ and up` : ""} fold={fold} toggle={toggleFold}>
               <button className={side(shelf.kind === "all" && !rating)} onClick={() => go(keep({}, "rating"))}>Any</button>
@@ -388,6 +370,21 @@ export default function Library() {
                   <span className="ml-2 text-xs text-muted">{l.count}</span>
                 </button>
               ))}
+            </SideSection>
+          )}
+          {showLangs && (
+            <SideSection id="languages" title="Languages" hint={language ? langLabel : ""} fold={fold} toggle={toggleFold}>
+              <button className={side(shelf.kind === "all" && !language)} onClick={() => go(keep({}, "language"))}>All languages</button>
+              {langs.data!.languages.map((l) => (
+                <button key={l.code} className={side(shelf.kind === "all" && language === l.code)} aria-pressed={language === l.code} onClick={() => go(keep({ language: l.code }, "language"))}>
+                  <span className="truncate">{l.label}</span><span className="ml-2 text-xs text-muted">{l.count}</span>
+                </button>
+              ))}
+              {(langs.data!.unset > 0 || language === "none") && (
+                <button className={side(shelf.kind === "all" && language === "none")} onClick={() => go(keep({ language: "none" }, "language"))}>
+                  <span className="truncate">No language set</span><span className="ml-2 text-xs text-muted">{langs.data!.unset}</span>
+                </button>
+              )}
             </SideSection>
           )}
         </nav>
