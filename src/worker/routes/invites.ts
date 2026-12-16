@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { hashPassword } from "../auth/password";
 import { createSession, now, sha256Hex } from "../auth/session";
-import { MIN_PASSWORD } from "./auth";
+import { MIN_PASSWORD, MAX_PASSWORD, MAX_EMAIL } from "./auth";
 
 // Open an invite link and join. Public on purpose: the long random link is the only thing that lets someone in,
 // it works once, and it expires. Only a hash of it is stored.
@@ -29,6 +29,7 @@ invites.post("/:token", async (c) => {
   const name = String(b.name ?? "").trim().slice(0, 80) || null;
   if (!EMAIL_RE.test(email)) return c.json({ error: "Enter a valid email address" }, 400);
   if (password.length < MIN_PASSWORD) return c.json({ error: `Choose a password of at least ${MIN_PASSWORD} characters` }, 400);
+  if (password.length > MAX_PASSWORD || email.length > MAX_EMAIL) return c.json({ error: "That password or email is too long" }, 400);
   const inv = await find(c, token);
   if (!inv) return c.json({ error: INVALID }, 404);
   if (await c.env.DB.prepare("SELECT 1 FROM users WHERE email = ?").bind(email).first()) return c.json({ error: "There is already an account with this email. Try signing in instead." }, 409);

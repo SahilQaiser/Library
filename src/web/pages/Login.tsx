@@ -4,9 +4,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { clearOfflineData } from "../lib/offline";
 import { api, type User } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { safeNext } from "../lib/safeNext";
 
-/** Only a page of this app: starts with one "/" and isn't the sign-in page. Anything else (another site) is ignored. */
-const safeNext = (n: string | null) => (n && /^\/(?![/\\])/.test(n) && !n.startsWith("/login") ? n : "/");
 
 export default function Login() {
   const { user } = useAuth();

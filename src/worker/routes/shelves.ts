@@ -280,7 +280,8 @@ shelves.delete("/:id/books/:bookId", async (c) => {
 
 // ---- people a list is shared with (owner only) ----
 const MAX_PEOPLE = 50;
-const personName = (name: string | null, email: string) => name?.trim() || email.split("@")[0];
+// never any part of an email address: a member without a name is just "A member" (still told apart by position in the list)
+const personName = (name: string | null) => name?.trim() || "A member";
 
 /** Every active member (names only, never emails) with a flag for who the list is already shared with. */
 shelves.get("/:id/members", async (c) => {
@@ -290,7 +291,7 @@ shelves.get("/:id/members", async (c) => {
     `SELECT u.id, u.name, u.email, EXISTS (SELECT 1 FROM shelf_members m WHERE m.shelf_id = ? AND m.user_id = u.id) AS shared
        FROM users u WHERE u.disabled = 0 AND u.id != ? ORDER BY u.name COLLATE NOCASE, u.email`,
   ).bind(id, c.get("user").id).all<{ id: string; name: string | null; email: string; shared: number }>();
-  return c.json({ members: results.map((r) => ({ id: r.id, name: personName(r.name, r.email), shared: !!r.shared })) });
+  return c.json({ members: results.map((r) => ({ id: r.id, name: personName(r.name), shared: !!r.shared })) });
 });
 
 shelves.put("/:id/members/:userId", async (c) => {

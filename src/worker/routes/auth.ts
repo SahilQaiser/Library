@@ -4,10 +4,29 @@ import { DUMMY_HASH, hashPassword, verifyPassword } from "../auth/password";
 import { clearSessionCookie, createSession, now, where } from "../auth/session";
 import { requireAuth } from "../auth/middleware";
 
-const MAX_FAILURES = 5;
 const LOCK_SECONDS = 15 * 60;
+// Three counters per failed sign-in, so guessing can't be spread out to get around one of them:
+//   this email from this address: 5 in 15 minutes      (the usual "you mistyped it")
+//   this email from anywhere:     30 in an hour        (many addresses against one account)
+//   this address, any email:      40 in 15 minutes     (one address trying one password on everyone)
+const LIMITS = [
+  { max: 5, window: LOCK_SECONDS },
+  { max: 30, window: 3600 },
+  { max: 40, window: LOCK_SECONDS },
+] as const;
 
 export const MIN_PASSWORD = 10;
+export const MAX_PASSWORD = 1024; // longer is never a real password, and every try costs a slow hash
+export const MAX_EMAIL = 254;
+
+/** An address as a key: IPv6 is grouped by its /64 (one household or network gets one counter, not 2^64 of them). */
+export function ipKey(ip: string): string {
+  if (!ip.includes(":")) return ip;
+  const [head, tail = ""] = ip.split("::");
+  const a = head ? head.split(":") : [], b = tail ? tail.split(":") : [];
+  const groups = ip.includes("::") ? [...a, ...Array(Math.max(8 - a.length - b.length, 0)).fill("0"), ...b] : a;
+  return groups.slice(0, 4).map((g) => g.toLowerCase().replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
 
 export const auth = new Hono<AppEnv>();
 
@@ -16,14 +35,13 @@ auth.post("/login", async (c) => {
   const email = String(body.email ?? "").trim().toLowerCase();
   const password = String(body.password ?? "");
   if (!email || !password) return c.json({ error: "Email and password are required" }, 400);
+  if (email.length > MAX_EMAIL || password.length > MAX_PASSWORD) return c.json({ error: "Invalid email or password" }, 401);
 
-  const ip = c.req.header("cf-connecting-ip") ?? "local";
-  const key = `${email}|${ip}`;
-  const attempt = await c.env.DB.prepare("SELECT failures, locked_until FROM login_attempts WHERE key = ?")
-    .bind(key).first<{ failures: number; locked_until: number }>();
-  if (attempt && attempt.locked_until > now()) {
-    return c.json({ error: "Too many attempts. Try again in a few minutes." }, 429);
-  }
+  const ip = ipKey(c.req.header("cf-connecting-ip") ?? "local");
+  const keys = [`${email}|${ip}`, `acct|${email}`, `ip|${ip}`];
+  const locked = await c.env.DB.prepare(`SELECT 1 FROM login_attempts WHERE key IN (?,?,?) AND locked_until > ?`).bind(...keys, now()).first();
+  if (locked) return c.json({ error: "Too many attempts. Try again in a few minutes." }, 429);
+  const key = keys[0]!;
 
   const user = await c.env.DB.prepare("SELECT id, password_hash, disabled FROM users WHERE email = ?")
     .bind(email).first<{ id: string; password_hash: string; disabled: number }>();
@@ -33,14 +51,18 @@ auth.post("/login", async (c) => {
     // One atomic statement: parallel guesses each count, so they can't all slip under the limit together.
     // Failures older than the lock window are forgotten.
     const t = now();
-    const cutoff = t - LOCK_SECONDS;
-    await c.env.DB.prepare(
-      `INSERT INTO login_attempts (key, failures, locked_until, updated_at) VALUES (?, 1, 0, ?)
-       ON CONFLICT(key) DO UPDATE SET
-         failures = CASE WHEN updated_at < ? THEN 1 WHEN failures + 1 >= ? THEN 0 ELSE failures + 1 END,
-         locked_until = CASE WHEN updated_at >= ? AND failures + 1 >= ? THEN ? ELSE locked_until END,
-         updated_at = excluded.updated_at`,
-    ).bind(key, t, cutoff, MAX_FAILURES, cutoff, MAX_FAILURES, t + LOCK_SECONDS).run();
+    await c.env.DB.batch(keys.map((k, i) => {
+      const cutoff = t - LIMITS[i]!.window, max = LIMITS[i]!.max;
+      return c.env.DB.prepare(
+        `INSERT INTO login_attempts (key, failures, locked_until, updated_at) VALUES (?, 1, 0, ?)
+         ON CONFLICT(key) DO UPDATE SET
+           failures = CASE WHEN updated_at < ? THEN 1 WHEN failures + 1 >= ? THEN 0 ELSE failures + 1 END,
+           locked_until = CASE WHEN updated_at >= ? AND failures + 1 >= ? THEN ? ELSE locked_until END,
+           updated_at = excluded.updated_at`,
+      ).bind(k, t, cutoff, max, cutoff, max, t + LOCK_SECONDS);
+    }));
+    // failed tries are what fill this table, so it is cleaned here too (now and then, so it costs almost nothing)
+    if (Math.random() < 0.05) await c.env.DB.prepare("DELETE FROM login_attempts WHERE updated_at < ?").bind(t - 24 * 3600).run();
     // a wrong password on a real account is worth telling its owner about (never recorded for unknown emails or disabled accounts)
     if (user && !user.disabled && !ok) {
       const loc = where(c);
@@ -133,6 +155,7 @@ auth.post("/change-password", requireAuth, async (c) => {
   const body = await c.req.json<{ current?: string; next?: string }>().catch(() => ({}) as any);
   const next = String(body.next ?? "");
   if (next.length < MIN_PASSWORD) return c.json({ error: `Password must be at least ${MIN_PASSWORD} characters` }, 400);
+  if (next.length > MAX_PASSWORD || String(body.current ?? "").length > MAX_PASSWORD) return c.json({ error: `Passwords can be up to ${MAX_PASSWORD} characters` }, 400);
   const user = c.get("user");
   const row = await c.env.DB.prepare("SELECT password_hash FROM users WHERE id = ?").bind(user.id)
     .first<{ password_hash: string }>();

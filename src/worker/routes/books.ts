@@ -390,12 +390,14 @@ books.post("/bulk-edit", requireUploader, async (c) => {
   if (visibility === undefined && !authorsMode && series === undefined && language === undefined) return c.json({ error: "Nothing to change" }, 400);
 
   // only books that exist, are published and that this person may change (kept in the order given, for numbering)
-  const own = me.role === "admin" ? "" : " AND uploaded_by = ?";
+  // ...and that they can still see (an upload an admin has since made private is no longer theirs to edit)
+  const acc = canSeeSql(me, "books");
+  const own = me.role === "admin" ? "" : ` AND uploaded_by = ? AND ${acc.sql}`;
   const rows = new Map<string, { id: string; authors: string }>();
   for (let i = 0; i < ids.length; i += 50) {
     const part = ids.slice(i, i + 50);
     const { results } = await c.env.DB.prepare(`SELECT id, authors FROM books WHERE status = 'ready' AND id IN (${part.map(() => "?").join(",")})${own}`)
-      .bind(...part, ...(me.role === "admin" ? [] : [me.id])).all<{ id: string; authors: string }>();
+      .bind(...part, ...(me.role === "admin" ? [] : [me.id, ...acc.args])).all<{ id: string; authors: string }>();
     for (const r of results) rows.set(r.id, r);
   }
   const allowed = ids.filter((id) => rows.has(id));
@@ -441,8 +443,9 @@ books.post("/bulk-categories", requireUploader, async (c) => {
   const chunks: string[][] = [];
   for (let i = 0; i < bookIds.length; i += 50) chunks.push(bookIds.slice(i, i + 50)); // D1 allows 100 bound values per statement
   const mark = (ids: string[]) => ids.map(() => "?").join(",");
-  const own = me.role === "admin" ? "" : " AND uploaded_by = ?";
-  const ownArgs = me.role === "admin" ? [] : [me.id];
+  const acc = canSeeSql(me, "books"); // an upload an admin has since made private is no longer theirs to edit
+  const own = me.role === "admin" ? "" : ` AND uploaded_by = ? AND ${acc.sql}`;
+  const ownArgs = me.role === "admin" ? [] : [me.id, ...acc.args];
   // only books that exist, are published and that this person may change
   const allowed: string[] = [];
   for (const ch of chunks) {

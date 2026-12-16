@@ -1185,3 +1185,52 @@ test("deploy version: signed-in people only", async () => {
   assert.equal((await get(null, "/api/version")).status, 401);
   assert.equal((await get("member", "/api/version")).status, 200);
 });
+
+test("sign-in throttling: per email and address, per email from anywhere, per address across emails (IPv6 by /64)", async () => {
+  const login = (email, ip, password = "wrong-password-1") => get(null, "/api/auth/login", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify({ email, password }) });
+  // the usual: 5 wrong tries from one address, then it is closed to that address for that email
+  for (let i = 0; i < 5; i++) assert.equal((await login("zx1@example.test", "10.9.0.1")).status, 401);
+  assert.equal((await login("zx1@example.test", "10.9.0.1")).status, 429);
+  assert.equal((await login("zx1@example.test", "10.9.0.2")).status, 401, "another address isn't affected yet");
+
+  // many addresses against one account: closed after 30 wrong tries in total
+  for (let i = 0; i < 30; i++) await login("zx2@example.test", `10.9.1.${i + 1}`);
+  assert.equal((await login("zx2@example.test", "10.9.2.1")).status, 429, "a fresh address is refused for that account");
+  assert.equal((await login("zx3@example.test", "10.9.2.1")).status, 401, "other accounts are fine");
+
+  // one address spraying many accounts: closed after 40; IPv6 addresses in one /64 count as one
+  for (let i = 0; i < 40; i++) await login(`zxspray${i}@example.test`, `2001:db8:1:2::${(i + 1).toString(16)}`);
+  assert.equal((await login("zxspray99@example.test", "2001:db8:1:2:aaaa:bbbb:cccc:1")).status, 429);
+  assert.equal((await login("zxspray99@example.test", "2001:db8:1:3::1")).status, 401, "a different /64 is separate");
+
+  // absurd sizes are refused outright (and cost nothing)
+  assert.equal((await login("zx4@example.test", "10.9.3.1", "x".repeat(2000))).status, 401);
+  assert.equal((await login(`${"a".repeat(300)}@example.test`, "10.9.3.1")).status, 401);
+  assert.equal((await send("member", "POST", "/api/auth/change-password", { current: "x", next: "y".repeat(2000) })).status, 400);
+  await db.prepare("DELETE FROM login_attempts").run();
+});
+
+test("list sharing picker never shows any part of an email address", async () => {
+  await db.prepare("INSERT INTO users (id, email, name, password_hash, role, premium, can_upload, disabled, created_at, updated_at) VALUES ('u-noname','zxghost.person@example.test',NULL,'x','member',0,0,0,1,1)").run();
+  await db.prepare("INSERT INTO shelves (id, user_id, name, created_at, is_public, premium_only) VALUES ('sh-nm', ?, 'Zxnm', 1, 0, 0)").bind(USERS.member.id).run();
+  const body = await text(await get("member", "/api/lists/sh-nm/members"));
+  assert.ok(!body.includes("zxghost") && !body.includes("@"), body);
+  assert.ok(body.includes("A member"));
+  await db.prepare("DELETE FROM shelves WHERE id = 'sh-nm'").run();
+  await db.prepare("DELETE FROM users WHERE id = 'u-noname'").run();
+});
+
+test("bulk edits: an uploader can't touch an upload an admin has made private to them", async () => {
+  const T = 1;
+  await db.prepare(`INSERT INTO books (id, sha256, status, title, sort_title, authors, format, size_bytes, r2_key, uploaded_by, added_at, updated_at, visibility)
+    VALUES ('zxbp-1','zxbp-1','ready','Zxbp one','zxbp one','["A"]','epub',5,'books/zxbp-1',?,?,?,'private')`).bind(USERS.uploader.id, T, T).run();
+  const r = await (await send("uploader", "POST", "/api/books/bulk-edit", { bookIds: ["zxbp-1"], language: "Urdu" })).json();
+  assert.equal(r.updated, 0);
+  const c = await (await send("uploader", "POST", "/api/books/bulk-categories", { bookIds: ["zxbp-1"], add: ["cat-1"] })).json();
+  assert.equal(c.updated, 0);
+  assert.equal((await db.prepare("SELECT language FROM books WHERE id = 'zxbp-1'").first()).language ?? null, null, "unchanged");
+  // still works for a book they can see
+  await db.prepare("UPDATE books SET visibility = 'public' WHERE id = 'zxbp-1'").run();
+  assert.equal((await (await send("uploader", "POST", "/api/books/bulk-edit", { bookIds: ["zxbp-1"], language: "Urdu" })).json()).updated, 1);
+  await db.prepare("DELETE FROM books WHERE id = 'zxbp-1'").run();
+});
