@@ -6,6 +6,7 @@ import { MIN_ACTIVE, addDays, bestStreak, currentStreak, keyOf, useStats, type S
 import { achievements, earnedTiers, totalTiers } from "../lib/achievements";
 import { challengeFor, useChallengeMonths } from "../lib/challenges";
 import ReadingDna from "../components/ReadingDna";
+import StreakCalendar from "../components/StreakCalendar";
 import { HL_COLORS, type Highlight } from "../lib/highlights";
 import { Ring } from "./Stats";
 import BookCard from "../components/BookCard";
@@ -78,6 +79,21 @@ function GoalRing() {
       )}
     </div>
   );
+}
+
+const durText = (sec: number) => {
+  const m = Math.round(sec / 60);
+  if (m < 1) return sec > 0 ? "<1 min" : "0 min";
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return r ? `${h} h ${r} min` : `${h} h`;
+};
+
+/** A year of reading, one square per day (the same calendar as on the stats page, by time read). */
+function HomeCalendar() {
+  const q = useStats();
+  if (!q.data) return null; // the streak card next to it already reports loading and errors
+  return <StreakCalendar className="sm:col-span-2" days={q.data.days} metric="seconds" fmt={durText} unitName="" best={bestStreak(q.data.days)} />;
 }
 
 function HighlightOfTheDay() {
@@ -248,6 +264,7 @@ export default function Home() {
       <div className="grid gap-5 sm:grid-cols-2">
         <Streak />
         <GoalRing />
+        <HomeCalendar />
         <HighlightOfTheDay />
         <MonthlyChallenge />
         <ChallengeHistory />
