@@ -8,6 +8,7 @@ import { lockEnabled, lockNow, removeLock } from "../lib/appLock";
 import { useOnline } from "../lib/offline";
 import SecurityAlerts from "./SecurityAlerts";
 import InstallPrompt from "./InstallPrompt";
+import CommandPalette from "./CommandPalette";
 import { useInstall } from "../lib/install";
 
 function Menu({ label, children, align = "right" }: { label: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right" }) {
@@ -53,6 +54,13 @@ export default function Layout() {
   const toApprove = approvalsQ.data?.count ?? 0;
   // opened with no network: land on the saved books rather than a library that can't load
   useEffect(() => { if (!navigator.onLine && pathname === "/") nav("/offline", { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [palette, setPalette] = useState(false);
+  useEffect(() => { // Ctrl/⌘ + K opens the quick search from anywhere
+    const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((v) => !v); } };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
   const q = pathname === "/books" ? params.get("q") ?? "" : "";
   // Like an Android app: a main destination starts a fresh stack, so Back from it leaves instead of walking back through every page visited
   const top = (to: string, then?: () => void) => (e: MouseEvent<HTMLElement>) => {
@@ -74,6 +82,7 @@ export default function Layout() {
 
   return (
     <div className="flex min-h-dvh flex-col">
+      {palette && <CommandPalette onClose={() => setPalette(false)} />}
       <header className="sticky top-0 z-40 border-b border-line bg-page">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-3 sm:gap-4 sm:px-4 sm:py-2.5">
           <Link to="/" onClick={top("/")} className="flex shrink-0 items-center gap-2 font-serif text-xl font-bold tracking-tight">
@@ -88,7 +97,8 @@ export default function Layout() {
           </nav>
           <div className="relative min-w-0 flex-1 sm:max-w-md sm:flex-none sm:basis-96">
             <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted">⌕</span>
-            <input className="input !rounded-full !py-2 !pl-9 text-sm sm:!py-1.5 sm:!pl-8" type="search" placeholder="Search title, author, series" value={q} onChange={(e) => search(e.target.value)} aria-label="Search books" />
+            <input className="input !rounded-full !py-2 !pl-9 text-sm sm:!py-1.5 sm:!pl-8 sm:!pr-14" type="search" placeholder="Search title, author, series" value={q} onChange={(e) => search(e.target.value)} aria-label="Search books" />
+            <button type="button" className="absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-line px-1.5 py-0.5 text-[11px] text-muted hover:bg-sunken sm:block" onClick={() => setPalette(true)} title="Quick search across books, lists, highlights and pages" aria-label="Open quick search"><kbd className="font-sans">{isMac ? "⌘" : "Ctrl"} K</kbd></button>
           </div>
           <div className="ml-auto flex items-center gap-1">
             {user?.role === "admin" && (
