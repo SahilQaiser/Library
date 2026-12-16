@@ -57,8 +57,9 @@ stats.get("/", async (c) => {
     ).bind(yearStart, user.id, ...acc.args).first<{ total: number; thisYear: number }>(),
     c.env.DB.prepare(
       `SELECT (SELECT COUNT(*) FROM highlights WHERE user_id = ?) AS highlights, (SELECT COUNT(*) FROM highlights WHERE user_id = ? AND note IS NOT NULL) AS notes,
-              (SELECT COUNT(*) FROM ratings WHERE user_id = ?) AS ratings`,
-    ).bind(user.id, user.id, user.id).first<{ highlights: number; notes: number; ratings: number }>(),
+              (SELECT COUNT(*) FROM ratings WHERE user_id = ?) AS ratings,
+              (SELECT COUNT(*) FROM journal_entries WHERE user_id = ?) AS journal, (SELECT COUNT(*) FROM smart_collections WHERE user_id = ?) AS smart`,
+    ).bind(user.id, user.id, user.id, user.id, user.id).first<{ highlights: number; notes: number; ratings: number; journal: number; smart: number }>(),
   ]);
   return c.json({
     days: days.results,
@@ -68,7 +69,7 @@ stats.get("/", async (c) => {
     // every book you've read (the page picks the top few for whichever measure is showing)
     books: top.results.map((r) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]"), seconds: r.seconds, pages: r.pages, words: r.words, sentences: r.sentences })),
     finished: { total: finished?.total ?? 0, thisYear: finished?.thisYear ?? 0 },
-    made: { highlights: made?.highlights ?? 0, notes: made?.notes ?? 0, ratings: made?.ratings ?? 0 }, // for achievements
+    made: { highlights: made?.highlights ?? 0, notes: made?.notes ?? 0, ratings: made?.ratings ?? 0, journal: made?.journal ?? 0, smart: made?.smart ?? 0 }, // for achievements
   });
 });
 

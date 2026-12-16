@@ -6,7 +6,7 @@ export interface Stats {
   days: { day: string; seconds: number; words: number }[];
   totalSeconds: number; activeDays: number;
   finished: { total: number; thisYear: number };
-  made: { highlights: number; notes: number; ratings: number };
+  made: { highlights: number; notes: number; ratings: number; journal: number; smart: number };
   books: { id: string; authors: string[]; seconds: number }[];
 }
 

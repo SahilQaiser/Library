@@ -963,8 +963,16 @@ test("achievement counts: only my own highlights, notes and ratings", async () =
   await ins("ha-2", USERS.member.id, "a note");
   await ins("ha-3", USERS.admin.id, "not hers");
   const made = async (who) => (await (await get(who, "/api/stats?yearStart=0")).json()).made;
-  assert.deepEqual(await made("member"), { highlights: 2, notes: 1, ratings: 0 });
+  assert.deepEqual(await made("member"), { highlights: 2, notes: 1, ratings: 0, journal: 0, smart: 0 });
   assert.equal((await made("admin")).highlights, 1);
+  await send("member", "POST", "/api/journal", { bookId: BOOKS.pub.id, body: "an entry" });
+  await send("member", "POST", "/api/smart", { name: "Mine", filters: { state: "unread" } });
+  const m2 = await made("member");
+  assert.equal(m2.journal, 1);
+  assert.equal(m2.smart, 1);
+  assert.equal((await made("admin")).journal, 0, "other people's don't count");
+  await db.prepare("DELETE FROM journal_entries WHERE user_id = ?").bind(USERS.member.id).run();
+  await db.prepare("DELETE FROM smart_collections WHERE user_id = ?").bind(USERS.member.id).run();
   await db.prepare("DELETE FROM highlights WHERE id LIKE 'ha-%'").run();
 });
 

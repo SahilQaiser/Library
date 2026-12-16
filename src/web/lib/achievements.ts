@@ -18,6 +18,8 @@ export function achievements(s: Stats): Achievement[] {
     { id: "days", title: "Regular", icon: "📅", tiers: [7, 30, 100, 365], value: s.activeDays, hint: (n) => `Read on ${plural(n, "day")}` },
     { id: "highlights", title: "Marked passages", icon: "🖍", tiers: [1, 25, 100, 500], value: s.made.highlights, hint: (n) => `Make ${plural(n, "highlight")}` },
     { id: "notes", title: "Thoughtful", icon: "📝", tiers: [1, 10, 50], value: s.made.notes, hint: (n) => `Write ${plural(n, "note")}` },
+    { id: "journal", title: "Diarist", icon: "📓", tiers: [1, 10, 50], value: s.made.journal, hint: (n) => `Write ${plural(n, "journal entry", "journal entries")}` },
+    { id: "smart", title: "Curator", icon: "🗂", tiers: [1, 3, 10], value: s.made.smart, hint: (n) => `Save ${plural(n, "smart collection")}` },
     { id: "ratings", title: "Critic", icon: "⭐", tiers: [1, 10, 50], value: s.made.ratings, hint: (n) => `Rate ${plural(n, "book")}` },
   ];
   return defs.map((d) => {
