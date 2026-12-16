@@ -84,3 +84,7 @@ a { color: inherit; }
 .donut-seg:hover, .donut-seg:focus-visible { stroke-width: calc(var(--t) + 6px); }
 /* forced-colors / high-contrast: colour can't carry identity, so give the segments an outline */
 @media (forced-colors: active) { .donut-seg { stroke: CanvasText; stroke-width: 2px; fill: none; } }
+
+/* the floating "mark my place" pin in the reader: it bobs gently until you've used it, and shakes if dropped in the wrong place */
+@keyframes place-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes place-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(3px); } }

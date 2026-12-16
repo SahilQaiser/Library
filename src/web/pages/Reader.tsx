@@ -15,7 +15,7 @@ import { endReadingSession, noteReadingActivity, noteReadingProgress, useReading
 import { useBookSearch } from "../lib/useBookSearch";
 import { useHighlights } from "../lib/useHighlights";
 import { useWakeLock } from "../lib/wakeLock";
-import { makePin, paintPin, parsePin, wordAt } from "../lib/placeMarker";
+import { makePin, paintPin, parsePin, wordAt, type PlaceMarker } from "../lib/placeMarker";
 import HighlightUI from "../components/HighlightUI";
 import { PREFS_CHANGED, setPref } from "../lib/prefs";
 
@@ -104,12 +104,9 @@ export default function Reader() {
   const hl = useHighlights({ bookId: id, viewRef, ready: state === "ready", onError: setToast });
 
   // ---------- mark my place: a pin dropped by hand on the line where you stopped ----------
-  const [placing, setPlacing] = useState(false);
-  const placingRef = useRef(false);
-  placingRef.current = placing;
   const markerQ = useQuery({
     queryKey: ["marker", id], enabled: !!id, retry: false,
-    queryFn: () => api<{ marker: { locator: string; percent: number; createdAt: number } | null }>(`/api/marker?bookId=${id}`),
+    queryFn: () => api<{ marker: PlaceMarker | null }>(`/api/marker?bookId=${id}`),
   });
   const marker = markerQ.data?.marker ?? null;
   const markerRef = useRef(marker);
@@ -117,32 +114,94 @@ export default function Reader() {
   const pinnedCfi = useRef<string | null>(null); // the pinned word currently painted (text books)
   const pinIndex = useRef<number | null>(null); // the chapter that holds it
   const pinDocs = useRef(new Map<number, Document>()); // page-image documents on screen (scans, PDFs)
+  // the pin appears the instant you let go; if saving fails it goes back to where it was
   const saveMarker = useMutation({
-    mutationFn: (v: { locator: string; percent: number }) => api<{ marker: { locator: string; percent: number; createdAt: number } }>("/api/marker", { method: "PUT", json: { bookId: id, ...v } }),
-    onSuccess: (r) => { qc.setQueryData(["marker", id], r); setToast("Place marked. It will be here when you come back."); },
-    onError: () => setToast("Couldn't save your place. Check your connection."),
+    mutationFn: (v: { locator: string; percent: number }) => api<{ marker: PlaceMarker }>("/api/marker", { method: "PUT", json: { bookId: id, ...v } }),
+    onMutate: (v) => {
+      const prev = qc.getQueryData<{ marker: PlaceMarker | null }>(["marker", id]);
+      qc.setQueryData(["marker", id], { marker: { ...v, createdAt: Math.floor(Date.now() / 1000) } });
+      return { prev };
+    },
+    onSuccess: (r) => qc.setQueryData(["marker", id], r),
+    onError: (_e, _v, ctx) => { qc.setQueryData(["marker", id], ctx?.prev ?? { marker: null }); setToast("Couldn't save your place. Check your connection."); },
   });
   const dropMarker = useMutation({
     mutationFn: () => api(`/api/marker?bookId=${id}`, { method: "DELETE" }),
-    onSuccess: () => { qc.setQueryData(["marker", id], { marker: null }); setToast("Place marker removed"); },
-    onError: () => setToast("Couldn't remove the marker. Check your connection."),
+    onMutate: () => { qc.setQueryData(["marker", id], { marker: null }); },
+    onError: () => { void qc.invalidateQueries({ queryKey: ["marker", id] }); setToast("Couldn't remove the marker. Check your connection."); },
   });
-  const askDropRef = useRef(() => {});
-  askDropRef.current = () => { if (confirm("Remove your place marker?")) dropMarker.mutate(); };
-  const placeRef = useRef<(doc: Document, ev: MouseEvent, index: number, view: any) => void>(() => {});
-  placeRef.current = (doc, ev, index, view) => {
-    let locator: string | null = null;
-    if (view.isFixedLayout) {
-      const w = doc.defaultView, W = w?.innerWidth || 0, H = w?.innerHeight || 0; // the page image fills its frame
-      if (W && H) locator = makePin(splitRef.current, index, ev.clientX / W, ev.clientY / H);
-    } else {
-      const range = wordAt(doc, ev.clientX, ev.clientY);
-      if (range) { try { locator = view.getCFI(index, range); } catch { /* not a spot we can anchor to */ } }
-    }
-    if (!locator) { setToast("Tap on a line of text to mark it"); return; } // stay in marking mode
-    setPlacing(false);
-    saveMarker.mutate({ locator, percent: cur.current?.percent ?? percent });
+  // taking the pin off needs no "are you sure": it pops off, and Undo is there for a few seconds
+  const [undo, setUndo] = useState<{ text: string; run: () => void } | null>(null);
+  useEffect(() => { if (!undo) return; const h = window.setTimeout(() => setUndo(null), 5000); return () => clearTimeout(h); }, [undo]);
+  const removeMarkerRef = useRef(() => {});
+  removeMarkerRef.current = () => {
+    const prev = markerRef.current;
+    if (!prev) return;
+    dropMarker.mutate();
+    setUndo({ text: "Marker removed", run: () => { saveMarker.mutate({ locator: prev.locator, percent: prev.percent }); setUndo(null); } });
   };
+  /** Where on the book a spot on the screen is: a pinned word (text books) or a spot on the page (scans). Null when there's nothing to pin there. */
+  const locatorAt = (px: number, py: number): string | null => {
+    const view = viewRef.current;
+    if (!view) return null;
+    const vr = view.getBoundingClientRect();
+    if (px < vr.left || px > vr.right || py < vr.top || py > vr.bottom) return null;
+    for (const c of (view.renderer?.getContents?.() ?? []) as { doc: Document; index: number }[]) {
+      const fe = c.doc?.defaultView?.frameElement as HTMLElement | null;
+      if (!fe) continue;
+      const fr = fe.getBoundingClientRect();
+      if (px < fr.left || px > fr.right || py < fr.top || py > fr.bottom) continue;
+      const scale = fe.clientWidth ? fr.width / fe.clientWidth : 1;
+      const x = (px - fr.left) / scale, y = (py - fr.top) / scale;
+      if (view.isFixedLayout) {
+        const w = c.doc.defaultView!;
+        const page = [...pinDocs.current].find(([, d]) => d === c.doc)?.[0]; // page images don't report their number: we keep track of which page is which
+        if (page !== undefined && w.innerWidth && w.innerHeight) return makePin(splitRef.current, page, x / w.innerWidth, y / w.innerHeight); // the page image fills its frame
+        continue;
+      }
+      const range = wordAt(c.doc, x, y);
+      if (range) { try { return view.getCFI(c.index, range); } catch { /* not a spot we can anchor to */ } }
+    }
+    return null;
+  };
+  // the floating pin: drag it onto the line where you stopped; tap it to jump back to your marker
+  const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
+  const [fabHint, setFabHint] = useState(false);
+  const [fabShake, setFabShake] = useState(false);
+  const dragInfo = useRef<{ sx: number; sy: number; moved: boolean } | null>(null);
+  const LIFT = 26; // the pin rides above your finger so you can see where it will land
+  const fabDown = (e: React.PointerEvent) => { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); dragInfo.current = { sx: e.clientX, sy: e.clientY, moved: false }; setFabHint(false); };
+  const fabMove = (e: React.PointerEvent) => {
+    const d = dragInfo.current;
+    if (!d) return;
+    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 8) d.moved = true;
+    if (d.moved) setDrag({ x: e.clientX, y: e.clientY - LIFT });
+  };
+  const fabUp = (e: React.PointerEvent) => {
+    const d = dragInfo.current;
+    dragInfo.current = null;
+    setDrag(null);
+    if (!d) return;
+    if (!d.moved) { // a tap
+      if (markerRef.current) goMarker();
+      else { setFabHint(true); window.setTimeout(() => setFabHint(false), 3500); }
+      return;
+    }
+    const loc = locatorAt(e.clientX, e.clientY - LIFT);
+    if (!loc) { setFabShake(true); window.setTimeout(() => setFabShake(false), 500); setToast("Drop me on a line of text"); return; }
+    navigator.vibrate?.(14);
+    try { localStorage.setItem("place.hint.seen", "1"); } catch { /* private mode */ }
+    saveMarker.mutate({ locator: loc, percent: cur.current?.percent ?? percent });
+  };
+  // the first time, say hello (once ever), so the pin can be discovered without any instructions
+  useEffect(() => {
+    if (state !== "ready" || !settings.markPlace) return;
+    let seen = true;
+    try { seen = localStorage.getItem("place.hint.seen") === "1"; } catch { /* private mode */ }
+    if (seen) return;
+    const a = window.setTimeout(() => setFabHint(true), 1800), b = window.setTimeout(() => { setFabHint(false); try { localStorage.setItem("place.hint.seen", "1"); } catch { /* private mode */ } }, 7000);
+    return () => { clearTimeout(a); clearTimeout(b); };
+  }, [state, settings.markPlace]);
   // keep the pin painted in step with the saved marker
   useEffect(() => {
     const view = viewRef.current;
@@ -150,7 +209,7 @@ export default function Reader() {
     const loc = marker?.locator ?? "";
     if (view.isFixedLayout) {
       const pin = parsePin(loc);
-      pinDocs.current.forEach((doc, idx) => paintPin(doc, pin && pin.index === idx && pin.split === splitRef.current ? pin : null, () => askDropRef.current()));
+      pinDocs.current.forEach((doc, idx) => paintPin(doc, pin && pin.index === idx && pin.split === splitRef.current ? pin : null, () => removeMarkerRef.current()));
       return;
     }
     const cfi = loc.startsWith("epubcfi(") ? loc : null;
@@ -258,7 +317,7 @@ export default function Reader() {
     setError("");
     setPercent(0); setInfo({}); setToc([]); setJumpBack(null); // moving to another volume re-uses this screen
     cur.current = null; setDl(0); setTitle("");
-    pinnedCfi.current = null; pinIndex.current = null; pinDocs.current.clear(); setPlacing(false);
+    pinnedCfi.current = null; pinIndex.current = null; pinDocs.current.clear();
     (async () => {
       try {
         step("downloading");
@@ -322,7 +381,7 @@ export default function Reader() {
           if (m && m.locator.startsWith("epubcfi(") && pinIndex.current === e.detail.index) view.addAnnotation({ value: m.locator, kind: "marker" }).catch(() => {});
         });
         view.addEventListener("show-annotation", (e: CustomEvent) => {
-          if (!placingRef.current && e.detail.value === markerRef.current?.locator) askDropRef.current();
+          if (e.detail.value === markerRef.current?.locator) removeMarkerRef.current();
         });
 
         view.addEventListener("external-link", (e: CustomEvent) => {
@@ -408,7 +467,7 @@ export default function Reader() {
           if (view.isFixedLayout) {
             pinDocs.current.set(e.detail.index, doc);
             const pin = parsePin(markerRef.current?.locator ?? "");
-            if (pin && pin.index === e.detail.index && pin.split === splitRef.current) paintPin(doc, pin, () => askDropRef.current());
+            if (pin && pin.index === e.detail.index && pin.split === splitRef.current) paintPin(doc, pin, () => removeMarkerRef.current());
           }
           if (view.isFixedLayout) {
             let sx = 0, sy = 0;
@@ -421,7 +480,6 @@ export default function Reader() {
           doc.addEventListener("click", (ev: MouseEvent) => {
             if ((ev.target as HTMLElement).closest?.("a")) return;
             if (doc.getSelection()?.toString()) return; // user is selecting text
-            if (placingRef.current) { placeRef.current(doc, ev, e.detail.index, view); return; } // dropping the "mark my place" pin
             // Paginated books render as one very wide strip scrolled inside the view, so measure the
             // tap against the visible view, translating from the frame's own coordinates.
             const fe = doc.defaultView?.frameElement as HTMLElement | null;
@@ -666,12 +724,6 @@ export default function Reader() {
            style={{ ...chromeStyle, paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}>
         <button className={btn} onClick={() => nav(`/book/${id}`)} aria-label="Back to book">←</button>
         <span dir="auto" className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{title}</span>
-        {settings.markPlace && (
-          <button className={`${btn} ${placing ? "text-rose-400" : ""}`} aria-pressed={placing} disabled={state !== "ready"} aria-label="Mark my place: tap a line to pin where you stopped" title="Mark my place"
-            onClick={() => { setPlacing((p) => !p); setPanel(null); setUi(false); }}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill={marker ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className={`inline-block align-[-3px] ${marker && !placing ? "text-rose-400" : ""}`}><path d="M12 22s7-6.2 7-12a7 7 0 10-14 0c0 5.8 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" fill={marker ? "#fff" : "none"} /></svg>
-          </button>
-        )}
         <button className={`${btn} ${isMarked ? "text-sky-400" : ""}`} onClick={toggleBookmark} disabled={state !== "ready"} aria-label={isMarked ? "Remove bookmark" : "Add bookmark"}>{isMarked ? "★" : "☆"}</button>
         <button className={btn} onClick={() => { setTab("search"); setPanel("toc"); }} disabled={state !== "ready"} aria-label="Search in book">⌕</button>
         <button className={btn} onClick={() => { setTab("toc"); setPanel(panel === "toc" ? null : "toc"); }} aria-label="Contents and bookmarks">☰</button>
@@ -729,10 +781,34 @@ export default function Reader() {
         <button onClick={back} className="absolute left-1/2 z-30 -translate-x-1/2 rounded-full bg-sky-600 px-4 py-2 text-sm text-white shadow-lg"
                 style={{ bottom: ui ? 110 : 44 }}>↩ Back to {Math.round(jumpBack.percent * 100)}%</button>
       )}
-      {placing && state === "ready" && (
-        <div className="absolute left-1/2 z-30 flex w-max max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-full bg-rose-600 px-4 py-2 text-sm text-white shadow-lg" style={{ top: ui ? 72 : 12 }} role="status">
-          <span>Tap the line where you stopped</span>
-          <button className="rounded-full bg-white/20 px-2.5 py-0.5 text-xs" onClick={() => setPlacing(false)}>Cancel</button>
+      {/* the floating pin: drag me onto the line where you stopped */}
+      {state === "ready" && settings.markPlace && (
+        <>
+          <div className="absolute right-2 z-20" style={{ top: "62%" }}>
+            {fabHint && (
+              <div className="pointer-events-none absolute right-12 top-1/2 w-max max-w-[60vw] -translate-y-1/2 rounded-xl bg-rose-600 px-3 py-2 text-sm text-white shadow-lg" role="status">
+                {marker ? "Tap me to jump back to your place" : "Drag me onto the line where you stopped"}
+                <span className="absolute -right-1 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 bg-rose-600" aria-hidden />
+              </div>
+            )}
+            <button type="button" onPointerDown={fabDown} onPointerMove={fabMove} onPointerUp={fabUp} onPointerCancel={() => { dragInfo.current = null; setDrag(null); }}
+              aria-label={marker ? "Your place marker: tap to jump to it, or drag to move it" : "Mark my place: drag this onto the line where you stopped"} title={marker ? "Tap to jump to your place · drag to move it" : "Drag me onto the line where you stopped"}
+              style={{ touchAction: "none", opacity: drag ? 0.35 : ui || fabHint ? 0.95 : 0.4 }}
+              className={`grid h-11 w-11 select-none place-items-center rounded-full bg-rose-600 text-white shadow-lg transition-opacity active:scale-95 ${fabShake ? "animate-[place-shake_.4s]" : !marker && !drag ? "animate-[place-bob_3.2s_ease-in-out_infinite]" : ""}`}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill={marker ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 22s7-6.2 7-12a7 7 0 10-14 0c0 5.8 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" fill={marker ? "#e11d48" : "none"} /></svg>
+            </button>
+          </div>
+          {drag && (
+            <div className="pointer-events-none fixed z-50 text-rose-600 drop-shadow-lg" style={{ left: drag.x, top: drag.y, transform: "translate(-50%,-100%) scale(1.25)" }} aria-hidden>
+              <svg width="34" height="42" viewBox="0 0 24 30"><path d="M12 29 C12 29 2 17.5 2 11 a10 10 0 1 1 20 0 C22 17.5 12 29 12 29z" fill="currentColor" stroke="#fff" strokeWidth="1.6" /><circle cx="12" cy="11" r="3.6" fill="#fff" /></svg>
+            </div>
+          )}
+        </>
+      )}
+      {undo && (
+        <div className="absolute left-1/2 z-30 flex w-max max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-full bg-black/80 px-4 py-2 text-sm text-white shadow-lg" style={{ bottom: ui ? 110 : 44 }} role="status">
+          <span>{undo.text}</span>
+          <button className="font-semibold text-sky-300" onClick={undo.run}>Undo</button>
         </div>
       )}
       {toast && (
@@ -769,7 +845,7 @@ export default function Reader() {
             <span aria-hidden>📍</span>
             <button className="min-w-0 flex-1 truncate text-left" onClick={goMarker}>My place · {Math.round(marker.percent * 100)}% · {new Date(marker.createdAt * 1000).toLocaleDateString()}</button>
             <button className="rounded bg-sky-600 px-3 py-1 text-white" onClick={goMarker}>Go</button>
-            <button className="rounded px-2 py-1 opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Remove my place marker" onClick={() => askDropRef.current()}>✕</button>
+            <button className="rounded px-2 py-1 opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Remove my place marker" onClick={() => { removeMarkerRef.current(); }}>✕</button>
           </div>
         )}
         <div ref={tocList} className="min-h-0 flex-1 overflow-y-auto py-1">
