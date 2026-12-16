@@ -21,6 +21,16 @@ export function useStats() {
   return useQuery({ queryKey: ["stats", ys], queryFn: async () => { await flushReadingTime(); return api<Stats>(`/api/stats?yearStart=${ys}`); } });
 }
 
+/** Days in a row you've read, counting back from today (or from yesterday, if you haven't read yet today). */
+export function currentStreak(days: Stats["days"]): { streak: number; readToday: boolean; secondsToday: number } {
+  const secs = new Map(days.map((d) => [d.day, d.seconds]));
+  const active = (d: Date) => (secs.get(keyOf(d)) ?? 0) >= MIN_ACTIVE;
+  const today = new Date(), readToday = active(today);
+  let streak = 0;
+  for (let d = readToday ? today : addDays(today, -1); active(d); d = addDays(d, -1)) streak++;
+  return { streak, readToday, secondsToday: secs.get(keyOf(today)) ?? 0 };
+}
+
 /** Longest run of reading days in the data we have (about a year). */
 export function bestStreak(days: Stats["days"]): number {
   let best = 0, run = 0, prev: Date | null = null;

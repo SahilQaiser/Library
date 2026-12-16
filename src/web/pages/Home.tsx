@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { flushReadingTime } from "../lib/readingTime";
-import { MIN_ACTIVE, addDays, bestStreak, keyOf, useStats, type Stats } from "../lib/useStats";
+import { MIN_ACTIVE, addDays, bestStreak, currentStreak, keyOf, useStats, type Stats } from "../lib/useStats";
 import { achievements, earnedTiers, totalTiers } from "../lib/achievements";
 import { challengeFor, useChallengeMonths } from "../lib/challenges";
 import ReadingDna from "../components/ReadingDna";
@@ -21,8 +21,7 @@ function Streak() {
   const secs = new Map(q.data.days.map((d) => [d.day, d.seconds]));
   const active = (d: Date) => (secs.get(keyOf(d)) ?? 0) >= MIN_ACTIVE;
   const today = new Date();
-  let cur = 0, d = active(today) ? today : addDays(today, -1); // not having read yet today doesn't break the streak
-  while (active(d)) { cur++; d = addDays(d, -1); }
+  const { streak: cur } = currentStreak(q.data.days); // not having read yet today doesn't break the streak
   const best = bestStreak(q.data.days);
   const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
   const mins = Math.floor((secs.get(keyOf(today)) ?? 0) / 60);
