@@ -5,6 +5,7 @@ import { Overlayer } from "../../../vendor/foliate-js/overlayer.js";
 import { compare as compareCfi } from "../../../vendor/foliate-js/epubcfi.js";
 import { applyHighlights, isLocal, localHighlightId, runOrQueue, useOutbox } from "./outbox";
 import { HL_COLORS, type Highlight, type HlColor, type Selection } from "./highlights";
+import { drawMarker } from "./placeMarker";
 
 /**
  * Highlights and notes for the open book (EPUB-style books via CFI ranges; PDFs via character offsets into each page's text layer).
@@ -115,6 +116,7 @@ export function useHighlights({ bookId, viewRef, ready, onError }: {
     if (view.isFixedLayout) return;
     view.addEventListener("draw-annotation", (e: CustomEvent) => {
       const { draw, annotation } = e.detail;
+      if (annotation.kind === "marker") { draw(drawMarker, {}); return; } // the "mark my place" pin
       draw(Overlayer.highlight, { color: HL_COLORS[annotation.color as HlColor] ?? HL_COLORS.yellow });
     });
     // each time a chapter is (re)rendered, paint the highlights that live in it

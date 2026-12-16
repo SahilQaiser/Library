@@ -18,6 +18,7 @@ import { requests } from "./routes/requests";
 import { stats } from "./routes/stats";
 import { smart } from "./routes/smart";
 import { journal } from "./routes/journal";
+import { marker } from "./routes/marker";
 import { lookup } from "./routes/lookup";
 
 const app = new Hono<AppEnv>();
@@ -55,6 +56,7 @@ app.route("/api/requests", requests);
 app.route("/api/stats", stats);
 app.route("/api/smart", smart);
 app.route("/api/journal", journal);
+app.route("/api/marker", marker);
 app.route("/api/lookup", lookup);
 app.route("/", files); // /files/:id, /covers/:id
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));

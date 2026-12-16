@@ -1058,3 +1058,25 @@ test("completed series: every volume read and none missing, only books I can see
   await db.prepare("DELETE FROM progress WHERE book_id LIKE 'sr-%'").run();
   await db.prepare("DELETE FROM books WHERE id LIKE 'sr-%'").run();
 });
+
+test("place marker: one per book, mine only, only on books I can open, valid locators only", async () => {
+  const put = (who, bookId, locator, percent = 0.4) => send(who, "PUT", "/api/marker", { bookId, locator, percent });
+  const mine = async (who) => (await (await get(who, `/api/marker?bookId=${BOOKS.pub.id}`)).json()).marker;
+  assert.equal(await mine("member"), null, "none yet");
+  assert.equal((await put("member", BOOKS.priv.id, "epubcfi(/6/4!/4/2,/1:3,/1:8)")).status, 404, "not on a book she can't open");
+  assert.equal((await put("member", BOOKS.pub.id, "javascript:alert(1)")).status, 400, "junk is refused");
+  assert.equal((await put("member", BOOKS.pub.id, "pin:i:3:1.5:0.2")).status, 400, "fractions stay inside the page");
+  assert.equal((await put("member", BOOKS.pub.id, "epubcfi(/6/4!/4/2,/1:3,/1:8)", 0.25)).status, 200);
+  assert.equal((await mine("member")).locator, "epubcfi(/6/4!/4/2,/1:3,/1:8)");
+  assert.equal(await mine("admin"), null, "nobody else sees it");
+  assert.equal((await put("member", BOOKS.pub.id, "pin:s:12:0.3125:0.5", 0.5)).status, 200, "moving it replaces it");
+  const m = await mine("member");
+  assert.equal(m.locator, "pin:s:12:0.3125:0.5");
+  assert.equal(m.percent, 0.5);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM place_markers WHERE user_id = ?").bind(USERS.member.id).first()).n, 1, "still just one");
+  assert.equal((await send("admin", "DELETE", `/api/marker?bookId=${BOOKS.pub.id}`)).status, 200); // deletes nothing: not hers
+  assert.ok(await mine("member"));
+  assert.equal((await send("member", "DELETE", `/api/marker?bookId=${BOOKS.pub.id}`)).status, 200);
+  assert.equal(await mine("member"), null);
+  assert.equal((await get(null, `/api/marker?bookId=${BOOKS.pub.id}`)).status, 401);
+});
