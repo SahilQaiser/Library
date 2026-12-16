@@ -638,7 +638,7 @@ export default function Library() {
       )}
       {selecting && <div className="h-36 sm:h-24" aria-hidden />}
       {selecting && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-page/95 px-4 py-3 shadow-2xl backdrop-blur" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
+        <div className="fixed inset-x-0 bottom-0 z-[36] border-t border-line bg-page/95 px-4 py-3 shadow-2xl backdrop-blur" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 text-sm">
             <strong>{picked.size} selected</strong>
             <button className="text-link hover:underline" onClick={() => setPicked(new Set(visibleIds))}>Select all {visibleIds.length} shown</button>

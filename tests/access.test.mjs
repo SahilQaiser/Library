@@ -1180,3 +1180,8 @@ test("lists shared with chosen people: only they see it, they can add books, nev
   assert.equal((await get("member", "/api/lists/sh-people")).status, 404);
   await db.prepare("DELETE FROM shelves WHERE id = 'sh-people'").run();
 });
+
+test("deploy version: signed-in people only", async () => {
+  assert.equal((await get(null, "/api/version")).status, 401);
+  assert.equal((await get("member", "/api/version")).status, 200);
+});

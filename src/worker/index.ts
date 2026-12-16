@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { AppEnv } from "./env";
-import { originCheck } from "./auth/middleware";
+import { originCheck, requireReady } from "./auth/middleware";
 import { auth } from "./routes/auth";
 import { admin } from "./routes/admin";
 import { books } from "./routes/books";
@@ -41,6 +41,8 @@ app.use("/api/*", async (c, next) => {
   }
   await next();
 });
+// which deploy is running, for signed-in people (the footer shows it)
+app.get("/api/version", requireReady, (c) => c.json({ id: c.env.CF_VERSION_METADATA?.id ?? null, at: c.env.CF_VERSION_METADATA?.timestamp ?? null }));
 app.route("/api/auth", auth);
 app.route("/api/admin", admin);
 app.route("/api/books", books);

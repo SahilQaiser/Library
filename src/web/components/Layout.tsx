@@ -26,7 +26,7 @@ function Menu({ label, children, align = "right", control, hideOnPhone = false }
       <button className={`${hideOnPhone ? "hidden sm:flex" : "flex"} items-center gap-1 rounded-md px-2.5 py-1.5 text-sm hover:bg-sunken`} onClick={() => setOpen((v) => !v)} aria-expanded={open}>{label}</button>
       {open && (
         <>
-          <div className="fixed inset-0 z-30 bg-black/40 sm:bg-transparent" onClick={() => setOpen(false)} />
+          <div className="fixed inset-0 z-[36] bg-black/40 sm:bg-transparent" onClick={() => setOpen(false)} />
           <div className={`card fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto !rounded-b-none py-1 shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:top-full sm:mt-1 sm:max-h-none sm:min-w-48 sm:overflow-hidden sm:!rounded-b-lg ${align === "right" ? "sm:right-0" : "sm:left-0"}`} style={{ paddingBottom: "max(0.25rem, env(safe-area-inset-bottom))" }}>
             <div className="mx-auto my-2 h-1 w-10 rounded-full bg-line sm:hidden" aria-hidden />
             {children(() => setOpen(false))}
@@ -58,6 +58,7 @@ export default function Layout() {
   const install = useInstall();
   const openReqs = useQuery({ queryKey: ["requests-open"], queryFn: () => api<{ count: number }>("/api/requests/open-count"), enabled: user?.role === "admin" && online, refetchInterval: 120_000 });
   const waiting = openReqs.data?.count ?? 0;
+  const versionQ = useQuery({ queryKey: ["version"], queryFn: () => api<{ id: string | null; at: string | null }>("/api/version"), enabled: online, staleTime: 5 * 60_000 });
   const approvalsQ = useQuery({ queryKey: ["approvals-count"], queryFn: () => api<{ count: number }>("/api/admin/approvals/count"), enabled: user?.role === "admin" && online, refetchInterval: 120_000 });
   const toApprove = approvalsQ.data?.count ?? 0;
   // opened with no network: land on the saved books rather than a library that can't load
@@ -188,9 +189,12 @@ export default function Layout() {
       <footer className="mt-10 border-t border-line bg-sunken/60 px-5 py-6 text-center sm:px-4">
         <p className="text-xs text-muted">Can’t find a book you’re looking for?</p>
         <Link to="/requests" className="mt-2 inline-flex rounded-full border border-line bg-surface px-4 py-1.5 text-sm font-medium text-link hover:bg-sunken">Request a book{waiting > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white" title="Requests waiting for you">{waiting}</span>}</Link>
+        {versionQ.data?.id && (
+          <p className="mt-4 text-[11px] text-muted" title={`${versionQ.data.id}${versionQ.data.at ? ` · deployed ${new Date(versionQ.data.at).toLocaleString()}` : ""}`}>Deploy: version {versionQ.data.id.slice(0, 8)}</p>
+        )}
       </footer>
       {/* phones: a tab bar for the four places you go most */}
-      <nav className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-page/95 backdrop-blur sm:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }} aria-label="Main">
+      <nav className="fixed inset-x-0 bottom-0 z-[35] flex border-t border-line bg-page/95 backdrop-blur sm:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }} aria-label="Main">
         {([
           { label: "Home", on: pathname === "/" && !me, d: "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10", go: top("/") , to: "/" },
           { label: "Books", on: (pathname === "/books" || pathname.startsWith("/book/") || pathname.startsWith("/bundle/")) && !me, d: "M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5zM4 19.5V21h16", go: top("/books"), to: "/books" },
