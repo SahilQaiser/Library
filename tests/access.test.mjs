@@ -686,6 +686,10 @@ test("settings that follow you: yours only, newest wins, only known keys", async
   assert.equal((await read("member")).theme.v, "light", "a newer change replaces it");
   await put("member", { theme: { v: null, t: t0 + 2000 } });
   assert.equal((await read("member")).theme.v, null, "clearing is a change too");
+  // a person's library name is theirs alone
+  await put("member", { "library.name": { v: "Zxmy Shelf", t: t0 } });
+  assert.equal((await read("member"))["library.name"].v, "Zxmy Shelf");
+  assert.ok(!("library.name" in await read("admin")), "other people never see it");
   await db.prepare("DELETE FROM user_prefs").run();
 });
 

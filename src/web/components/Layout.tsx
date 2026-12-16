@@ -2,6 +2,7 @@ import { useEffect, useState, type Dispatch, type MouseEvent, type ReactNode, ty
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useTheme, type AppTheme } from "../lib/theme";
+import { useLibraryName, setLibraryName, MAX_LIBRARY_NAME } from "../lib/libraryName";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { lockEnabled, lockNow, removeLock } from "../lib/appLock";
@@ -52,6 +53,7 @@ export default function Layout() {
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const [theme, setTheme] = useTheme();
+  const libraryName = useLibraryName();
   const online = useOnline();
   const install = useInstall();
   const openReqs = useQuery({ queryKey: ["requests-open"], queryFn: () => api<{ count: number }>("/api/requests/open-count"), enabled: user?.role === "admin" && online, refetchInterval: 120_000 });
@@ -92,9 +94,9 @@ export default function Layout() {
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
       <header className="sticky top-0 z-40 border-b border-line bg-page">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-3 sm:gap-4 sm:px-4 sm:py-2.5">
-          <Link to="/" onClick={top("/")} className="flex shrink-0 items-center gap-2 font-serif text-xl font-bold tracking-tight">
-            <img src="/icon.svg" alt="" width={28} height={28} className="h-7 w-7 rounded-md" />
-            <span>Library</span>
+          <Link to="/" onClick={top("/")} className="flex min-w-0 shrink items-center gap-2 font-serif text-xl font-bold tracking-tight sm:shrink-0" title={libraryName || undefined}>
+            <img src="/icon.svg" alt="" width={28} height={28} className="h-7 w-7 shrink-0 rounded-md" />
+            <span className="max-w-[9.5rem] truncate sm:max-w-56" dir="auto">{libraryName || "Library"}</span>
           </Link>
           <nav className="hidden items-center sm:flex">
             <NavLink to="/books" onClick={top("/books")} className={link}>Books</NavLink>
@@ -144,6 +146,7 @@ export default function Layout() {
                   <Link to="/stats" className={item} onClick={close}><Ic d="M4 20V10M10 20V4M16 20v-8M22 20H2" />Reading stats</Link>
                   <Link to="/achievements" className={item} onClick={close}><Ic d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0zM17 5h3v2a3 3 0 01-3 3M7 5H4v2a3 3 0 003 3" />Achievements</Link>
                   <Link to="/notes" className={item} onClick={close}><Ic d="M4 4h16v12H8l-4 4zM8 9h8M8 12h5" />Notes &amp; highlights</Link>
+                  <button className={item} onClick={() => { close(); const n = prompt(`Name your library (up to ${MAX_LIBRARY_NAME} characters). It shows next to the logo, only for you. Leave empty to go back to “Library”.`, libraryName); if (n !== null) setLibraryName(n); }}><Ic d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />{libraryName ? "Rename your library" : "Name your library"}</button>
                   <Link to="/offline" className={item} onClick={top("/offline", close)}><Ic d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16" />Saved for offline</Link>
                   <Link to="/requests" className={`${item} sm:hidden`} onClick={top("/requests", close)}><Ic d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />Request a book{waiting > 0 ? ` (${waiting})` : ""}</Link>
                   {user?.canUpload && user.role !== "admin" && <Link to="/upload" className={item} onClick={close}><Ic d="M12 21V9m0 0l-4 4m4-4l4 4M4 3h16" />Upload books</Link>}
