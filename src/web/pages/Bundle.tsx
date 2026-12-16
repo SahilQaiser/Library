@@ -3,10 +3,11 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book } from "../lib/api";
 import Cover from "../components/Cover";
-import { CoverStack, refFromParam } from "../components/BundleCard";
+import { CoverStack, bundleHref, refFromParam } from "../components/BundleCard";
 import AccessPanel from "../components/AccessPanel";
 import ListPicker from "../components/ListPicker";
 import DownloadZip from "../components/DownloadZip";
+import ShareButton from "../components/ShareButton";
 import { ranges, volumeSlots } from "../lib/volumes";
 
 interface Volume extends Book { label: string | null; position: number }
@@ -46,6 +47,7 @@ export default function Bundle() {
             </Link>
           )}
           <div className="[&_.btn-ghost]:w-full"><ListPicker bundleRef={bundle.ref} title={bundle.title} /></div>
+          <div className="[&_.btn-ghost]:w-full"><ShareButton title={bundle.title} byline={`${bundle.count} ${bundle.count === 1 ? "volume" : "volumes"}`} path={bundleHref(bundle.ref)} restricted={!!bundle.visibility && bundle.visibility !== "public"} /></div>
           <DownloadZip title={bundle.title} books={volumes} />
           {bundle.editable && !editing && <button className="btn-ghost w-full" onClick={() => setParams({ edit: "1" })}>Edit bundle</button>}
         </div>

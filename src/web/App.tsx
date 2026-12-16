@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./lib/auth";
 import Layout from "./components/Layout";
 import Login from "./pages/Login";
@@ -42,9 +42,10 @@ function ServerProblem({ onRetry }: { onRetry: () => void }) {
 
 function Protected({ admin = false, uploader = false }: { admin?: boolean; uploader?: boolean }) {
   const { user, loading, failed, retry } = useAuth();
+  const here = useLocation();
   if (loading) return <div className="p-8 text-muted">Loading…</div>;
   if (failed) return <ServerProblem onRetry={retry} />;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to={here.pathname === "/" ? "/login" : `/login?next=${encodeURIComponent(here.pathname + here.search)}`} replace />; // remember where they were headed (a shared link)
   if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
   if (admin && user.role !== "admin") return <Navigate to="/" replace />;
   if (uploader && !user.canUpload) return <Navigate to="/" replace />;

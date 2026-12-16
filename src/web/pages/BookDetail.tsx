@@ -12,6 +12,7 @@ import BookEditor from "../components/BookEditor";
 import Rating from "../components/Rating";
 import Reviews from "../components/Reviews";
 import Journal from "../components/Journal";
+import ShareButton from "../components/ShareButton";
 import { bundleHref } from "../components/BundleCard";
 
 const stripHtml = (h: string) => new DOMParser().parseFromString(h, "text/html").body.textContent ?? "";
@@ -106,6 +107,7 @@ export default function BookDetail() {
               </div>
             </div>
             <OfflineButton book={b} />
+            <ShareButton title={b.title} byline={b.authors.join(", ") || undefined} path={`/book/${b.id}`} restricted={!!b.visibility && b.visibility !== "public"} />
             <div className="grid grid-flow-col auto-cols-fr gap-2 text-sm sm:grid-flow-row sm:grid-cols-2 sm:text-[13px] [&>*]:flex [&>*]:min-h-11 [&>*]:items-center [&>*]:justify-center [&>*]:rounded-md [&>*]:border [&>*]:border-line [&>*]:bg-surface [&>*]:px-1 sm:[&>*]:px-2 [&>*]:text-center [&>*]:leading-tight sm:[&>*]:min-h-10 sm:[&>*:last-child:nth-child(odd)]:col-span-2 [&>*]:active:bg-sunken hover:[&>*]:bg-sunken">
               {pct < 98 && (
                 <button className="text-muted" disabled={markRead.isPending} onClick={() => markRead.mutate()} title="Mark as read, e.g. you read it in print or long ago">

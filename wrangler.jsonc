@@ -7,7 +7,7 @@
   "assets": {
     "not_found_handling": "single-page-application",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/files/*", "/covers/*"]
+    "run_worker_first": ["/api/*", "/files/*", "/covers/*", "/book/*", "/bundle/*"]
   },
   "d1_databases": [
     {

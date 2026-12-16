@@ -1,20 +1,25 @@
 import { useState, type FormEvent } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { clearOfflineData } from "../lib/offline";
 import { api, type User } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
+/** Only a page of this app: starts with one "/" and isn't the sign-in page. Anything else (another site) is ignored. */
+const safeNext = (n: string | null) => (n && /^\/(?![/\\])/.test(n) && !n.startsWith("/login") ? n : "/");
+
 export default function Login() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const nav = useNavigate();
+  const [params] = useSearchParams();
+  const next = safeNext(params.get("next")); // a shared link sends you here first, then back to it
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  if (user) return <Navigate to={user.mustChangePassword ? "/change-password" : "/"} replace />;
+  if (user) return <Navigate to={user.mustChangePassword ? "/change-password" : next} replace />;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -24,7 +29,7 @@ export default function Login() {
       await clearOfflineData(); // never show the previous person's saved pages
       const { user } = await api<{ user: User }>("/api/auth/me");
       qc.setQueryData(["me"], user);
-      nav(user.mustChangePassword ? "/change-password" : "/", { replace: true });
+      nav(user.mustChangePassword ? "/change-password" : next, { replace: true });
     } catch (err: any) { setError(err.message); }
     finally { setBusy(false); }
   }

@@ -19,6 +19,7 @@ import { stats } from "./routes/stats";
 import { smart } from "./routes/smart";
 import { journal } from "./routes/journal";
 import { marker } from "./routes/marker";
+import { share } from "./routes/share";
 import { lookup } from "./routes/lookup";
 
 const app = new Hono<AppEnv>();
@@ -58,8 +59,12 @@ app.route("/api/smart", smart);
 app.route("/api/journal", journal);
 app.route("/api/marker", marker);
 app.route("/api/lookup", lookup);
+app.route("/", share); // shared-link pages and public covers: before `files`, whose login check would turn them away
 app.route("/", files); // /files/:id, /covers/:id
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
+
+// anything the worker was asked for but has no route for (it only sees a few paths first) is just the app's own files / page
+app.notFound((c) => c.env.ASSETS.fetch(c.req.raw));
 
 app.onError((err, c) => {
   console.error(err);

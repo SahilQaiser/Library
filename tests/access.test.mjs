@@ -48,7 +48,7 @@ before(async () => {
     modules: true, scriptPath: "dist/library/index.js", modulesRoot: "dist/library",
     compatibilityDate: "2026-11-01", compatibilityFlags: ["nodejs_compat"],
     d1Databases: { DB: "test-db" }, r2Buckets: { BUCKET: "test-bucket" },
-    serviceBindings: { ASSETS: async () => new Response("asset") },
+    serviceBindings: { ASSETS: async () => new Response("<!doctype html><html><head><title>Library</title></head><body>app</body></html>", { headers: { "content-type": "text/html" } }) },
     bindings: { GOOGLE_BOOKS_KEY: "g-key" },
     // the metadata lookup talks to outside services; tests answer in their place
     outboundService: async (req) => {
@@ -116,7 +116,10 @@ test("no session, an unknown token, an expired session and a disabled user are a
   assert.equal((await mf.dispatchFetch("http://localhost/api/books", { headers: { cookie: "sid=token-expired" } })).status, 401);
   assert.equal((await get("disabled", "/api/books")).status, 401);
   assert.equal((await get(null, `/files/${BOOKS.pub.id}`)).status, 401);
-  assert.equal((await get(null, `/covers/${BOOKS.pub.id}`)).status, 401);
+  assert.equal((await get(null, `/covers/${BOOKS.prem.id}`)).status, 401);
+  assert.equal((await get(null, `/covers/${BOOKS.priv.id}`)).status, 401);
+  assert.equal((await get(null, `/covers/${BOOKS.draft.id}`)).status, 401, "unpublished books are never public");
+  // (the cover of a book everybody can see is public on purpose: that is what lets a chat app preview a shared link; see the shared-links test)
 });
 
 // ---- the book list, per viewer ----------------------------------------------------------------------------
@@ -1079,4 +1082,41 @@ test("place marker: one per book, mine only, only on books I can open, valid loc
   assert.equal((await send("member", "DELETE", `/api/marker?bookId=${BOOKS.pub.id}`)).status, 200);
   assert.equal(await mine("member"), null);
   assert.equal((await get(null, `/api/marker?bookId=${BOOKS.pub.id}`)).status, 401);
+});
+
+test("shared links: a preview only for books everybody can see, and a public cover only for those", async () => {
+  const page = async (path) => await (await get(null, path)).text();
+  // a public, published book: its title, description and cover are in the page head
+  const bucket = await mf.getR2Bucket("BUCKET");
+  for (const bk of [BOOKS.pub, BOOKS.prem]) await bucket.put(`covers/${bk.id}.webp`, "img");
+  await db.prepare("UPDATE books SET description = ?, cover_key = ? WHERE id = ?").bind("<p>A <b>great</b> story</p>", `covers/${BOOKS.pub.id}.webp`, BOOKS.pub.id).run();
+  const pub = await page(`/book/${BOOKS.pub.id}`);
+  assert.ok(pub.includes(`og:title" content="${BOOKS.pub.title}`), "public book title is previewed");
+  assert.ok(pub.includes("A great story"), "markup is stripped from the description");
+  assert.ok(pub.includes(`/covers/${BOOKS.pub.id}`), "its cover is offered");
+  assert.ok(pub.includes("app"), "it is still the app page");
+  // restricted, hidden, unpublished and unknown books show nothing about themselves
+  for (const b of [BOOKS.prem, BOOKS.priv, BOOKS.draft]) {
+    const html = await page(`/book/${b.id}`);
+    assert.ok(!html.includes(b.title) && !html.includes("og:title"), `no preview for ${b.id}`);
+  }
+  assert.ok(!(await page("/book/does-not-exist")).includes("og:title"));
+  // a public cover can be fetched without signing in; restricted ones can't
+  await db.prepare("UPDATE books SET cover_key = ? WHERE id = ?").bind(`covers/${BOOKS.prem.id}.webp`, BOOKS.prem.id).run();
+  assert.equal((await get(null, `/covers/${BOOKS.pub.id}`)).status, 200);
+  assert.equal((await get(null, `/covers/${BOOKS.prem.id}`)).status, 401);
+  assert.equal((await get(null, `/covers/${BOOKS.priv.id}`)).status, 401);
+  assert.equal((await get("member", `/covers/${BOOKS.prem.id}`)).status, 404, "signed-in people still go through the access check");
+  assert.equal((await get("premium", `/covers/${BOOKS.prem.id}`)).status, 200);
+  // bundles: a public bundle is previewed, a private one is not; a series shows only its public volumes
+  const bn = await page("/bundle/bn-open");
+  assert.ok(bn.includes("Zxopen Bundle"), "public bundle title");
+  assert.ok(!bn.includes(BOOKS.priv.title) && !bn.includes(BOOKS.prem.title), "never the restricted volumes");
+  assert.ok(!(await page("/bundle/bn-hidden")).includes("Zxhidden"), "private bundle is not previewed");
+  const key = Buffer.from("zxsaga").toString("base64url");
+  const series = await page(`/bundle/s.${key}`);
+  assert.ok(series.includes("Zxsaga") && series.includes("1 volume"), "series counts only its public volume");
+  assert.ok(!series.includes(BOOKS.priv.title) && !series.includes(BOOKS.prem.title));
+  await db.prepare("UPDATE books SET description = NULL WHERE id = ?").bind(BOOKS.pub.id).run();
+  await db.prepare("UPDATE books SET cover_key = ? WHERE id IN (?,?)").bind(null, BOOKS.pub.id, BOOKS.prem.id).run();
 });
