@@ -312,7 +312,7 @@ function Discover() {
 export default function Home() {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Home</h1>
+      <h1 className="sr-only">Home</h1>
       <CurrentlyReading />
       <Link to="/books" className="group flex items-center gap-4 rounded-xl bg-accent px-5 py-5 text-white shadow-sm transition hover:brightness-110 sm:py-6">
         <svg className="h-9 w-9 shrink-0 opacity-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5zM4 19.5V21h16M9 7h7M9 11h5" /></svg>

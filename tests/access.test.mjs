@@ -998,3 +998,22 @@ test("smart collections: mine only, live counts that respect access, reading-sta
   assert.equal((await get(null, "/api/smart")).status, 401);
   await db.prepare("DELETE FROM progress WHERE user_id = ? AND book_id = ?").bind(USERS.member.id, BOOKS.pub.id).run();
 });
+
+test("reading journal: private to its owner, only for books I can open", async () => {
+  const add = (who, bookId, body, percent) => send(who, "POST", "/api/journal", { bookId, body, percent });
+  assert.equal((await add("member", BOOKS.priv.id, "sneaky")).status, 404, "not on a book she can't open");
+  assert.equal((await add("member", BOOKS.pub.id, "   ")).status, 400, "needs some text");
+  const made = await (await add("member", BOOKS.pub.id, "Loved the opening", 0.25)).json();
+  assert.equal(made.entry.percent, 0.25);
+  const mine = async (who) => (await (await get(who, `/api/journal?bookId=${BOOKS.pub.id}`)).json()).entries;
+  assert.equal((await mine("member")).length, 1);
+  assert.equal((await mine("admin")).length, 0, "nobody else sees it");
+  assert.equal((await send("admin", "PATCH", `/api/journal/${made.entry.id}`, { body: "hijack" })).status, 404);
+  assert.equal((await send("admin", "DELETE", `/api/journal/${made.entry.id}`)).status, 200); // deletes nothing: not theirs
+  assert.equal((await mine("member")).length, 1);
+  assert.equal((await send("member", "PATCH", `/api/journal/${made.entry.id}`, { body: "Changed my mind" })).status, 200);
+  assert.equal((await mine("member"))[0].body, "Changed my mind");
+  assert.equal((await send("member", "DELETE", `/api/journal/${made.entry.id}`)).status, 200);
+  assert.equal((await mine("member")).length, 0);
+  assert.equal((await get(null, `/api/journal?bookId=${BOOKS.pub.id}`)).status, 401);
+});
