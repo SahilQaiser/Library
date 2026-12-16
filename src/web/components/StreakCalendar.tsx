@@ -41,7 +41,7 @@ export default function StreakCalendar({ days, metric, fmt, unitName, best, clas
         <h2 className="font-serif text-lg font-bold">Reading calendar</h2>
         <p className="text-xs text-muted">{data.activeDays} {data.activeDays === 1 ? "day" : "days"} read in the last year · longest streak {best} {best === 1 ? "day" : "days"}</p>
       </div>
-      <div ref={scroller} className="no-scrollbar mt-3 overflow-x-auto pb-1">
+      <div ref={scroller} className="no-scrollbar -mr-1 mt-3 overflow-x-auto py-1 pr-1">
         <div className="inline-flex gap-2">
           <div className="grid shrink-0 grid-rows-[1rem_repeat(7,0.75rem)] gap-[3px] pr-1 text-[10px] leading-3 text-muted" aria-hidden>
             <span />{["Mon", "", "Wed", "", "Fri", "", ""].map((l, i) => <span key={i}>{l}</span>)}

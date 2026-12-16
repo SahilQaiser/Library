@@ -87,7 +87,7 @@ export default function Layout() {
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-3 sm:gap-4 sm:px-4 sm:py-2.5">
           <Link to="/" onClick={top("/")} className="flex shrink-0 items-center gap-2 font-serif text-xl font-bold tracking-tight">
             <img src="/icon.svg" alt="" width={28} height={28} className="h-7 w-7 rounded-md" />
-            <span className="hidden sm:inline">Library</span>
+            <span>Library</span>
           </Link>
           <nav className="hidden items-center sm:flex">
             <NavLink to="/books" onClick={top("/books")} className={link}>My Books</NavLink>
