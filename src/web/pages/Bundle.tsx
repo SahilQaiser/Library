@@ -7,6 +7,7 @@ import { CoverStack, refFromParam } from "../components/BundleCard";
 import AccessPanel from "../components/AccessPanel";
 import ListPicker from "../components/ListPicker";
 import DownloadZip from "../components/DownloadZip";
+import { ranges, volumeSlots } from "../lib/volumes";
 
 interface Volume extends Book { label: string | null; position: number }
 interface Detail {
@@ -70,6 +71,8 @@ export default function Bundle() {
             </p>
           )}
 
+          <VolumeMap volumes={volumes} q={q} />
+
           <h2 className="mt-8 border-b border-line pb-2 font-serif text-lg font-bold">Volumes</h2>
           <div className="card mt-3 overflow-hidden">
             {volumes.length === 0 && <p className="p-6 text-center text-sm text-muted">No volumes yet. Use “Edit bundle” to add books.</p>}
@@ -102,6 +105,40 @@ export default function Bundle() {
         </div>
       </div>
     </div>
+  );
+}
+
+
+/** Which numbered volumes you have and which are missing from the run. Hidden when the volumes aren't numbered. */
+function VolumeMap({ volumes, q }: { volumes: Volume[]; q: string }) {
+  const m = volumeSlots(volumes);
+  if (!m) return null;
+  const byId = new Map(volumes.map((v) => [v.id, v]));
+  const have = m.slots.length - m.missing.length;
+  return (
+    <section className="mt-6 max-w-prose" aria-label="Volumes you have and are missing">
+      <h2 className="font-serif text-lg font-bold">Volume checklist</h2>
+      <p className="mt-1 text-sm text-muted">
+        {m.missing.length === 0 ? `You have every volume from ${m.slots[0]!.n} to ${m.slots[m.slots.length - 1]!.n}.` : <>You have {have} of {m.slots.length} volumes. Not in the library: <span className="font-medium text-ink">{ranges(m.missing)}</span>.</>}
+        {m.extras > 0 && ` ${m.extras} more ${m.extras === 1 ? "book has" : "books have"} no whole volume number.`}
+      </p>
+      <ul className="mt-3 flex flex-wrap gap-2">
+        {m.slots.map((s) => {
+          const v = s.id ? byId.get(s.id) : undefined;
+          const pct = Math.round((v?.percent ?? 0) * 100);
+          if (!v) return <li key={s.n} className="grid h-10 min-w-10 place-items-center rounded-md border border-dashed border-line px-2 text-sm text-muted" title={`Volume ${s.n}: not in the library`}><span aria-hidden>{s.n}</span><span className="sr-only">Volume {s.n}, missing</span></li>;
+          const state = pct >= 98 ? "finished" : pct > 0 ? `${pct}% read` : "not started";
+          return (
+            <li key={s.n}>
+              <Link to={`/book/${v.id}${q}`} title={`Volume ${s.n}: ${v.title} (${state})`} className={`grid h-10 min-w-10 place-items-center rounded-md border px-2 text-sm font-semibold ${pct >= 98 ? "border-accent bg-accent text-white" : pct > 0 ? "border-accent bg-accent/15 text-ink" : "border-line bg-surface hover:bg-sunken"}`}>
+                <span aria-hidden>{pct >= 98 ? "✓ " : ""}{s.n}</span><span className="sr-only">Volume {s.n}, {state}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-2 text-xs text-muted">Filled = finished, tinted = started, dashed = not in the library. Books you can’t access don’t show here.</p>
+    </section>
   );
 }
 
