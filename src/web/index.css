@@ -26,6 +26,19 @@
   --c-link: #5cc2b8;
   color-scheme: dark;
 }
+/* "Read mode": warm sepia paper, easy on the eyes */
+.read {
+  --c-page: #f1e6cf;
+  --c-surface: #f9f1de;
+  --c-sunken: #e6d8b8;
+  --c-ink: #3b2d1c;
+  --c-muted: #6a5a42;
+  --c-line: #d4c4a0;
+  --c-accent: #3f8a5d;
+  --c-accent-hover: #34744d;
+  --c-link: #0b5a55;
+  color-scheme: light;
+}
 @theme inline {
   --color-page: var(--c-page);
   --color-surface: var(--c-surface);

@@ -1,7 +1,7 @@
 import { useEffect, useState, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../lib/auth";
-import { useDarkMode } from "../lib/theme";
+import { useTheme, type AppTheme } from "../lib/theme";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { lockEnabled, lockNow, removeLock } from "../lib/appLock";
@@ -38,6 +38,11 @@ function Menu({ label, children, align = "right", control, hideOnPhone = false }
 function Ic({ d }: { d: string }) {
   return <svg className="mr-3 inline-block h-5 w-5 align-[-4px] sm:h-4 sm:w-4 sm:align-[-3px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>;
 }
+const THEME_OPTIONS: { id: AppTheme; label: string; d: string }[] = [
+  { id: "light", label: "Light mode", d: "M12 8a4 4 0 100 8 4 4 0 000-8zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4" },
+  { id: "dark", label: "Dark mode", d: "M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" },
+  { id: "read", label: "Read mode (warm sepia)", d: "M2 5h6a4 4 0 014 4v11a3 3 0 00-3-3H2zM22 5h-6a4 4 0 00-4 4v11a3 3 0 013-3h7z" },
+];
 const item = "block w-full px-5 py-3.5 text-left text-base hover:bg-sunken active:bg-sunken sm:px-4 sm:py-2 sm:text-sm";
 const heading = "px-5 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-muted sm:hidden";
 
@@ -46,7 +51,7 @@ export default function Layout() {
   const nav = useNavigate();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
-  const [dark, setDark] = useDarkMode();
+  const [theme, setTheme] = useTheme();
   const online = useOnline();
   const install = useInstall();
   const openReqs = useQuery({ queryKey: ["requests-open"], queryFn: () => api<{ count: number }>("/api/requests/open-count"), enabled: user?.role === "admin" && online, refetchInterval: 120_000 });
@@ -118,7 +123,14 @@ export default function Layout() {
                 )}
               </Menu></div>
             )}
-            <button className="hidden rounded-md px-2.5 py-1.5 text-sm hover:bg-sunken sm:block" onClick={() => setDark(!dark)} aria-label="Toggle dark mode" title={dark ? "Light mode" : "Dark mode"}>{dark ? "☀" : "☾"}</button>
+            <div className="flex overflow-hidden rounded-full border border-line bg-surface" role="group" aria-label="Colour theme">
+              {THEME_OPTIONS.map((o) => (
+                <button key={o.id} type="button" aria-pressed={theme === o.id} aria-label={o.label} title={o.label} onClick={() => setTheme(o.id)}
+                  className={`grid h-8 w-8 place-items-center ${theme === o.id ? "bg-sunken text-ink" : "text-muted hover:text-ink"}`}>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={o.d} /></svg>
+                </button>
+              ))}
+            </div>
             <Menu control={[me, setMe]} hideOnPhone label={
               <>
                 <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-sunken text-xs font-semibold uppercase">{(user?.name || user?.email || "?")[0]}{toApprove > 0 && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-[var(--c-page,white)] sm:hidden" aria-label={`${toApprove} uploads waiting for approval`} />}</span>
@@ -150,7 +162,6 @@ export default function Layout() {
                     </>
                   )}
                   <div className={heading}>Account</div>
-                  <button className={`${item} sm:hidden`} onClick={() => { setDark(!dark); close(); }}><Ic d={dark ? "M12 8a4 4 0 100 8 4 4 0 000-8zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4" : "M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"} />{dark ? "Light mode" : "Dark mode"}</button>
                   {user && lockEnabled(user.id) && <button className={item} onClick={() => { close(); lockNow(); }}><Ic d="M5 11h14v10H5zM8 11V7a4 4 0 018 0v4" />Lock now</button>}
                   <Link to="/settings" className={item} onClick={close}><Ic d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4" />Settings (PIN lock)</Link>
                   <Link to="/sessions" className={item} onClick={close}><Ic d="M2 5h20v12H2zM8 21h8M12 17v4" />Devices &amp; sign-ins</Link>
