@@ -25,6 +25,8 @@ highlights.get("/all", async (c) => {
   const args: unknown[] = [me.id, ...acc.args];
   if (COLORS.includes(color as any)) { where.push("h.color = ?"); args.push(color); }
   if (c.req.query("notes") === "1") where.push("h.note IS NOT NULL");
+  const onlyBook = c.req.query("bookId");
+  if (onlyBook) { where.push("h.book_id = ?"); args.push(onlyBook); }
   if (q) {
     const p = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
     where.push("(h.text LIKE ? ESCAPE '\\' OR h.note LIKE ? ESCAPE '\\' OR b.title LIKE ? ESCAPE '\\')"); args.push(p, p, p);

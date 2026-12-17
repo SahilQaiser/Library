@@ -21,6 +21,8 @@ journal.get("/all", async (c) => {
   const acc = canSeeSql(me, "b");
   const where = ["j.user_id = ?", "b.status = 'ready'", acc.sql];
   const args: unknown[] = [me.id, ...acc.args];
+  const onlyBook = c.req.query("bookId");
+  if (onlyBook) { where.push("j.book_id = ?"); args.push(onlyBook); }
   if (q) {
     const p = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
     where.push("(j.body LIKE ? ESCAPE '\\' OR b.title LIKE ? ESCAPE '\\')"); args.push(p, p);
