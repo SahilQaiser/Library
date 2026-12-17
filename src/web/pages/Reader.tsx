@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StatusIcon } from "../components/StatusIcon";
 import { useFocusTrap } from "../lib/useFocusTrap";
+import { RIcon } from "../components/ReaderIcons";
 import { confirmThen } from "../lib/dialog";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { makeBook } from "../../../vendor/foliate-js/view.js";
@@ -55,6 +56,16 @@ function isRtlBook(bk: any, saved?: string | null): boolean {
   if (lang) return isRtlLanguage(lang);
   const t = bk.metadata?.title;
   return RTL_SCRIPT.test(typeof t === "string" ? t : Object.values(t ?? {}).join(" "));
+}
+
+/** A titled block of settings in the display sheet. */
+function ReaderGroup({ title, line, children }: { title: string; line: string; children: React.ReactNode }) {
+  return (
+    <div role="group" aria-label={title} className="space-y-3 border-t pt-3" style={{ borderColor: `${line}22` }}>
+      <h3 className="text-xs font-bold uppercase tracking-wider opacity-60">{title}</h3>
+      {children}
+    </div>
+  );
 }
 
 export default function Reader() {
@@ -756,26 +767,26 @@ export default function Reader() {
       {state === "ready" && (
         <>
           <button aria-label={rtl ? "Next page" : "Previous page"} onClick={() => viewRef.current?.goLeft()}
-            className="absolute left-1 top-1/2 hidden -translate-y-1/2 rounded-full px-3 py-5 text-2xl opacity-0 transition hover:opacity-70 md:block">‹</button>
+            className="absolute left-1 top-1/2 hidden -translate-y-1/2 rounded-full px-3 py-5 text-2xl opacity-0 transition hover:opacity-70 md:block"><RIcon name="prev" size={28} /></button>
           <button aria-label={rtl ? "Previous page" : "Next page"} onClick={() => viewRef.current?.goRight()}
-            className="absolute right-1 top-1/2 hidden -translate-y-1/2 rounded-full px-3 py-5 text-2xl opacity-0 transition hover:opacity-70 md:block">›</button>
+            className="absolute right-1 top-1/2 hidden -translate-y-1/2 rounded-full px-3 py-5 text-2xl opacity-0 transition hover:opacity-70 md:block"><RIcon name="next" size={28} /></button>
         </>
       )}
 
       {/* top bar */}
       <div ref={topBar} className={`absolute inset-x-0 top-0 z-20 flex items-center gap-1 border-b px-2 py-2 backdrop-blur transition-all duration-200 ${ui ? "translate-y-0 opacity-100" : "pointer-events-none invisible -translate-y-full opacity-0"}`}
            style={{ ...chromeStyle, paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}>
-        <button className={btn} onClick={() => nav(`/book/${id}`)} aria-label="Back to book">←</button>
+        <button className={btn} onClick={() => nav(`/book/${id}`)} aria-label="Back to book" title="Back to the book page"><RIcon name="back" /></button>
         <span dir="auto" className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{title}</span>
-        <button className={`${btn} ${isMarked ? "text-sky-400" : ""}`} onClick={toggleBookmark} disabled={state !== "ready"} aria-label={isMarked ? "Remove bookmark" : "Add bookmark"}>{isMarked ? "★" : "☆"}</button>
-        <button className={btn} onClick={() => { setTab("search"); setPanel("toc"); }} disabled={state !== "ready"} aria-label="Search in book">⌕</button>
-        <button className={btn} onClick={() => { setTab("toc"); setPanel(panel === "toc" ? null : "toc"); }} aria-label="Contents and bookmarks">☰</button>
-        <button className={btn} onClick={() => setPanel(panel === "settings" ? null : "settings")} aria-label="Display settings">Aa</button>
+        <button className={`${btn} ${isMarked ? "text-sky-400" : ""}`} onClick={toggleBookmark} disabled={state !== "ready"} aria-label={isMarked ? "Remove bookmark" : "Add bookmark"}title={isMarked ? "Remove bookmark" : "Add bookmark"}><RIcon name="bookmark" filled={isMarked} /></button>
+        <button className={btn} onClick={() => { setTab("search"); setPanel("toc"); }} disabled={state !== "ready"} aria-label="Search in book" title="Search in book (/)"><RIcon name="search" /></button>
+        <button className={btn} onClick={() => { setTab("toc"); setPanel(panel === "toc" ? null : "toc"); }} aria-label="Contents and bookmarks" title="Contents and bookmarks (T)"><RIcon name="contents" /></button>
+        <button className={btn} onClick={() => setPanel(panel === "settings" ? null : "settings")} aria-label="Display settings" title="Display settings (D)"><span aria-hidden className="font-serif text-[17px] leading-5">A<span className="text-xs">a</span></span></button>
         {user && <button className={btn} onClick={() => {
           if (lockEnabled(user.id)) lockNow();
           else confirmThen("PIN lock isn’t set up on this device yet. Set it up now? You can come back to this page afterwards.", () => nav("/settings"), { confirmLabel: "Set up PIN", danger: false });
         }} aria-label="Lock the app" title="Lock the app. Enter your PIN to carry on reading from this page."><StatusIcon kind="private" size={18} label="" /></button>}
-        {document.fullscreenEnabled && <button className={`${btn} hidden md:block`} onClick={toggleFullscreen} aria-label="Fullscreen">⛶</button>}
+        {document.fullscreenEnabled && <button className={`${btn} hidden md:block`} onClick={toggleFullscreen} aria-label="Fullscreen" title="Fullscreen"><RIcon name="fullscreen" /></button>}
       </div>
 
       {/* bottom bar: seek */}
@@ -786,7 +797,7 @@ export default function Reader() {
           <span className="shrink-0 tabular-nums">{info.page ? `${info.page} · ` : ""}{(shown * 100).toFixed(scrub !== null ? 1 : 0)}%</span>
         </div>
         <div className="flex items-center gap-1">
-          <button className={`${btn} text-lg`} aria-label={rtl ? "Next page" : "Previous page"} onClick={() => viewRef.current?.goLeft()}>‹</button>
+          <button className={`${btn} text-lg`} aria-label={rtl ? "Next page" : "Previous page"} onClick={() => viewRef.current?.goLeft()}><RIcon name="prev" size={22} /></button>
           <div className="relative min-w-0 flex-1">
           {marks.map((m) => (
             <span key={m.id} className="pointer-events-none absolute top-0.5 h-2 w-1 -translate-x-1/2 rounded-sm bg-amber-400" style={{ [rtl ? "right" : "left"]: `calc(8px + (100% - 16px) * ${m.percent})`, ...(rtl ? { transform: "translateX(50%)" } : {}) }} />
@@ -797,7 +808,7 @@ export default function Reader() {
             onChange={(e) => { scrubbing.current = true; setScrub(Number(e.target.value) / 1000); }}
             onPointerUp={commitSeek} onKeyUp={commitSeek} onBlur={commitSeek} onPointerCancel={() => { scrubbing.current = false; setScrub(null); }} />
           </div>
-          <button className={`${btn} text-lg`} aria-label={rtl ? "Previous page" : "Next page"} onClick={() => viewRef.current?.goRight()}>›</button>
+          <button className={`${btn} text-lg`} aria-label={rtl ? "Previous page" : "Next page"} onClick={() => viewRef.current?.goRight()}><RIcon name="next" size={22} /></button>
         </div>
       </div>
 
@@ -873,7 +884,7 @@ export default function Reader() {
             <button data-active-tab={tab === "search" ? "" : undefined} className={`${btn} ${tab === "search" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("search")}>Search</button>
             {<button data-active-tab={tab === "hl" ? "" : undefined} className={`${btn} ${tab === "hl" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("hl")}>Notes{hl.list.length ? ` (${hl.list.length})` : ""}</button>}
           </div>
-          <button className={`${btn} ml-1 shrink-0`} onClick={() => setPanel(null)} aria-label="Close">✕</button>
+          <button className={`${btn} ml-1 shrink-0`} onClick={() => setPanel(null)} aria-label="Close"><RIcon name="close" /></button>
         </div>
         {!!info.pageTotal && (
           <form onSubmit={goPage} className="flex items-center gap-2 border-b px-3 py-2 text-sm" style={{ borderColor: `${t.fg}22` }}>
@@ -889,7 +900,7 @@ export default function Reader() {
             <span aria-hidden>📍</span>
             <button className="min-w-0 flex-1 truncate text-left" onClick={goMarker}>My place · {Math.round(marker.percent * 100)}% · {new Date(marker.createdAt * 1000).toLocaleDateString()}</button>
             <button className="rounded bg-sky-600 px-3 py-1 text-white" onClick={goMarker}>Go</button>
-            <button className="tap rounded px-2 py-1 opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Remove my place marker" onClick={() => { removeMarkerRef.current(); }}>✕</button>
+            <button className="tap rounded px-2 py-1 opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Remove my place marker" onClick={() => { removeMarkerRef.current(); }}><RIcon name="close" /></button>
           </div>
         )}
         <div ref={tocList} className="min-h-0 flex-1 overflow-y-auto py-1">
@@ -931,7 +942,7 @@ export default function Reader() {
                   {h.note && <div className="mt-1 line-clamp-3 text-sm italic opacity-80">{h.note}</div>}
                 </button>
                 <button className="rounded px-2 py-1 text-sm opacity-60 hover:opacity-100" aria-label="Edit highlight" onClick={() => { setPanel(null); hl.setActiveId(h.id); }}>✎</button>
-                <button className="tap rounded px-2 py-1 text-sm opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Delete highlight" onClick={() => hl.remove.mutate(h.id)}>✕</button>
+                <button className="tap rounded px-2 py-1 text-sm opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Delete highlight" onClick={() => hl.remove.mutate(h.id)}><RIcon name="close" /></button>
               </div>
             )) : <p className="p-4 text-sm opacity-60">No highlights yet. Select some text in the book to highlight it or add a note.</p>
           ) : marks.length ? marks.map((m) => (
@@ -943,7 +954,7 @@ export default function Reader() {
                 </div>
                 {m.excerpt && <div className="mt-1 line-clamp-2 text-sm leading-snug">{m.excerpt}</div>}
               </button>
-              <button className="tap rounded px-2 py-1 text-sm opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Delete bookmark" onClick={() => delMark.mutate([m.id])}>✕</button>
+              <button className="tap rounded px-2 py-1 text-sm opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Delete bookmark" onClick={() => delMark.mutate([m.id])}><RIcon name="close" /></button>
             </div>
           )) : <p className="p-4 text-sm opacity-60">No bookmarks yet. Tap ☆ in the top bar to bookmark the current page.</p>}
         </div>
@@ -953,9 +964,9 @@ export default function Reader() {
                style={{ background: t.bg, color: t.fg, borderColor: `${t.fg}22`, paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
         <div className="mb-3 flex items-center justify-between">
           <span className="font-medium">Display</span>
-          <button className={btn} onClick={() => setPanel(null)} aria-label="Close">✕</button>
+          <button className={btn} onClick={() => setPanel(null)} aria-label="Close"><RIcon name="close" /></button>
         </div>
-        <div className="space-y-4 text-sm">
+        <div className="space-y-5 text-sm">
           <div>
             <div className="mb-1.5 opacity-60">Theme</div>
             <div className="grid grid-cols-4 gap-2">
@@ -966,55 +977,10 @@ export default function Reader() {
               ))}
             </div>
           </div>
-
-          <label className="flex items-center justify-between">
-            <span>Auto-hide toolbars</span>
-            <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.autoHide} onChange={(e) => set({ autoHide: e.target.checked })} />
-          </label>
-          <label className="flex items-center justify-between">
-            <span>Show “Mark my place” button</span>
-            <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.markPlace} onChange={(e) => set({ markPlace: e.target.checked })} />
-          </label>
-          {"wakeLock" in navigator && (
-            <label className="flex items-center justify-between">
-              <span>Keep screen on while reading</span>
-              <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.keepAwake} onChange={(e) => set({ keepAwake: e.target.checked })} />
-            </label>
-          )}
-
-          {fixed ? (
-            <>
-              {format === "pdf" && (
-                <div>
-                  <div className="mb-1.5 opacity-60">Page layout</div>
-                  <div className="flex gap-2">
-                    <button className={seg(settings.pdfSpread === "auto")} onClick={() => set({ pdfSpread: "auto" })}>Two pages on wide screens</button>
-                    <button className={seg(settings.pdfSpread === "single")} onClick={() => set({ pdfSpread: "single" })}>Single page</button>
-                  </div>
-                  <div className="mb-1.5 mt-4 opacity-60">Scan clean-up</div>
-                  <div className="flex gap-2">
-                    <button className={seg(settings.pdfTrim)} aria-pressed={settings.pdfTrim} onClick={() => set({ pdfTrim: !settings.pdfTrim })}>Trim dark edges</button>
-                    <button className={seg(settings.pdfContrast)} aria-pressed={settings.pdfContrast} onClick={() => set({ pdfContrast: !settings.pdfContrast })}>Boost contrast</button>
-                  </div>
-                  <p className="mt-1.5 text-xs opacity-60">For photographed or scanned pages. Trim leaves out the dark border; contrast makes small print darker on whiter paper.</p>
-                  <div className="mb-1.5 mt-4 opacity-60">Scans with two pages on each sheet</div>
-                  <div className="flex gap-2">
-                    <button className={seg(!splitOn)} onClick={() => chooseSplit(false)}>Whole sheets</button>
-                    <button className={seg(splitOn)} onClick={() => chooseSplit(true)}>Split into pages</button>
-                  </div>
-                  <p className="mt-1.5 text-xs opacity-60">Cuts each wide sheet in half, {rtl ? "right half first" : "left half first"}. {libTwoPage && splitPref === null ? "Chosen by the library for this book; your choice here overrides it on this device." : "Remembered for this book on this device."}</p>
-                </div>
-              )}
-              <label className="flex items-center justify-between">
-                <span>Page-turn animation{reducedMotion() && <span className="block text-xs opacity-60">Off: your device asks for less motion</span>}</span>
-                <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.animated} onChange={(e) => set({ animated: e.target.checked })} />
-              </label>
-              <p className="opacity-60">PDFs and comics keep their original layout, so font and spacing options don't apply.</p>
-            </>
-          ) : (
-            <>
+          {!fixed && (
+            <ReaderGroup title="Text" line={t.fg}>
               <div>
-                <div className="mb-1.5 flex justify-between opacity-60"><span>Text size</span><span>{settings.size}%</span></div>
+                <div className="mb-1.5 flex justify-between opacity-60"><span>Text size</span><span aria-live="polite">{settings.size}%</span></div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs">A</span>
                   <input type="range" min={70} max={250} step={5} value={settings.size} onChange={(e) => set({ size: Number(e.target.value) })} className="min-w-0 flex-1 accent-sky-500" />
@@ -1033,6 +999,15 @@ export default function Reader() {
                 <div className="mb-1.5 flex justify-between opacity-60"><span>Line spacing</span><span>{settings.lineHeight.toFixed(1)}</span></div>
                 <input type="range" min={1.2} max={2.2} step={0.1} value={settings.lineHeight} onChange={(e) => set({ lineHeight: Number(e.target.value) })} className="w-full accent-sky-500" />
               </div>
+              <label className="flex items-center justify-between">
+                <span>Justify text</span>
+                <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.justify} onChange={(e) => set({ justify: e.target.checked })} />
+              </label>
+            </ReaderGroup>
+          )}
+          <ReaderGroup title={fixed ? "Pages" : "Page layout"} line={t.fg}>
+            {!fixed && (
+              <>
               <div>
                 <div className="mb-1.5 opacity-60">Margins</div>
                 <div className="flex gap-2">
@@ -1048,17 +1023,54 @@ export default function Reader() {
                   <button className={seg(settings.flow === "scrolled")} onClick={() => set({ flow: "scrolled" })}>Scroll</button>
                 </div>
               </div>
-              <label className="flex items-center justify-between">
-                <span>Justify text</span>
-                <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.justify} onChange={(e) => set({ justify: e.target.checked })} />
-              </label>
+              </>
+            )}
               <label className="flex items-center justify-between">
                 <span>Page-turn animation{reducedMotion() && <span className="block text-xs opacity-60">Off: your device asks for less motion</span>}</span>
                 <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.animated} onChange={(e) => set({ animated: e.target.checked })} />
               </label>
-              <button className="w-full rounded-md border border-current/20 py-2 opacity-70" onClick={() => setSettings(DEFAULTS)}>Reset to defaults</button>
-            </>
+          </ReaderGroup>
+          {fixed && format === "pdf" && (
+            <ReaderGroup title="Scans and PDFs" line={t.fg}>
+                <div>
+                  <div className="mb-1.5 opacity-60">Pages on screen</div>
+                  <div className="flex gap-2">
+                    <button className={seg(settings.pdfSpread === "auto")} onClick={() => set({ pdfSpread: "auto" })}>Two pages on wide screens</button>
+                    <button className={seg(settings.pdfSpread === "single")} onClick={() => set({ pdfSpread: "single" })}>Single page</button>
+                  </div>
+                  <div className="mb-1.5 mt-4 opacity-60">Scan clean-up</div>
+                  <div className="flex gap-2">
+                    <button className={seg(settings.pdfTrim)} aria-pressed={settings.pdfTrim} onClick={() => set({ pdfTrim: !settings.pdfTrim })}>Trim dark edges</button>
+                    <button className={seg(settings.pdfContrast)} aria-pressed={settings.pdfContrast} onClick={() => set({ pdfContrast: !settings.pdfContrast })}>Boost contrast</button>
+                  </div>
+                  <p className="mt-1.5 text-xs opacity-60">For photographed or scanned pages. Trim leaves out the dark border; contrast makes small print darker on whiter paper.</p>
+                  <div className="mb-1.5 mt-4 opacity-60">Scans with two pages on each sheet</div>
+                  <div className="flex gap-2">
+                    <button className={seg(!splitOn)} onClick={() => chooseSplit(false)}>Whole sheets</button>
+                    <button className={seg(splitOn)} onClick={() => chooseSplit(true)}>Split into pages</button>
+                  </div>
+                  <p className="mt-1.5 text-xs opacity-60">Cuts each wide sheet in half, {rtl ? "right half first" : "left half first"}. {libTwoPage && splitPref === null ? "Chosen by the library for this book; your choice here overrides it on this device." : "Remembered for this book on this device."}</p>
+                </div>
+            </ReaderGroup>
           )}
+          <ReaderGroup title="While reading" line={t.fg}>
+          <label className="flex items-center justify-between">
+            <span>Auto-hide toolbars</span>
+            <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.autoHide} onChange={(e) => set({ autoHide: e.target.checked })} />
+          </label>
+          <label className="flex items-center justify-between">
+            <span>Show “Mark my place” button</span>
+            <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.markPlace} onChange={(e) => set({ markPlace: e.target.checked })} />
+          </label>
+          {"wakeLock" in navigator && (
+            <label className="flex items-center justify-between">
+              <span>Keep screen on while reading</span>
+              <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.keepAwake} onChange={(e) => set({ keepAwake: e.target.checked })} />
+            </label>
+          )}
+          </ReaderGroup>
+          {fixed ? <p className="text-xs opacity-60">PDFs and comics keep their original layout, so font and spacing options don't apply.</p>
+            : <button className="w-full rounded-md border border-current/20 py-2 opacity-70" onClick={() => setSettings(DEFAULTS)}>Reset to defaults</button>}
           <p className="hidden text-xs opacity-60 md:block">Keys: ← → turn pages · T contents · / search · D display · M toolbars · Esc close</p>
         </div>
       </section>
