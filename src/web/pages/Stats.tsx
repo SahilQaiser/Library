@@ -198,6 +198,7 @@ export default function Stats() {
       {(metric === "words" || metric === "sentences") && (
         <p className="-mt-3 text-xs text-muted">Counted from the text on the pages you turn to, starting from when this was added. Scanned PDFs have no text, so they only count pages.</p>
       )}
+      {metric !== "seconds" && <p className="-mt-3 text-xs text-muted">Streaks, your reading goal and the monthly challenge always go by time spent reading, whichever measure you pick here.</p>}
       {metric === "pages" && <p className="-mt-3 text-xs text-muted">New pages you reached by turning forward. Jumping around and re-reading the same page in one sitting don’t add to it.</p>}
 
       <Link to="/year" className="card flex items-center justify-between gap-3 px-4 py-3 hover:bg-sunken"><span><span className="block font-medium">Your {new Date().getFullYear()} in reading</span><span className="block text-xs text-muted">A look back at the year, with a picture you can save.</span></span><span aria-hidden>→</span></Link>
@@ -207,16 +208,24 @@ export default function Stats() {
         <div className="card px-6 py-12 text-center text-muted">Nothing yet. <Link to="/books" className="text-link hover:underline">Open a book</Link> and your reading time will build up here.</div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Tile label="Today" value={fmt(m.today)} note={unit.unit || undefined} />
-            <Tile label="Last 7 days" value={fmt(m.week)} note={unit.unit || undefined} />
-            <Tile label="Last 30 days" value={fmt(m.month)} note={unit.unit || undefined} />
-            <Tile label="All time" value={fmt(allTime)} note={d.activeDays ? `${unit.unit ? unit.unit + " · " : ""}${d.activeDays} reading day${d.activeDays === 1 ? "" : "s"}` : unit.unit || undefined} />
-            <Tile label="Current streak" value={`${m.cur} day${m.cur === 1 ? "" : "s"}`} note={m.cur ? "in a row" : "read for a minute today to start one"} />
-            <Tile label="Longest streak" value={`${m.best} day${m.best === 1 ? "" : "s"}`} />
-            <Tile label="Finished this year" value={String(d.finished.thisYear)} note={`${d.finished.total} in total`} />
-            <Tile label="Average per reading day" value={fmt(avg)} note={unit.unit || undefined} />
-          </div>
+          <section aria-labelledby="tiles-read">
+            <h2 id="tiles-read" className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">{metric === "seconds" ? "Time read" : `${unit.label} read`}</h2>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Tile label="Today" value={fmt(m.today)} note={unit.unit || undefined} />
+              <Tile label="Last 7 days" value={fmt(m.week)} note={unit.unit || undefined} />
+              <Tile label="Last 30 days" value={fmt(m.month)} note={unit.unit || undefined} />
+              <Tile label="All time" value={fmt(allTime)} note={d.activeDays ? `${unit.unit ? unit.unit + " · " : ""}${d.activeDays} reading day${d.activeDays === 1 ? "" : "s"}` : unit.unit || undefined} />
+            </div>
+          </section>
+          <section aria-labelledby="tiles-habits">
+            <h2 id="tiles-habits" className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">Habits and books</h2>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Tile label="Current streak" value={`${m.cur} day${m.cur === 1 ? "" : "s"}`} note={m.cur ? "in a row" : "read for a minute today to start one"} />
+              <Tile label="Longest streak" value={`${m.best} day${m.best === 1 ? "" : "s"}`} />
+              <Tile label="Finished this year" value={String(d.finished.thisYear)} note={`${d.finished.total} in total`} />
+              <Tile label="Average per reading day" value={fmt(avg)} note={unit.unit || undefined} />
+            </div>
+          </section>
 
           <section className="card p-4">
             <h2 className="font-serif text-lg font-bold">Last 30 days</h2>
@@ -230,6 +239,10 @@ export default function Stats() {
                 const n = m.bars.length, at = hover ?? n - 1;
                 setHover(e.key === "Home" ? 0 : e.key === "End" ? n - 1 : Math.max(0, Math.min(n - 1, at + (e.key === "ArrowRight" ? 1 : -1))));
               }}>
+              {/* the scale: top of the chart and a dashed line halfway */}
+              <div aria-hidden className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-line" />
+              <span aria-hidden className="pointer-events-none absolute left-0 top-0 z-10 rounded bg-surface/85 px-1 text-xs tabular-nums text-muted">{fmt(m.max)}{metric !== "seconds" ? ` ${unit.unit}` : ""}</span>
+              <span aria-hidden className="pointer-events-none absolute left-0 top-1/2 z-10 -translate-y-1/2 rounded bg-surface/85 px-1 text-xs tabular-nums text-muted">{fmt(m.max / 2)}</span>
               {m.bars.map((b, i) => (
                 <div key={i} className="relative flex h-full min-w-0 flex-1 items-end" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onClick={() => setHover(hover === i ? null : i)}>
                   <div className={`w-full rounded-t-[3px] ${hover === i ? "bg-accent-hover" : "bg-accent"}`} style={{ height: `${b.v ? Math.max(3, (b.v / m.max) * 100) : 0}%` }} />
@@ -271,7 +284,7 @@ export default function Stats() {
           )}
 
           <button className="text-sm text-red-700 hover:underline dark:text-red-400" disabled={clear.isPending}
-            onClick={() => confirmThen("Delete your reading time history? Your books and progress are kept.", () => clear.mutate())}>Clear my reading stats</button>
+            onClick={() => confirmThen("Delete all your reading history?\n\nThis erases the time, pages and words recorded for every day. Your streaks, challenge results, Reading DNA and the badges that count reading time will start again from zero. It can’t be undone.\n\nYour books, reading positions, bookmarks, highlights and finished books are kept.", () => clear.mutate(), { confirmLabel: "Delete my history" })}>Clear my reading stats</button>
         </>
       )}
     </div>
