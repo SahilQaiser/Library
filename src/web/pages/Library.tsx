@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { openSearchAll } from "../lib/searchAll";
+import { CoverGridSkeleton, RowsSkeleton, EmptyState } from "../components/Skeleton";
 import { confirmThen, askPrompt } from "../lib/dialog";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -491,7 +493,8 @@ export default function Library() {
           </div>
 
           {shelf.kind === "all" && !q && (all.data?.books.length ?? 0) >= 1000 && <p className="mb-4 text-sm text-muted">Showing the first 1,000 books. Use search to find the others.</p>}
-          {loading ? <p className="text-muted">Loading…</p>
+          {q && !loading && !!items?.length && <p className="mb-4 text-sm text-muted">Books matching “{q}”. <button type="button" className="text-link hover:underline" onClick={() => openSearchAll(q)}>Search notes, lists and pages too</button></p>}
+          {loading ? (view === "grid" ? <CoverGridSkeleton count={10} className={grid} /> : <RowsSkeleton rows={8} cover />)
             : items?.length ? (
               view === "grid"
                 ? <div className={grid}>{shown!.map((i) => (i.type === "book" ? <BookCard key={i.book.id} book={i.book} pick={pickFor(i.book)} /> : <BundleCard key={i.entry.ref} entry={i.entry} shown={shownOf(i.entry)} />))}</div>
@@ -503,15 +506,16 @@ export default function Library() {
                 <button className="btn mt-5" onClick={() => void source.refetch()}>Try again</button>
               </div>
             ) : (
-              <div className="card px-6 py-14 text-center text-muted sm:p-10">
-                {q ? <>No books match your search. <Link to={`/requests?title=${encodeURIComponent(q)}`} className="font-medium text-link hover:underline">Request “{q}”</Link></>
-                  : shelf.kind === "reading" ? "Nothing in progress. Open a book and it will show up here."
-                  : shelf.kind === "read" ? "Books you finish will appear here."
-                  : wantMode ? "Nothing here yet. Tap “Want to Read” on a book to save it for later."
-                  : shelf.kind === "list" && one.isError ? "This list isn’t available. It may have been made private or deleted."
-                  : shelf.kind === "list" ? (current && !current.mine && !current.canEdit ? "This list is empty." : "This list is empty. Use the ＋ on any book to add it.")
-                  : "The library is empty. An admin can add books from the Admin menu."}
-              </div>
+              q ? <EmptyState title={`No books match “${q}”`} hint="Check the spelling, or try the title or author only." actions={[
+                  { label: "Search notes, lists and pages too", onClick: () => openSearchAll(q), primary: true },
+                  { label: `Request “${q}”`, to: `/requests?title=${encodeURIComponent(q)}` },
+                ]} />
+              : shelf.kind === "reading" ? <EmptyState title="Nothing in progress" hint="Open a book and it will show up here." actions={[{ label: "Browse all books", to: "/books", primary: true }]} />
+              : shelf.kind === "read" ? <EmptyState title="No finished books yet" hint="Books you finish will appear here. Read one in the past? Use “Mark as read” on its page." actions={[{ label: "Browse all books", to: "/books", primary: true }]} />
+              : wantMode ? <EmptyState title="Your Want to read shelf is empty" hint="Tap “Want to Read” on any book to save it for later." actions={[{ label: "Browse all books", to: "/books", primary: true }]} />
+              : shelf.kind === "list" && one.isError ? <EmptyState title="This list isn’t available" hint="It may have been made private or deleted." actions={[{ label: "Back to all books", to: "/books" }]} />
+              : shelf.kind === "list" ? <EmptyState title="This list is empty" hint={current && !current.mine && !current.canEdit ? undefined : "Use the ＋ on any book to add it."} actions={[{ label: "Browse all books", to: "/books" }]} />
+              : <EmptyState title="The library is empty" hint={user?.role === "admin" ? "Add the first books to get started." : "Books will show up here once an admin adds them."} actions={user?.canUpload ? [{ label: "Upload books", to: "/upload", primary: true }] : undefined} />
             )}
           {!loading && items && pages > 1 && (
             <nav aria-label="Pages" className="mt-8 flex flex-wrap items-center justify-center gap-1.5 text-sm">

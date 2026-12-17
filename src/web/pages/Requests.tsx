@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { RowsSkeleton } from "../components/Skeleton";
 import { confirmThen, askPrompt } from "../lib/dialog";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -72,7 +73,7 @@ export default function Requests() {
             </div>
           )}
         </div>
-        {list.isLoading ? <p className="text-muted">Loading…</p> : rows.length === 0 ? <p className="text-sm text-muted">No requests yet.</p> : (
+        {list.isLoading ? <RowsSkeleton cover={false} /> : rows.length === 0 ? <p className="text-sm text-muted">No requests yet.</p> : (
           <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
             {rows.map((r) => (
               <li key={r.id} className="space-y-2 p-3 text-sm">

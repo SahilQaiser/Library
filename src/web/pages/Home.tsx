@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { BlockSkeleton, RowsSkeleton, CoverGridSkeleton } from "../components/Skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { flushReadingTime } from "../lib/readingTime";
@@ -17,7 +18,7 @@ type Daily = { highlight: (Highlight & { bookTitle: string; bookAuthors: string[
 
 function Streak() {
   const q = useStats();
-  if (q.isLoading) return <div className="card p-5 text-muted">Loading…</div>;
+  if (q.isLoading) return <BlockSkeleton />;
   if (q.isError || !q.data) return <div className="card p-5 text-sm text-muted" role="alert">Couldn’t load your streak. Check your connection.</div>;
   const secs = new Map(q.data.days.map((d) => [d.day, d.seconds]));
   const active = (d: Date) => (secs.get(keyOf(d)) ?? 0) >= MIN_ACTIVE;
@@ -68,7 +69,7 @@ function GoalRing() {
         <h2 className="text-sm font-semibold text-muted">Your {year} goal</h2>
         {!goal.isLoading && <Link to="/stats" className="text-sm text-link hover:underline">{g?.books || g?.dailyMinutes ? "Change" : "Set a goal"}</Link>}
       </div>
-      {(goal.isLoading || stats.isLoading) && <p className="mt-3 text-muted">Loading…</p>}
+      {(goal.isLoading || stats.isLoading) && <div className="mt-3"><BlockSkeleton className="h-16 !border-0" /></div>}
       {(goal.isError || stats.isError) && <p role="alert" className="mt-3 text-sm text-muted">Couldn’t load your goal. Check your connection.</p>}
       {g && stats.data && !g.books && !g.dailyMinutes && <p className="mt-3 text-sm text-muted">Pick a number of books to finish this year, or minutes to read each day, and see how you’re doing.</p>}
       {g && stats.data && (!!g.books || !!g.dailyMinutes) && (
@@ -103,7 +104,7 @@ function HighlightOfTheDay() {
   return (
     <div className="card overflow-hidden">
       <h2 className="px-5 pt-5 text-sm font-semibold text-muted">Highlight of the day</h2>
-      {q.isLoading && <p className="p-5 text-muted">Loading…</p>}
+      {q.isLoading && <div className="p-4"><RowsSkeleton rows={3} card={false} /></div>}
       {q.isError && <p role="alert" className="p-5 text-sm text-muted">Couldn’t load a highlight. Check your connection.</p>}
       {q.data && !h && <p className="p-5 text-sm text-muted">Highlights you make while reading will show up here, one a day. Select some text in a book to start.</p>}
       {h && (
@@ -146,7 +147,7 @@ function MonthlyChallenge() {
     <div className="card p-5">
       <h2 className="text-sm font-semibold text-muted">{now.toLocaleDateString(undefined, { month: "long" })} challenge</h2>
       <p className="mt-2 font-serif text-xl font-bold">{c.title}</p>
-      {loading && <p className="mt-3 text-muted">Loading…</p>}
+      {loading && <div className="mt-3"><BlockSkeleton className="h-16 !border-0" /></div>}
       {failed && <p role="alert" className="mt-3 text-sm text-muted">Couldn’t load your progress. Check your connection.</p>}
       {!loading && !failed && (
         <>
@@ -238,7 +239,7 @@ function Discover() {
         <h2 className="font-serif text-lg font-bold">Discover something new</h2>
         <button className="text-sm text-link hover:underline disabled:opacity-50" disabled={q.isFetching} onClick={() => void q.refetch()}>{q.isFetching ? "Shuffling…" : "Shuffle"}</button>
       </div>
-      {q.isLoading && <p className="text-muted">Loading…</p>}
+      {q.isLoading && <CoverGridSkeleton count={5} className="grid grid-cols-3 gap-4 sm:grid-cols-5" />}
       {q.isError && <p role="alert" className="text-sm text-muted">Couldn’t load suggestions. Check your connection.</p>}
       <div className="-mx-5 flex gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:px-0">
         {books.map((b) => <div key={b.id} className="w-32 shrink-0 sm:w-36"><BookCard book={b} /></div>)}

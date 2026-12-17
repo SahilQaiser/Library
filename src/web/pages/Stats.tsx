@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { RowsSkeleton } from "../components/Skeleton";
 import { confirmThen } from "../lib/dialog";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -161,7 +162,7 @@ export default function Stats() {
     return { todaySeconds, last7, today: sum(1), week: sum(7), month: sum(30), cur, best, bars, max: Math.max(metric === "seconds" ? 60 : 10, ...bars.map((b) => b.v)) };
   }, [q.data, metric]);
 
-  if (q.isLoading) return <p className="text-muted">Loading…</p>;
+  if (q.isLoading) return <RowsSkeleton cover={false} />;
   if (q.isError || !q.data) return <p role="alert" className="text-muted">Couldn’t load your stats. Check your connection and try again.</p>;
   const d = q.data;
   const empty = d.totalSeconds === 0 && d.finished.total === 0;

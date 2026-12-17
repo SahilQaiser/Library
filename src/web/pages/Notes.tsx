@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { RowsSkeleton } from "../components/Skeleton";
 import { Link, useSearchParams } from "react-router-dom";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -56,7 +57,7 @@ export default function Notes() {
         ))}
       </div>
 
-      {list.isLoading && <p className="text-muted">Loading…</p>}
+      {list.isLoading && <RowsSkeleton cover={false} />}
       {list.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load your notes. Check your connection.</p>}
       {!list.isLoading && !list.isError && items.length === 0 && (
         <div className="card px-6 py-12 text-center text-muted">
@@ -82,7 +83,7 @@ export default function Notes() {
       )}
       {tab === "journal" && (
         <>
-          {jlist.isLoading && <p className="text-muted">Loading…</p>}
+          {jlist.isLoading && <RowsSkeleton cover={false} />}
           {jlist.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load your journal. Check your connection.</p>}
           {!jlist.isLoading && !jlist.isError && entries.length === 0 && (
             <div className="card px-6 py-12 text-center text-muted">{term ? "Nothing matches." : "No journal entries yet. Open a book and write one under “Reading journal”."}</div>

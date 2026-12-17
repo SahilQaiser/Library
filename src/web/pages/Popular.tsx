@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { RowsSkeleton } from "../components/Skeleton";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -15,7 +16,7 @@ const PERIODS = [["7", "7 days"], ["30", "30 days"], ["90", "90 days"], ["all", 
 export default function Popular() {
   const [days, setDays] = useState("30");
   const q = useQuery({ queryKey: ["popular", days], queryFn: () => api<Data>(`/api/admin/popular?days=${days}`), placeholderData: (p) => p });
-  if (q.isLoading) return <p className="text-muted">Loading…</p>;
+  if (q.isLoading) return <RowsSkeleton cover={false} />;
   if (q.isError || !q.data) return <p role="alert" className="text-red-700 dark:text-red-400">Couldn’t load this: {(q.error as Error)?.message}</p>;
   const d = q.data;
   const tile = (label: string, value: string) => <div className="card p-4"><div className="text-xs font-medium uppercase tracking-wide text-muted">{label}</div><div className="mt-1 font-serif text-2xl font-bold tabular-nums">{value}</div></div>;

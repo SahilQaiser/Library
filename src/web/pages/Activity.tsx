@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { RowsSkeleton } from "../components/Skeleton";
 import { Link } from "react-router-dom";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -75,7 +76,7 @@ function Changes() {
           {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </div>
-      {q.isLoading ? <p className="text-muted">Loading…</p> : q.isError ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load the activity.</p>
+      {q.isLoading ? <RowsSkeleton cover={false} /> : q.isError ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load the activity.</p>
         : rows.length === 0 ? <div className="card px-6 py-12 text-center text-muted">Nothing recorded yet. Changes made from now on will show up here.</div>
         : <Grouped rows={rows} render={(e) => (
             <p>
@@ -97,7 +98,7 @@ function SignIns() {
   const rows = q.data?.pages.flatMap((p) => p.entries) ?? [];
   return (
     <>
-      {q.isLoading ? <p className="text-muted">Loading…</p> : q.isError ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load sign-ins.</p>
+      {q.isLoading ? <RowsSkeleton cover={false} /> : q.isError ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load sign-ins.</p>
         : rows.length === 0 ? <div className="card px-6 py-12 text-center text-muted">No sign-ins recorded yet.</div>
         : <Grouped rows={rows} render={(s) => (
             <p>

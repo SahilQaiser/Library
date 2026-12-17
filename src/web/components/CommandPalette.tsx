@@ -21,11 +21,11 @@ const PAGES: { label: string; to: string; admin?: boolean; uploader?: boolean }[
 ];
 
 /** Ctrl/⌘ + K: jump to a book, list, highlight or page from anywhere. */
-export default function CommandPalette({ onClose }: { onClose: () => void }) {
+export default function CommandPalette({ onClose, initial = "" }: { onClose: () => void; initial?: string }) {
   const nav = useNavigate();
   const { user } = useAuth();
-  const [text, setText] = useState("");
-  const [term, setTerm] = useState("");
+  const [text, setText] = useState(initial);
+  const [term, setTerm] = useState(initial.trim());
   const [at, setAt] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
   useEffect(() => { const h = window.setTimeout(() => setTerm(text.trim()), 200); return () => clearTimeout(h); }, [text]);

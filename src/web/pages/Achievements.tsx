@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { RowsSkeleton } from "../components/Skeleton";
 import { useStats } from "../lib/useStats";
 import { achievements, earnedTiers, totalTiers } from "../lib/achievements";
 import { useChallengeMonths } from "../lib/challenges";
@@ -8,7 +9,7 @@ import ReadingDna from "../components/ReadingDna";
 export default function Achievements() {
   const q = useStats();
   const months = useChallengeMonths(12);
-  if (q.isLoading) return <p className="text-muted">Loading…</p>;
+  if (q.isLoading) return <RowsSkeleton cover={false} />;
   if (q.isError || !q.data) return <p role="alert" className="text-muted">Couldn’t load your achievements. Check your connection and try again.</p>;
   const list = achievements(q.data, months.rows?.filter((r) => r.done).length ?? 0);
   return (

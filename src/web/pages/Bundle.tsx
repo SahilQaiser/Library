@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { RowsSkeleton } from "../components/Skeleton";
 import { confirmThen } from "../lib/dialog";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,7 +29,7 @@ export default function Bundle() {
     queryKey: ["bundle", ref], queryFn: () => api<Detail>(`/api/bundles/${encodeURIComponent(ref)}`), retry: false,
   });
 
-  if (isLoading) return <p className="text-muted">Loading…</p>;
+  if (isLoading) return <RowsSkeleton cover={false} />;
   if (isError || !data) return <p className="text-muted">This bundle isn’t available. <Link to="/books" className="link">Back to library</Link></p>;
   const { bundle, volumes, progress } = data;
   const q = `?bundle=${encodeURIComponent(bundle.ref)}`;

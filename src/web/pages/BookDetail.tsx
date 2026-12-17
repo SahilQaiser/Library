@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PageSkeleton } from "../components/Skeleton";
 import { confirmThen } from "../lib/dialog";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -80,7 +81,7 @@ export default function BookDetail() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["books"] }); qc.invalidateQueries({ queryKey: ["progress"] }); qc.invalidateQueries({ queryKey: ["bundles"] }); nav("/books"); },
   });
 
-  if (isLoading) return <p className="text-muted">Loading…</p>;
+  if (isLoading) return <PageSkeleton />;
   const b = data?.book;
   if (!b) return <p className="text-muted">Book not found. <Link to="/books" className="link">Back to library</Link></p>;
   const pct = prog.data?.progress ? Math.round(prog.data.progress.percent * 100) : 0;

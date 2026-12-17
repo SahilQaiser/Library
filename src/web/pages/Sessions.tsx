@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { RowsSkeleton } from "../components/Skeleton";
 import { confirmThen } from "../lib/dialog";
 import { useState } from "react";
 import { api } from "../lib/api";
@@ -39,7 +40,7 @@ export default function Sessions() {
         <p className="mt-1 text-sm text-muted">Everywhere your account is signed in. If you don’t recognise one, sign it out and change your password. The place is a rough guess from the network, not an exact address.</p>
       </div>
       {msg && <p role="status" className={`rounded-lg p-3 text-sm ${msg.ok ? "bg-green-500/10 text-green-800 dark:text-green-300" : "bg-red-500/10 text-red-800 dark:text-red-300"}`}>{msg.text}</p>}
-      {q.isLoading && <p className="text-muted">Loading…</p>}
+      {q.isLoading && <RowsSkeleton cover={false} />}
       {q.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load your devices. Check your connection.</p>}
       <ul className="space-y-3">
         {list.map((s) => (

@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { RowsSkeleton } from "../components/Skeleton";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { api, type Book } from "../lib/api";
 import Cover from "../components/Cover";
@@ -29,7 +30,7 @@ export default function Offline() {
         {!online && <p className="mt-2 text-sm text-amber-700 dark:text-amber-400">You’re offline. Everything below still works.</p>}
         {usage.data && <p className="mt-1 text-xs text-muted">This site uses {size(usage.data.used)} of the {size(usage.data.quota)} your browser allows.</p>}
       </div>
-      {saved.loading ? <p className="text-muted">Loading…</p> : rows.length === 0 ? (
+      {saved.loading ? <RowsSkeleton cover /> : rows.length === 0 ? (
         <p className="text-muted">Nothing saved yet. Open a book and tap “Save for offline”.</p>
       ) : (
         <ul className="divide-y divide-line rounded-lg border border-line bg-surface">

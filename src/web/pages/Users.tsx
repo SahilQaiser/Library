@@ -1,4 +1,5 @@
 import { Fragment, useState, type FormEvent } from "react";
+import { RowsSkeleton } from "../components/Skeleton";
 import { confirmThen } from "../lib/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -114,7 +115,7 @@ export default function Users() {
       )}
       {error && <p role="alert" className="rounded-lg bg-red-500/10 p-3 text-sm text-red-800 dark:text-red-300">{error}</p>}
       {(users.data?.users.length ?? 0) > 6 && <input className="input sm:max-w-xs" type="search" placeholder="Find a user" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Find a user" />}
-      {users.isLoading && <p className="text-muted">Loading…</p>}
+      {users.isLoading && <RowsSkeleton cover={false} />}
       {!users.isLoading && !list.length && <p className="text-muted">No users match.</p>}
 
       {/* phones: one card per person */}

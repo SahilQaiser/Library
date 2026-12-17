@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { RowsSkeleton } from "./Skeleton";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import Sheet from "./Sheet";
@@ -24,7 +25,7 @@ export default function ListPeople({ listId, listName, onClose }: { listId: stri
     <Sheet title={`Share “${listName}”`} onClose={onClose}>
       <p className="mb-3 text-sm text-muted">The people you tick can open this list and add or remove books. Books they aren’t allowed to see stay hidden from them.</p>
       <input className="input mb-2" placeholder="Find a member…" value={find} onChange={(e) => setFind(e.target.value)} aria-label="Find a member" />
-      {isLoading && <p className="text-sm text-muted">Loading…</p>}
+      {isLoading && <RowsSkeleton rows={3} />}
       <div className="max-h-[50dvh] overflow-y-auto">
         {shown.map((m) => (
           <label key={m.id} className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-3 hover:bg-sunken sm:py-2">

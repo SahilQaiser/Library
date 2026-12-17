@@ -9,6 +9,7 @@ import { useOnline } from "../lib/offline";
 import SecurityAlerts from "./SecurityAlerts";
 import InstallPrompt from "./InstallPrompt";
 import CommandPalette from "./CommandPalette";
+import { OPEN_SEARCH_ALL } from "../lib/searchAll";
 import { Ic, item } from "./NavIcon";
 import AccountItems from "./AccountItems";
 import { ADMIN_LINKS } from "../lib/nav";
@@ -61,9 +62,10 @@ export default function Layout() {
   const toApprove = approvalsQ.data?.count ?? 0;
   // opened with no network: land on the saved books rather than a library that can't load
   useEffect(() => { if (!navigator.onLine && pathname === "/") nav("/offline", { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const [palette, setPalette] = useState(false);
+  const [palette, setPalette] = useState<string | null>(null); // null = closed; a string = open, with that text typed in
+  useEffect(() => { const on = (e: Event) => setPalette((e as CustomEvent<string>).detail ?? ""); window.addEventListener(OPEN_SEARCH_ALL, on); return () => window.removeEventListener(OPEN_SEARCH_ALL, on); }, []);
   useEffect(() => { // Ctrl/⌘ + K opens the quick search from anywhere
-    const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((v) => !v); } };
+    const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((v) => (v === null ? "" : null)); } };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, []);
@@ -90,7 +92,7 @@ export default function Layout() {
 
   return (
     <div className="flex min-h-dvh flex-col pb-[calc(3.75rem+env(safe-area-inset-bottom))] sm:pb-0">
-      {palette && <CommandPalette onClose={() => setPalette(false)} />}
+      {palette !== null && <CommandPalette initial={palette} onClose={() => setPalette(null)} />}
       <header className="sticky top-0 z-40 border-b border-line bg-page">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-3 sm:gap-4 sm:px-4 sm:py-2.5">
           <Link to="/" onClick={top("/")} className="flex min-w-0 shrink items-center gap-2 font-serif text-xl font-bold tracking-tight sm:shrink-0" title={libraryName || undefined}>
@@ -103,8 +105,8 @@ export default function Layout() {
           </nav>
           <div className="relative hidden min-w-0 flex-1 sm:block sm:max-w-md sm:flex-none sm:basis-96">
             <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted">⌕</span>
-            <input className="input !rounded-full !py-2 !pl-9 text-sm sm:!py-1.5 sm:!pl-8 sm:!pr-14" type="search" placeholder="Search title, author, series" value={q} onChange={(e) => search(e.target.value)} aria-label="Search books" />
-            <button type="button" className="absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-line px-1.5 py-0.5 text-xs text-muted hover:bg-sunken sm:block" onClick={() => setPalette(true)} title="Quick search across books, lists, highlights, journal and pages" aria-label="Open quick search"><kbd className="font-sans">{isMac ? "⌘" : "Ctrl"} K</kbd></button>
+            <input className="input !rounded-full !py-2 !pl-9 text-sm sm:!py-1.5 sm:!pl-8 sm:!pr-14" type="search" placeholder="Search books by title, author, series" value={q} onChange={(e) => search(e.target.value)} aria-label="Search books" />
+            <button type="button" className="absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-line px-1.5 py-0.5 text-xs text-muted hover:bg-sunken sm:block" onClick={() => setPalette("")} title="Search everything: books, lists, highlights, journal and pages" aria-label="Open quick search"><kbd className="font-sans">{isMac ? "⌘" : "Ctrl"} K</kbd></button>
           </div>
           <div className="ml-auto flex items-center gap-1">
             {user?.role === "admin" && (
@@ -160,7 +162,7 @@ export default function Layout() {
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={t.d} /></svg>{t.label}
           </Link>
         ))}
-        <button className="flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-xs text-muted" onClick={() => { setPalette(true); }} aria-label="Search books, lists, highlights, journal and pages">
+        <button className="flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-xs text-muted" onClick={() => setPalette("")} aria-label="Search books, lists, highlights, journal and pages">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>Search
         </button>
         <Link to="/me" onClick={top("/me")} aria-current={onMe ? "page" : undefined} className={`relative flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-xs ${onMe ? "font-semibold text-accent" : "text-muted"}`}>

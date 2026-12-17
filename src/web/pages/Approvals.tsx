@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { RowsSkeleton } from "../components/Skeleton";
 import { confirmThen } from "../lib/dialog";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -36,7 +37,7 @@ export default function Approvals() {
         <p className="mt-1 text-sm text-muted">Books added by people who aren’t admins. Until you approve one, only you and the person who uploaded it can see it. Open a book to check it first.</p>
       </div>
       {msg && <p role="status" className={`rounded-lg p-3 text-sm ${msg.ok ? "bg-green-500/10 text-green-800 dark:text-green-300" : "bg-red-500/10 text-red-800 dark:text-red-300"}`}>{msg.text}</p>}
-      {q.isLoading && <p className="text-muted">Loading…</p>}
+      {q.isLoading && <RowsSkeleton cover={false} />}
       {q.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load the list. Check your connection.</p>}
       {!q.isLoading && !q.isError && books.length === 0 && <div className="card px-6 py-12 text-center text-muted">Nothing is waiting. New uploads from members will show up here.</div>}
       {books.length > 0 && (

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { RowsSkeleton } from "../components/Skeleton";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -61,7 +62,7 @@ export default function Year() {
   }, [q.data]);
   const [saving, setSaving] = useState(false);
 
-  if (q.isLoading) return <p className="text-muted">Loading…</p>;
+  if (q.isLoading) return <RowsSkeleton cover={false} />;
   if (q.isError || !q.data) return <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load your year. Check your connection.</p>;
   const d = q.data;
   const empty = m.seconds === 0 && d.finished.length === 0;
