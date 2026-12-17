@@ -3,12 +3,14 @@ import { RowsSkeleton } from "../components/Skeleton";
 import { Link } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
+import Cover from "../components/Cover";
+import { bestStreak } from "../lib/useStats"; // the same streak rule Home and Stats use
 
 interface Day { day: string; seconds: number; pages: number; words: number; sentences: number }
-interface BookRow { id: string; title: string; authors: string[] }
-interface Data { year: number; days: Day[]; books: (BookRow & { seconds: number; pages: number })[]; finished: (BookRow & { at: number })[] }
+interface BookRow { id: string; title: string; authors: string[]; hasCover: boolean; coverV: number }
+interface Data { year: number; years: number[]; prev: { seconds: number; pages: number; finished: number }; days: Day[]; books: (BookRow & { seconds: number; pages: number })[]; finished: (BookRow & { at: number })[] }
 
-const MIN_ACTIVE = 60; // seconds that make a day count towards a streak
+const MIN_ACTIVE = 60; // seconds that make a day count towards a streak (same as useStats)
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const hours = (s: number) => (s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(s >= 36000 ? 0 : 1)} h`);
 
@@ -44,20 +46,16 @@ export default function Year() {
   const now = new Date().getFullYear();
   const [year, setYear] = useState(now);
   const q = useQuery({ queryKey: ["year", year], queryFn: () => api<Data>(`/api/stats/year?year=${year}`), placeholderData: keepPreviousData });
-  const other = year === now ? now - 1 : now;
+  const other = year === now ? now - 1 : now; // the year the empty state suggests
   const [hover, setHover] = useState<number | null>(null);
+  const [allBooks, setAllBooks] = useState(false);
   const m = useMemo(() => {
     const days = q.data?.days ?? [];
     const sum = (f: (d: Day) => number) => days.reduce((a, d) => a + f(d), 0);
     const byMonth = Array.from({ length: 12 }, () => 0);
     for (const d of days) byMonth[Number(d.day.slice(5, 7)) - 1]! += d.seconds;
-    const active = days.filter((d) => d.seconds >= MIN_ACTIVE).map((d) => d.day).sort();
-    let best = 0, run = 0, prev: Date | null = null;
-    for (const k of active) {
-      const dt = new Date(`${k}T12:00:00`);
-      run = prev && Math.round((dt.getTime() - prev.getTime()) / 86400000) === 1 ? run + 1 : 1;
-      best = Math.max(best, run); prev = dt;
-    }
+    const active = days.filter((d) => d.seconds >= MIN_ACTIVE);
+    const best = bestStreak(days);
     const maxMonth = Math.max(...byMonth);
     const bestDay = [...days].sort((a, b) => b.seconds - a.seconds)[0];
     return { seconds: sum((d) => d.seconds), pages: sum((d) => d.pages), words: sum((d) => d.words), activeDays: active.length, byMonth, maxMonth, busiest: maxMonth > 0 ? MONTHS[byMonth.indexOf(maxMonth)]! : null, streak: best, bestDay };
@@ -69,6 +67,9 @@ export default function Year() {
   const otherHas = !!oq.data && (oq.data.finished.length > 0 || oq.data.days.some((x) => x.seconds > 0));
 
   const d = q.data;
+  const years = useMemo(() => [...new Set([now, year, ...(d?.years ?? [now - 1])])].sort((a, b) => b - a), [d, year, now]);
+  const vs = (cur: number, before: number | undefined, show: (n: number) => string) =>
+    d && d.year === year && year - 1 >= 2000 && before ? `${cur > before ? "up from" : cur < before ? "down from" : "same as"} ${show(before)} in ${year - 1}` : undefined;
   const empty = !!d && m.seconds === 0 && d.finished.length === 0;
   const stale = !!d && d.year !== year; // the other year is still loading
   const tile = (label: string, value: string, note?: string) => <div className="card p-4"><div className="text-xs font-medium uppercase tracking-wide text-muted">{label}</div><div className="mt-1 font-serif text-2xl font-bold tabular-nums">{value}</div>{note && <div className="mt-0.5 text-xs text-muted">{note}</div>}</div>;
@@ -90,8 +91,10 @@ export default function Year() {
           <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Your {year} in reading</h1>
           <p className="mt-1 text-sm text-muted">Only you can see this. <Link to="/stats" className="text-link hover:underline">Back to reading stats</Link></p>
         </div>
-        <div className="ml-auto inline-flex overflow-hidden rounded-md border border-line text-sm" role="group" aria-label="Year">
-          {[now, now - 1].map((y, i) => <button key={y} aria-pressed={year === y} onClick={() => { setYear(y); setHover(null); }} className={`tap px-3.5 py-2 ${i ? "border-l border-line" : ""} ${year === y ? "bg-sunken font-semibold" : "hover:bg-sunken"}`}>{y}</button>)}
+        <div className={`ml-auto ${years.length > 3 ? "" : "inline-flex overflow-hidden rounded-md border border-line text-sm"}`} role={years.length > 3 ? undefined : "group"} aria-label={years.length > 3 ? undefined : "Year"}>
+          {years.length > 3 ? (
+            <select className="input !w-auto" aria-label="Year" value={year} onChange={(e) => { setYear(Number(e.target.value)); setHover(null); }}>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select>
+          ) : years.map((y, i) => <button key={y} aria-pressed={year === y} onClick={() => { setYear(y); setHover(null); }} className={`tap px-3.5 py-2 ${i ? "border-l border-line" : ""} ${year === y ? "bg-sunken font-semibold" : "hover:bg-sunken"}`}>{y}</button>)}
         </div>
       </div>
 
@@ -110,11 +113,13 @@ export default function Year() {
       )}
       {d && !empty && (
         <div className={`space-y-6 ${stale ? "opacity-50" : ""}`} aria-busy={stale}>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {tile("Books finished", String(d.finished.length))}
-            {tile("Time read", hours(m.seconds), `${m.activeDays} reading day${m.activeDays === 1 ? "" : "s"}`)}
-            {tile("Pages turned", m.pages.toLocaleString())}
-            {tile("Longest streak", `${m.streak} day${m.streak === 1 ? "" : "s"}`)}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {tile("Books finished", String(d.finished.length), vs(d.finished.length, d.prev.finished, String))}
+            {tile("Time read", hours(m.seconds), [`${m.activeDays} reading day${m.activeDays === 1 ? "" : "s"}`, vs(m.seconds, d.prev.seconds, hours)].filter(Boolean).join(" · "))}
+            {tile("Pages turned", m.pages.toLocaleString(), vs(m.pages, d.prev.pages, (n) => n.toLocaleString()))}
+            {tile("Longest streak", `${m.streak} day${m.streak === 1 ? "" : "s"}`, `in ${year}`)}
+            {m.words > 0 && tile("Words read", m.words >= 10000 ? `${Math.round(m.words / 1000).toLocaleString()}k` : m.words.toLocaleString())}
+            {m.activeDays > 0 && tile("Average reading day", hours(m.seconds / m.activeDays), "on days you read")}
           </div>
 
           <section className="card p-4">
@@ -151,14 +156,16 @@ export default function Year() {
             <section>
               <h2 className="border-b border-line pb-2 font-serif text-lg font-bold">Most read</h2>
               <ol className="card mt-3 divide-y divide-line overflow-hidden">
-                {d.books.slice(0, 3).map((b, i) => (
+                {d.books.slice(0, allBooks ? 10 : 3).map((b, i) => (
                   <li key={b.id} className="flex items-center gap-3 px-4 py-3">
                     <span className="w-5 text-sm tabular-nums text-muted">{i + 1}</span>
+                    <Cover book={b} className="w-9 shrink-0" />
                     <div className="min-w-0 flex-1"><Link to={`/book/${b.id}`} dir="auto" className="line-clamp-1 font-medium text-link hover:underline">{b.title}</Link><div dir="auto" className="line-clamp-1 text-xs text-muted">{b.authors.join(", ") || "Unknown author"}</div></div>
                     <span className="shrink-0 text-sm tabular-nums text-muted">{hours(b.seconds)}</span>
                   </li>
                 ))}
               </ol>
+              {d.books.length > 3 && <button className="btn-ghost mt-3 w-full" aria-expanded={allBooks} onClick={() => setAllBooks(!allBooks)}>{allBooks ? "Show fewer" : `Show all ${d.books.length}`}</button>}
             </section>
           )}
 
@@ -168,6 +175,7 @@ export default function Year() {
               <ul className="card mt-3 divide-y divide-line overflow-hidden">
                 {d.finished.map((b) => (
                   <li key={b.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                    <Cover book={b} className="w-7 shrink-0" />
                     <Link to={`/book/${b.id}`} dir="auto" className="min-w-0 flex-1 truncate text-link hover:underline">{b.title}</Link>
                     <span className="shrink-0 text-xs text-muted">{new Date(b.at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>
                   </li>

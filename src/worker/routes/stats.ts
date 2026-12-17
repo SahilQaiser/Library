@@ -99,20 +99,30 @@ stats.get("/year", async (c) => {
   const from = `${year}-01-01`, to = `${year}-12-31`;
   const startTs = Math.floor(Date.UTC(year, 0, 1) / 1000) - 86400, endTs = Math.floor(Date.UTC(year + 1, 0, 1) / 1000) + 86400; // local years differ from UTC by under a day
   const acc = canSeeSql(user, "b");
-  const [days, books, finished] = await Promise.all([
+  const pFrom = `${year - 1}-01-01`, pTo = `${year - 1}-12-31`;
+  const pStart = Math.floor(Date.UTC(year - 1, 0, 1) / 1000) - 86400, pEnd = Math.floor(Date.UTC(year, 0, 1) / 1000) + 86400;
+  const [days, books, finished, yrs, prevSums, prevFinished] = await Promise.all([
     c.env.DB.prepare("SELECT day, SUM(seconds) AS seconds, SUM(pages) AS pages, SUM(words) AS words, SUM(sentences) AS sentences FROM reading_time WHERE user_id = ? AND day BETWEEN ? AND ? GROUP BY day ORDER BY day").bind(user.id, from, to).all<any>(),
     c.env.DB.prepare(
-      `SELECT b.id, b.title, b.authors, SUM(r.seconds) AS seconds, SUM(r.pages) AS pages FROM reading_time r JOIN books b ON b.id = r.book_id
-        WHERE r.user_id = ? AND r.day BETWEEN ? AND ? AND b.status = 'ready' AND ${acc.sql} GROUP BY b.id ORDER BY seconds DESC LIMIT 5`,
+      `SELECT b.id, b.title, b.authors, b.has_cover, b.cover_v, SUM(r.seconds) AS seconds, SUM(r.pages) AS pages FROM reading_time r JOIN books b ON b.id = r.book_id
+        WHERE r.user_id = ? AND r.day BETWEEN ? AND ? AND b.status = 'ready' AND ${acc.sql} GROUP BY b.id ORDER BY seconds DESC LIMIT 10`,
     ).bind(user.id, from, to, ...acc.args).all<any>(),
     c.env.DB.prepare(
-      `SELECT b.id, b.title, b.authors, p.updated_at AS at FROM progress p JOIN books b ON b.id = p.book_id
+      `SELECT b.id, b.title, b.authors, b.has_cover, b.cover_v, p.updated_at AS at FROM progress p JOIN books b ON b.id = p.book_id
         WHERE p.user_id = ? AND p.percent >= 0.98 AND p.locator != '' AND p.updated_at BETWEEN ? AND ? AND b.status = 'ready' AND ${acc.sql} ORDER BY p.updated_at`,
     ).bind(user.id, startTs, endTs, ...acc.args).all<any>(),
+    c.env.DB.prepare("SELECT DISTINCT substr(day, 1, 4) AS y FROM reading_time WHERE user_id = ? AND seconds > 0 ORDER BY y DESC").bind(user.id).all<{ y: string }>(),
+    c.env.DB.prepare("SELECT SUM(seconds) AS seconds, SUM(pages) AS pages, COUNT(DISTINCT CASE WHEN seconds >= 60 THEN day END) AS days FROM reading_time WHERE user_id = ? AND day BETWEEN ? AND ?").bind(user.id, pFrom, pTo).first<any>(),
+    c.env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM progress p JOIN books b ON b.id = p.book_id
+        WHERE p.user_id = ? AND p.percent >= 0.98 AND p.locator != '' AND p.updated_at BETWEEN ? AND ? AND b.status = 'ready' AND ${acc.sql}`,
+    ).bind(user.id, pStart, pEnd, ...acc.args).first<{ n: number }>(),
   ]);
-  const shape = (r: any) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[] });
+  const shape = (r: any) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[], hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0) });
   return c.json({
     year, days: days.results,
+    years: yrs.results.map((r) => Number(r.y)).filter((y) => y >= 2000 && y <= 2100),
+    prev: { seconds: prevSums?.seconds ?? 0, pages: prevSums?.pages ?? 0, finished: prevFinished?.n ?? 0 },
     books: books.results.map((r) => ({ ...shape(r), seconds: r.seconds, pages: r.pages })),
     finished: finished.results.map((r) => ({ ...shape(r), at: r.at })),
   });
