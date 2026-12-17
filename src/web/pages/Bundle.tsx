@@ -12,6 +12,7 @@ import ListPicker from "../components/ListPicker";
 import DownloadZip from "../components/DownloadZip";
 import ShareButton from "../components/ShareButton";
 import { ranges, volumeSlots } from "../lib/volumes";
+import { langCode } from "../lib/language";
 
 interface Volume extends Book { label: string | null; position: number }
 interface Detail {
@@ -89,7 +90,7 @@ export default function Bundle() {
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-medium uppercase tracking-wide text-muted">{v.label ?? `Volume ${i + 1}`}</div>
                     <Link to={`/book/${v.id}${q}`} className="line-clamp-2 font-semibold leading-snug text-link hover:underline">{v.title}</Link>
-                    <div className="line-clamp-1 text-sm text-muted">{v.authors.join(", ") || "Unknown author"} · {v.format.toUpperCase()}</div>
+                    <div className="line-clamp-1 text-sm text-muted">{v.authors.join(", ") || "Unknown author"} · {v.format.toUpperCase()}{langCode(v.language) ? ` · ${langCode(v.language)!.toUpperCase()}` : ""}</div>
                   </div>
                   <div className="hidden w-28 sm:block">
                     {pct >= 98 ? <span className="text-sm text-accent">✓ Finished</span>

@@ -18,6 +18,7 @@ import BookRow from "../components/BookRow";
 import type { ListInfo } from "../components/ListPicker";
 import { useAuth } from "../lib/auth";
 import { forgetQueuedProgress } from "../lib/offline";
+import LangChip from "../components/LangChip";
 
 type Audience = "private" | "public" | "premium";
 const AUD_ICON: Record<Audience, string> = { private: "", public: "🌐 ", premium: "⭐ " };
@@ -426,7 +427,7 @@ export default function Library() {
               <div className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 pb-1 sm:-mx-0 sm:px-0">
                 {fresh.data.books.map((b) => (
                   <Link key={b.id} to={`/book/${b.id}`} className="block w-24 shrink-0 sm:w-28" title={b.title}>
-                    <div className="relative"><Cover book={b} /><span className="absolute left-1.5 top-1.5 rounded bg-accent px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-on-accent">New</span></div>
+                    <div className="relative"><Cover book={b} /><LangChip language={b.language} /><span className="absolute left-1.5 top-1.5 rounded bg-accent px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-on-accent">New</span></div>
                     <div className="mt-1.5 line-clamp-2 text-xs font-medium leading-snug" dir="auto">{b.title}</div>
                   </Link>
                 ))}
@@ -439,7 +440,7 @@ export default function Library() {
               <div className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 pb-1 sm:-mx-0 sm:px-0">
                 {recommended.data.books.map((b) => (
                   <Link key={b.id} to={`/book/${b.id}`} className="block w-24 shrink-0 sm:w-28" title={b.title}>
-                    <Cover book={b} />
+                    <div className="relative"><Cover book={b} /><LangChip language={b.language} /></div>
                     <div className="mt-1.5 line-clamp-2 text-xs font-medium leading-snug" dir="auto">{b.title}</div>
                   </Link>
                 ))}

@@ -12,16 +12,22 @@ interface Row { id: string; email: string; name: string | null; role: "admin" | 
 
 const joined = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const DORMANT_DAYS = 30;
+const ONLINE_SECONDS = 10 * 60; // sign-in activity is recorded every 5 minutes, so "active in the last 10 minutes" means online
+const online = (u: Row) => !u.disabled && u.last_active !== null && Date.now() / 1000 - u.last_active < ONLINE_SECONDS;
 const dormant = (u: Row) => !u.disabled && (u.last_active === null || Date.now() / 1000 - u.last_active > DORMANT_DAYS * 86400);
 const VIEWS: { id: string; label: string; test: (u: Row) => boolean }[] = [
   { id: "all", label: "Everyone", test: () => true },
   { id: "admin", label: "Admins", test: (u) => u.role === "admin" },
+  { id: "online", label: "Online now", test: online },
   { id: "temp", label: "Temporary password", test: (u) => !u.disabled && u.must_change_password },
   { id: "noupload", label: "Can’t upload", test: (u) => u.role === "member" && !u.can_upload },
   { id: "dormant", label: "Not active for a month", test: dormant },
   { id: "disabled", label: "Disabled", test: (u) => u.disabled },
 ];
-const lastActive = (u: Row) => (u.last_active ? ago(u.last_active) : "no recent activity");
+/** A green dot and the words "Online now", or when they were last online. The words carry the meaning; the dot is only a hint. */
+const Presence = ({ u }: { u: Row }) => online(u)
+  ? <span className="inline-flex items-center gap-1.5 font-medium text-green-700 dark:text-green-400"><span aria-hidden className="h-2 w-2 rounded-full bg-green-500" />Online now</span>
+  : <span className="text-muted">{u.last_active ? `Last online ${ago(u.last_active)}` : "No recent activity"}</span>;
 
 const genPassword = () => {
   const a = crypto.getRandomValues(new Uint8Array(12));
@@ -31,7 +37,7 @@ const genPassword = () => {
 export default function Users() {
   const { user: me } = useAuth();
   const qc = useQueryClient();
-  const users = useQuery({ queryKey: ["users"], queryFn: () => api<{ users: Row[] }>("/api/admin/users") });
+  const users = useQuery({ queryKey: ["users"], queryFn: () => api<{ users: Row[] }>("/api/admin/users"), refetchInterval: 60_000 }); // refreshed every minute while you look, so "online" stays honest
   const [form, setForm] = useState({ email: "", name: "", role: "member", tempPassword: genPassword() });
   const [notice, setNotice] = useState<{ text: string; password?: string } | null>(null);
   const [copied, setCopied] = useState<boolean | null>(null); // null: not tried, true: copied, false: the browser refused
@@ -162,7 +168,7 @@ export default function Users() {
           <li><strong className="text-ink">Premium</strong>: can see books marked premium and share premium-only lists. Everyone else sees only public books and what is shared with them.</li>
           <li><strong className="text-ink">Can’t upload</strong>: reads and organises, but can’t add books.</li>
           <li><strong className="text-ink">Temp password</strong>: still has the password you gave them. They must choose their own at the next sign-in.</li>
-          <li><strong className="text-ink">Last active</strong>: the latest sign-in activity or reading. Someone who has signed out of every device shows “no recent activity”.</li>
+          <li><strong className="text-ink">Online now</strong>: active in the last 10 minutes (a signed-in tab left open counts). <strong className="text-ink">Last online</strong> is the latest sign-in activity or reading. Someone who has signed out of every device and hasn’t read since shows “no recent activity”.</li>
         </ul>
       </details>
       <p role="status" className={filtered ? "text-sm text-muted" : "sr-only"}>{filtered && users.data ? `Showing ${list.length} of ${all.length} people.` : ""}</p>
@@ -187,7 +193,7 @@ export default function Users() {
               <span>·</span>
               <span>{uploadsInfo(u)}</span>
             </div>
-            <div className="mt-1 text-xs text-muted">Last active: {lastActive(u)} · Joined {joined(u.created_at)}</div>
+            <div className="mt-1 text-xs"><Presence u={u} /><span className="text-muted"> · Joined {joined(u.created_at)}</span></div>
             <div className="mt-3">{manage(u)}</div>
             {openId === u.id && <div className="mt-3 border-t border-line pt-3">{actions(u)}</div>}
           </div>
@@ -197,7 +203,7 @@ export default function Users() {
       {/* larger screens: table */}
       <div className="hidden overflow-x-auto rounded-2xl border border-line sm:block">
         <table className="w-full text-left text-sm">
-          <thead className="bg-surface text-muted"><tr><th scope="col" className="p-3">User</th><th scope="col">Role</th><th scope="col">Uploads</th><th scope="col">Last active</th><th scope="col">Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <thead className="bg-surface text-muted"><tr><th scope="col" className="p-3">User</th><th scope="col">Role</th><th scope="col">Uploads</th><th scope="col">Online</th><th scope="col">Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {list.map((u) => (
               <Fragment key={u.id}>
@@ -205,7 +211,7 @@ export default function Users() {
                   <td className="p-3"><div className="font-medium">{u.name || u.email}{u.id === me?.id && <span className="font-normal text-muted"> (you)</span>}</div>{u.name && <div className="text-muted">{u.email}</div>}<div className="text-xs text-muted">Joined {joined(u.created_at)}</div></td>
                   <td className="pr-4">{u.role}{premiumBadge(u)}</td>
                   <td className="pr-4">{uploadsInfo(u)}</td>
-                  <td className="pr-4 text-muted">{lastActive(u)}</td>
+                  <td className="pr-4"><Presence u={u} /></td>
                   <td>{statusInfo(u)}</td>
                   <td className="whitespace-nowrap p-3 text-right">{manage(u)}</td>
                 </tr>

@@ -4,7 +4,7 @@ import type { AppEnv } from "../env";
 
 export const COOKIE = "sid";
 const SESSION_TTL = 30 * 24 * 3600; // seconds, sliding
-const TOUCH_AFTER = 3600; // write last_seen at most once an hour
+const TOUCH_AFTER = 300; // write last_seen at most every 5 minutes (the Users page treats "active in the last 10 minutes" as online)
 
 export async function sha256Hex(input: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));

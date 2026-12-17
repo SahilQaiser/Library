@@ -14,6 +14,7 @@ import BookStrip from "../components/BookStrip";
 import ScrollRow from "../components/ScrollRow";
 import Cover from "../components/Cover";
 import type { Book } from "../lib/api";
+import { langCode, langName } from "../lib/language";
 
 interface Goal { year: number; books: number | null; dailyMinutes: number | null }
 type Daily = { highlight: (Highlight & { bookTitle: string; bookAuthors: string[] }) | null };
@@ -126,7 +127,7 @@ function ReadingNow() {
         <div className="flex min-w-0 flex-1 flex-col">
           <h2 className="text-xs font-bold uppercase tracking-wider text-muted">Continue reading</h2>
           <Link to={`/book/${last.id}`} dir="auto" className="mt-1 line-clamp-2 font-serif text-lg font-bold leading-snug hover:text-link sm:text-xl">{last.title}</Link>
-          <p dir="auto" className="line-clamp-1 text-sm text-muted">{last.authors.join(", ") || "Unknown author"}</p>
+          <p dir="auto" className="line-clamp-1 text-sm text-muted">{last.authors.join(", ") || "Unknown author"}{langCode(last.language) ? ` · ${langName(langCode(last.language)!)}` : ""}</p>
           <div className="mt-3 flex items-center gap-2">
             <div className="h-1.5 flex-1 overflow-hidden rounded bg-line" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${last.title}: ${pct}% read`}><div className="h-1.5 bg-accent" style={{ width: `${pct}%` }} /></div>
             <span className="text-xs tabular-nums text-muted">{pct}%</span>

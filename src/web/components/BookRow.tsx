@@ -3,9 +3,11 @@ import { StatusIcon } from "./StatusIcon";
 import type { Book } from "../lib/api";
 import Cover from "./Cover";
 import ListPicker from "./ListPicker";
+import { langCode, langName } from "../lib/language";
 
 /** Compact table-style row for the "list" view. */
 export default function BookRow({ book, pick }: { book: Book; pick?: { on: boolean; toggle: () => void } }) {
+  const lang = langCode(book.language);
   const pct = book.percent !== undefined ? Math.round(book.percent * 100) : null;
   return (
     <div className={`flex items-center gap-4 border-b border-line px-4 py-4 last:border-0 hover:bg-sunken/60 sm:gap-3 sm:px-3 sm:py-3 ${pick?.on ? "bg-accent/10" : ""}`}
@@ -15,9 +17,9 @@ export default function BookRow({ book, pick }: { book: Book; pick?: { on: boole
       <div className="min-w-0 flex-1">
         <Link to={`/book/${book.id}`} dir="auto" className="line-clamp-2 font-semibold leading-snug text-link hover:underline">{book.title}{book.visibility && book.visibility !== "public" && <span className="ml-1.5 text-xs text-muted" title={book.visibility === "premium" ? "Premium members only" : "Restricted"}><StatusIcon kind={book.visibility === "premium" ? "premium" : "private"} /></span>}</Link>
         <div className="line-clamp-1 text-sm text-muted">{book.authors.join(", ") || "Unknown author"}{book.series ? ` · ${book.series}` : ""}</div>
-        <div className="mt-0.5 text-xs uppercase text-muted sm:hidden">{book.format}{pct !== null ? ` · ${pct}%` : ""}</div>
+        <div className="mt-0.5 text-xs uppercase text-muted sm:hidden">{book.format}{lang ? ` · ${lang}` : ""}{pct !== null ? ` · ${pct}%` : ""}</div>
       </div>
-      <div className="hidden w-16 text-xs uppercase text-muted sm:block">{book.format}</div>
+      <div className="hidden w-24 text-xs uppercase text-muted sm:block" title={lang ? langName(lang) : undefined}>{book.format}{lang ? ` · ${lang}` : ""}{lang && <span className="sr-only">, language {langName(lang)}</span>}</div>
       <div className="hidden w-28 sm:block">
         {pct !== null ? (
           <div className="flex items-center gap-2">

@@ -4,6 +4,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { api, type Book } from "../lib/api";
 import Cover from "../components/Cover";
 import { removeBook, useOnline, useSavedBooks } from "../lib/offline";
+import { langCode } from "../lib/language";
 
 const size = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(n >= 10485760 ? 0 : 1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
@@ -39,7 +40,7 @@ export default function Offline() {
               <div className="w-12 shrink-0">{book ? <Cover book={book} /> : <div className="aspect-[2/3] rounded bg-sunken" />}</div>
               <div className="min-w-0 flex-1">
                 <Link to={`/read/${id}`} className="line-clamp-2 font-medium hover:text-link">{book?.title ?? "Saved book"}</Link>
-                <div className="line-clamp-1 text-xs text-muted">{book ? `${book.authors.join(", ") || "Unknown author"} · ${book.format.toUpperCase()} · ${size(book.sizeBytes)}` : id}</div>
+                <div className="line-clamp-1 text-xs text-muted">{book ? `${book.authors.join(", ") || "Unknown author"} · ${book.format.toUpperCase()}${langCode(book.language) ? ` · ${langCode(book.language)!.toUpperCase()}` : ""} · ${size(book.sizeBytes)}` : id}</div>
               </div>
               <Link to={`/read/${id}`} className="btn !px-3 !py-1.5 text-sm">Read</Link>
               <button className="min-h-10 px-2 text-sm text-muted hover:underline" onClick={async () => { await removeBook(id); await saved.refresh(); }}>Remove</button>
