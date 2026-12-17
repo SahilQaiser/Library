@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { BlockSkeleton, RowsSkeleton, CoverGridSkeleton } from "../components/Skeleton";
 import { useQuery } from "@tanstack/react-query";
@@ -11,6 +12,8 @@ import StreakCalendar from "../components/StreakCalendar";
 import { HL_COLORS, type Highlight } from "../lib/highlights";
 import { Ring } from "./Stats";
 import BookCard from "../components/BookCard";
+import BookStrip from "../components/BookStrip";
+import Cover from "../components/Cover";
 import type { Book } from "../lib/api";
 
 interface Goal { year: number; books: number | null; dailyMinutes: number | null }
@@ -190,21 +193,61 @@ function ChallengeHistory() {
   );
 }
 
-function CurrentlyReading() {
+/** The book you were last reading, with one button to carry on, then anything else you have on the go. */
+function ReadingNow() {
   const q = useQuery({ queryKey: ["progress", "reading"], queryFn: () => api<{ books: Book[] }>("/api/progress") });
-  const books = q.data?.books.slice(0, 6) ?? [];
-  if (!books.length) return null; // nothing in progress: no strip
+  const books = q.data?.books ?? [];
+  const last = books[0];
+  if (!last) return null; // nothing in progress: no card
+  const pct = Math.round((last.percent ?? 0) * 100);
+  const others = books.slice(1, 7);
   return (
-    <section aria-label="Currently reading">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="font-serif text-lg font-bold">Currently reading</h2>
-        <Link to="/books?status=reading" className="text-sm text-link hover:underline">See all</Link>
-      </div>
-      <div className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:px-0">
-        {books.map((b) => <div key={b.id} className="w-32 shrink-0 sm:w-36"><BookCard book={b} /></div>)}
-      </div>
-    </section>
+    <>
+      <section aria-label="Continue reading" className="card flex gap-4 p-4 sm:gap-5 sm:p-5">
+        <Link to={`/book/${last.id}`} className="block w-20 shrink-0 sm:w-24" tabIndex={-1} aria-hidden><Cover book={last} /></Link>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-muted">Continue reading</h2>
+          <Link to={`/book/${last.id}`} dir="auto" className="mt-1 line-clamp-2 font-serif text-lg font-bold leading-snug hover:text-link sm:text-xl">{last.title}</Link>
+          <p dir="auto" className="line-clamp-1 text-sm text-muted">{last.authors.join(", ") || "Unknown author"}</p>
+          <div className="mt-3 flex items-center gap-2">
+            <div className="h-1.5 flex-1 overflow-hidden rounded bg-line" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${last.title}: ${pct}% read`}><div className="h-1.5 bg-accent" style={{ width: `${pct}%` }} /></div>
+            <span className="text-xs tabular-nums text-muted">{pct}%</span>
+          </div>
+          <div className="mt-auto pt-3"><Link to={`/read/${last.id}`} className="btn w-full sm:w-auto">Continue reading</Link></div>
+        </div>
+      </section>
+      {others.length > 0 && (
+        <section aria-label="Also reading">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 className="font-serif text-lg font-bold">Also reading</h2>
+            <Link to="/books?status=reading" className="text-sm text-link hover:underline">See all</Link>
+          </div>
+          <div className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:px-0">
+            {others.map((b) => <div key={b.id} className="w-32 shrink-0 sm:w-36"><BookCard book={b} /></div>)}
+          </div>
+        </section>
+      )}
+    </>
   );
+}
+
+/** Books added since you last looked (the same list, and the same "seen after a few seconds", as on the Library page). */
+function NewBooks() {
+  const q = useQuery({ queryKey: ["new-books"], queryFn: () => api<{ books: Book[]; count: number }>("/api/books/new"), staleTime: Infinity, gcTime: Infinity, refetchOnWindowFocus: false, retry: false });
+  const [hidden, setHidden] = useState(false);
+  const markSeen = () => { void api("/api/books/new/seen", { method: "POST" }).catch(() => {}); };
+  useEffect(() => {
+    if (!q.data?.books.length) return;
+    const h = window.setTimeout(markSeen, 8000);
+    return () => clearTimeout(h);
+  }, [q.data]);
+  if (hidden || !q.data?.books.length) return null;
+  return <BookStrip title={`New since your last visit (${q.data.count})`} books={q.data.books} to="/books" badge="New" action={<button className="text-muted hover:underline" onClick={() => { markSeen(); setHidden(true); }}>Dismiss</button>} toLabel="See all" />;
+}
+
+function RecommendedBooks() {
+  const q = useQuery({ queryKey: ["books", "recommended"], queryFn: () => api<{ books: Book[] }>("/api/books?recommended=1&limit=20&sort=added") });
+  return <BookStrip title="Recommended" books={q.data?.books ?? []} />;
 }
 
 function AchievementsCard() {
@@ -253,7 +296,10 @@ export default function Home() {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <h1 className="sr-only">Home</h1>
-      <CurrentlyReading />
+      <ReadingNow />
+      <NewBooks />
+      <RecommendedBooks />
+      <Discover />
       <Link to="/books" className="group flex items-center gap-4 rounded-xl bg-accent px-5 py-5 !text-on-accent shadow-sm transition hover:brightness-110 sm:py-6">
         <svg className="h-9 w-9 shrink-0 opacity-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5zM4 19.5V21h16M9 7h7M9 11h5" /></svg>
         <span className="min-w-0 flex-1">
@@ -272,7 +318,6 @@ export default function Home() {
         <AchievementsCard />
         <ReadingDna />
       </div>
-      <Discover />
     </div>
   );
 }
