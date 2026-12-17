@@ -1,12 +1,16 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { confirmThen } from "../lib/dialog";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../lib/api";
+import { useFocusTrap } from "../lib/useFocusTrap";
 
 interface Result { updated: number; skipped: number }
 
 /** Change details on all the selected books at once. Only the fields you fill in are changed. */
 export default function BulkEdit({ ids, isAdmin, onClose, onDone }: { ids: string[]; isAdmin: boolean; onClose: () => void; onDone: (r: Result) => void }) {
+  const box = useRef<HTMLFormElement>(null);
+  useFocusTrap(box);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
   const [visibility, setVisibility] = useState("");
   const [authors, setAuthors] = useState("");
   const [authorsMode, setAuthorsMode] = useState<"add" | "set">("add");
@@ -47,7 +51,7 @@ export default function BulkEdit({ ids, isAdmin, onClose, onDone }: { ids: strin
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form onSubmit={submit} role="dialog" aria-label="Edit selected books"
+      <form ref={box} onSubmit={submit} role="dialog" aria-modal="true" aria-label="Edit selected books"
             className="max-h-[92dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-2xl border border-line bg-surface p-5 shadow-2xl sm:rounded-2xl" style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}>
         <div>
           <h2 className="font-serif text-lg font-bold">Edit {ids.length} book{ids.length === 1 ? "" : "s"}</h2>

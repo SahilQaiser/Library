@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
+import { useFocusTrap } from "../lib/useFocusTrap";
 
 export interface ListInfo { id: string; name: string; count: number; has: boolean; isPublic?: boolean; people?: number; by?: string; audience?: "private" | "public" | "premium" }
 
@@ -65,6 +66,7 @@ export default function ListPicker({ bookId, bundleRef, title, compact = false }
     return () => { window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };
   }, [open, compact, sheet]);
 
+  useFocusTrap(panelRef, open);
   useEffect(() => {
     if (!open) return;
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
@@ -93,7 +95,7 @@ export default function ListPicker({ bookId, bundleRef, title, compact = false }
       {open && (
         <>
           <div className={`fixed inset-0 ${compact || sheetMode ? "z-40" : "z-10"} ${sheetMode ? "bg-black/40" : ""}`} onClick={() => setOpen(false)} />
-          <div ref={panelRef} role="dialog" aria-label="Add to list" className={panelClass} style={sheetMode ? { paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" } : compact ? pos : undefined}>
+          <div ref={panelRef} role="dialog" aria-modal="true" aria-label="Add to list" className={panelClass} style={sheetMode ? { paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" } : compact ? pos : undefined}>
             {(compact || sheetMode) && (
               <div className="mb-2 flex items-start justify-between gap-2 px-1">
                 <div className="min-w-0"><div className="text-xs text-muted">Add to list</div><div className="truncate text-sm font-medium">{title}</div></div>

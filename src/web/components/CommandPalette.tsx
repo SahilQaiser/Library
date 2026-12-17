@@ -6,6 +6,7 @@ import { useAuth } from "../lib/auth";
 import { currentStreak, useStats } from "../lib/useStats";
 import { useChallengeMonths } from "../lib/challenges";
 import type { ListInfo } from "./ListPicker";
+import { useFocusTrap } from "../lib/useFocusTrap";
 
 interface Result { key: string; group: string; label: string; sub?: string; to: string; dir?: boolean }
 interface Entry { id: string; bookId: string; body: string; bookTitle: string }
@@ -67,6 +68,8 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     return out;
   }, [term, found.data, notes.data, journal.data, lists.data, stats.data, challenge, user]);
 
+  const box = useRef<HTMLDivElement>(null);
+  useFocusTrap(box, true, "input");
   const go = (r: Result | undefined) => { if (!r) return; onClose(); nav(r.to); };
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") { e.preventDefault(); setAt((i) => Math.min(i + 1, results.length - 1)); }
@@ -79,7 +82,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-[70] flex items-start justify-center bg-black/40 p-3 pt-[8vh] sm:pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-label="Search" className="flex max-h-[75dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl">
+      <div ref={box} role="dialog" aria-modal="true" aria-label="Search" className="flex max-h-[75dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl">
         <div className="flex items-center gap-3 border-b border-line px-4 py-3">
           <span className="text-muted" aria-hidden>⌕</span>
           <input autoFocus className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted" dir="auto" placeholder="Search books, lists, highlights, journal, pages…" value={text}
