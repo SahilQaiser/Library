@@ -8,7 +8,11 @@ import { COMMON_LANGUAGES } from "./Upload";
 
 interface Row { id: string; title: string; authors: string[]; format: string; language: string | null; series: string | null }
 interface Check { id: string; title: string; hint: string; fix: "authors" | "language" | "category" | null; count: number; books: Row[] }
-interface Health { total: number; checks: Check[]; duplicates: number; pending: number }
+interface Health { total: number; checks: Check[]; duplicates: number; pending: number; needAttention: number }
+
+const NICE = new Set(["no-cover", "no-description"]); // helpful to fix, but nothing breaks without them
+/** A title that came from a file name, tidied: no file ending, underscores and doubled spaces become single spaces. */
+const tidyTitle = (t: string) => t.replace(/\.(epub|pdf|mobi|azw3?|txt)$/i, "").replace(/_+/g, " ").replace(/\s+/g, " ").trim();
 
 const books = (n: number) => `${n.toLocaleString()} book${n === 1 ? "" : "s"}`;
 const focusSoon = (id: string) => window.setTimeout(() => document.getElementById(id)?.focus(), 50);
@@ -19,31 +23,39 @@ function CheckCard({ check, onDone }: { check: Check; onDone: (text: string) => 
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [value, setValue] = useState("");
   const [err, setErr] = useState("");
-  const cats = useQuery({ queryKey: ["categories"], queryFn: () => api<{ categories: { id: string; name: string }[] }>("/api/categories"), enabled: open && check.fix === "category" });
+  const fix: Check["fix"] | "title" = check.fix ?? (check.id === "filename-title" ? "title" : null);
+  const cats = useQuery({ queryKey: ["categories"], queryFn: () => api<{ categories: { id: string; name: string }[] }>("/api/categories"), enabled: open && fix === "category" });
   const catName = cats.data?.categories.find((c) => c.id === value)?.name ?? "";
 
   const apply = useMutation({
     mutationFn: async () => {
       const bookIds = [...picked];
-      if (check.fix === "category") return api("/api/books/bulk-categories", { method: "POST", json: { bookIds, add: [value] } });
-      if (check.fix === "authors") return api("/api/books/bulk-edit", { method: "POST", json: { bookIds, authors: { mode: "set", names: value.split(",").map((a) => a.trim()).filter(Boolean) } } });
+      if (fix === "title") { // renamed one by one (there is no bulk title edit), counting what works
+        let ok = 0, bad = 0;
+        for (const b of check.books.filter((x) => picked.has(x.id))) { try { await api(`/api/books/${b.id}`, { method: "PATCH", json: { title: tidyTitle(b.title) } }); ok++; } catch { bad++; } }
+        if (bad) throw new Error(`${ok} renamed, but ${bad} couldn’t be renamed. Check again to see what is left.`);
+        return null;
+      }
+      if (fix === "category") return api("/api/books/bulk-categories", { method: "POST", json: { bookIds, add: [value] } });
+      if (fix === "authors") return api("/api/books/bulk-edit", { method: "POST", json: { bookIds, authors: { mode: "set", names: value.split(",").map((a) => a.trim()).filter(Boolean) } } });
       return api("/api/books/bulk-edit", { method: "POST", json: { bookIds, language: value.trim() } });
     },
     onMutate: () => setErr(""),
     onSuccess: () => {
       // The message goes to the page, not this card: when the last book is fixed the card itself disappears.
-      onDone(`Updated ${books(picked.size)}${check.fix === "authors" ? `: author set to “${value.trim()}”` : check.fix === "language" ? `: language set to “${value.trim()}”` : catName ? `: added to “${catName}”` : ""}.`);
+      onDone(`${fix === "title" ? "Renamed" : "Updated"} ${books(picked.size)}${fix === "authors" ? `: author set to “${value.trim()}”` : fix === "language" ? `: language set to “${value.trim()}”` : catName ? `: added to “${catName}”` : ""}.`);
       setPicked(new Set()); setValue("");
       for (const k of ["health", "books", "categories", "bundles", "duplicates"]) qc.invalidateQueries({ queryKey: [k] });
     },
     onError: (e: Error) => setErr(e.message),
   });
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const ready = picked.size > 0 && (check.fix === "category" ? !!value : value.trim() !== "");
+  const ready = picked.size > 0 && (fix === "title" ? check.books.some((b) => picked.has(b.id) && tidyTitle(b.title) !== b.title) : fix === "category" ? !!value : value.trim() !== "");
   const go = () => {
     // Authors and language replace what is there now, so say exactly what is about to change.
-    if (check.fix === "authors") confirmThen(`Set the author of ${books(picked.size)} to “${value.trim()}”? This replaces any author they have now.`, () => apply.mutate(), { confirmLabel: "Set author" });
-    else if (check.fix === "language") confirmThen(`Set the language of ${books(picked.size)} to “${value.trim()}”? This replaces any language they have now.`, () => apply.mutate(), { confirmLabel: "Set language" });
+    if (fix === "title") confirmThen(`Rename ${books(picked.size)}? Each title loses its file ending and underscores, as shown in the list.`, () => apply.mutate(), { confirmLabel: "Rename" });
+    else if (fix === "authors") confirmThen(`Set the author of ${books(picked.size)} to “${value.trim()}”? This replaces any author they have now.`, () => apply.mutate(), { confirmLabel: "Set author" });
+    else if (fix === "language") confirmThen(`Set the language of ${books(picked.size)} to “${value.trim()}”? This replaces any language they have now.`, () => apply.mutate(), { confirmLabel: "Set language" });
     else apply.mutate();
   };
   const panel = `check-${check.id}`;
@@ -52,9 +64,9 @@ function CheckCard({ check, onDone }: { check: Check; onDone: (text: string) => 
     <section className="card overflow-hidden" aria-labelledby={`${panel}-h`}>
       <div className="relative flex items-center gap-3 px-4 py-3 hover:bg-sunken/40">
         <div className="min-w-0 flex-1">
-          <h2 id={`${panel}-h`} className="font-medium">
+          <h3 id={`${panel}-h`} className="font-medium">
             <button className="text-left after:absolute after:inset-0" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)}>{check.title}</button>
-          </h2>
+          </h3>
           <p className="text-xs text-muted">{check.hint}</p>
         </div>
         <span className="shrink-0 rounded-full bg-sunken px-2.5 py-0.5 text-sm font-semibold tabular-nums">{check.count}<span className="sr-only"> {check.count === 1 ? "book" : "books"}</span></span>
@@ -62,7 +74,7 @@ function CheckCard({ check, onDone }: { check: Check; onDone: (text: string) => 
       </div>
       {open && (
         <div id={panel} className="border-t border-line">
-          {check.fix && (
+          {fix && (
             <div className="space-y-2 border-b border-line bg-sunken/50 px-4 py-3 text-sm">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <button className="tap rounded px-1 text-link hover:underline" onClick={() => setPicked(new Set(check.books.map((b) => b.id)))}>Select all {check.books.length}</button>
@@ -70,16 +82,18 @@ function CheckCard({ check, onDone }: { check: Check; onDone: (text: string) => 
                 <span className="text-muted" role="status">{picked.size} selected</span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {check.fix === "category" ? (
+                {fix === "title" ? (
+                  <span className="text-muted">The new title is shown under each one. Nothing else changes.</span>
+                ) : fix === "category" ? (
                   <select className="input !w-auto !py-1.5" value={value} onChange={(e) => setValue(e.target.value)} aria-label="Category to add">
                     <option value="">Add to category…</option>
                     {cats.data?.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 ) : (
                   <>
-                    <input className="input !w-56 !py-1.5" value={value} onChange={(e) => setValue(e.target.value)} placeholder={check.fix === "authors" ? "Author name(s), comma separated" : "Language, e.g. ur or Urdu"}
-                      aria-label={check.fix === "authors" ? "Author names to set" : "Language to set"} list={check.fix === "language" ? "health-languages" : undefined} maxLength={check.fix === "language" ? 20 : 200} />
-                    {check.fix === "language" && <datalist id="health-languages">{COMMON_LANGUAGES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</datalist>}
+                    <input className="input !w-56 !py-1.5" value={value} onChange={(e) => setValue(e.target.value)} placeholder={fix === "authors" ? "Author name(s), comma separated" : "Language, e.g. ur or Urdu"}
+                      aria-label={fix === "authors" ? "Author names to set" : "Language to set"} list={fix === "language" ? "health-languages" : undefined} maxLength={fix === "language" ? 20 : 200} />
+                    {fix === "language" && <datalist id="health-languages">{COMMON_LANGUAGES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</datalist>}
                   </>
                 )}
                 <button className="btn !py-1.5" disabled={!ready || apply.isPending} onClick={go}>{apply.isPending ? "Saving…" : `Apply to ${picked.size ? books(picked.size) : "selected"}`}</button>
@@ -90,14 +104,18 @@ function CheckCard({ check, onDone }: { check: Check; onDone: (text: string) => 
           <ul className="divide-y divide-line sm:max-h-96 sm:overflow-y-auto" aria-label={check.title}>
             {check.books.map((b) => (
               <li key={b.id} className="flex items-center gap-3 px-4 py-2 text-sm">
-                {check.fix && (
+                {fix && (
                   <label className="tap -m-2 grid shrink-0 place-items-center p-2">
                     <input type="checkbox" className="h-5 w-5 accent-[var(--c-accent)]" checked={picked.has(b.id)} onChange={() => toggle(b.id)} aria-label={`Select ${b.title}`} />
                   </label>
                 )}
-                <Link to={`/book/${b.id}`} dir="auto" className="min-w-0 flex-1 truncate text-link hover:underline">{b.title}</Link>
+                <span className="min-w-0 flex-1">
+                  <Link to={`/book/${b.id}`} dir="auto" className="block truncate text-link hover:underline">{b.title}</Link>
+                  {fix === "title" && tidyTitle(b.title) !== b.title && <span dir="auto" className="block truncate text-xs text-muted">becomes: {tidyTitle(b.title)}</span>}
+                </span>
                 <span className="hidden max-w-[10rem] shrink-0 truncate text-xs text-muted sm:block" dir="auto">{b.authors.join(", ")}</span>
                 <span className="shrink-0 text-xs uppercase text-muted">{b.format}</span>
+                <Link to={`/book/${b.id}?edit=1`} className="tap shrink-0 rounded px-2 text-xs text-link hover:underline" aria-label={`Edit ${b.title}`}>Edit</Link>
               </li>
             ))}
           </ul>
@@ -109,10 +127,19 @@ function CheckCard({ check, onDone }: { check: Check; onDone: (text: string) => 
 }
 
 export default function HealthPage() {
-  const q = useQuery({ queryKey: ["health"], queryFn: () => api<Health>("/api/admin/health"), refetchOnWindowFocus: false });
+  const q = useQuery({ queryKey: ["health"], queryFn: () => api<Health>("/api/admin/health"), staleTime: 30_000 }); // checked again when you come back to the tab, so a fix made on a book page shows up
   const [done, setDone] = useState("");
   const h = q.data;
+  const qc = useQueryClient();
   const open = h?.checks.filter((c) => c.count > 0) ?? [];
+  const important = open.filter((c) => !NICE.has(c.id));
+  const nice = open.filter((c) => NICE.has(c.id));
+  const purge = useMutation({
+    mutationFn: () => api<{ removed: number }>("/api/admin/purge-pending", { method: "POST" }),
+    onSuccess: (r) => { setDone(`Cleared ${r.removed} unfinished upload${r.removed === 1 ? "" : "s"}.`); focusSoon("health-msg"); for (const k of ["health", "storage"]) qc.invalidateQueries({ queryKey: [k] }); },
+    onError: (e: Error) => { setDone(""); setPurgeErr(e.message); },
+  });
+  const [purgeErr, setPurgeErr] = useState("");
   const clean = h?.checks.filter((c) => c.count === 0) ?? [];
   const attention = h ? open.filter((c) => c.id !== "no-description").length + (h.duplicates ? 1 : 0) + (h.pending ? 1 : 0) : 0;
 
@@ -127,9 +154,14 @@ export default function HealthPage() {
       {q.isError && !h && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t check the library: {(q.error as Error)?.message}. <button className="ml-2 underline" onClick={() => void q.refetch()}>Try again</button></p>}
       {h && (
         <>
-          <p className="text-sm text-muted">
-            {h.total.toLocaleString()} {h.total === 1 ? "book" : "books"} checked. {attention === 0 ? "Everything important is in place." : `${attention} ${attention === 1 ? "thing" : "things"} could use a look.`}
-          </p>
+          <div>
+            <p className="text-sm text-muted">
+              {h.total.toLocaleString()} {h.total === 1 ? "book" : "books"} checked. {attention === 0 ? "Everything important is in place." : `${h.needAttention.toLocaleString()} of them need${h.needAttention === 1 ? "s" : ""} a look.`}
+            </p>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-label="Books with nothing to fix" aria-valuemin={0} aria-valuemax={h.total} aria-valuenow={Math.max(0, h.total - h.needAttention)} aria-valuetext={`${Math.max(0, h.total - h.needAttention)} of ${h.total} books have nothing to fix`}>
+              <div className="h-full rounded-full bg-accent" style={{ width: `${h.total ? ((h.total - h.needAttention) / h.total) * 100 : 100}%` }} />
+            </div>
+          </div>
 
           {(h.duplicates > 0 || h.pending > 0) && (
             <div className="space-y-3">
@@ -140,14 +172,28 @@ export default function HealthPage() {
                 </Link>
               )}
               {h.pending > 0 && (
-                <Link to="/admin/storage" className="card flex items-center justify-between gap-3 px-4 py-3 hover:bg-sunken">
-                  <span><span className="block font-medium">Unfinished uploads</span><span className="block text-xs text-muted">Using space without appearing in the library. Clear them on the Storage page.</span></span>
-                  <span className="shrink-0 rounded-full bg-sunken px-2.5 py-0.5 text-sm font-semibold tabular-nums">{h.pending}</span>
-                </Link>
+                <div className="card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                  <span className="min-w-0 flex-1 basis-56"><span className="block font-medium">Unfinished uploads <span className="rounded-full bg-sunken px-2.5 py-0.5 text-sm font-semibold tabular-nums">{h.pending}</span></span><span className="block text-xs text-muted">Using space without appearing in the library. Only ones left untouched for an hour are cleared. <Link to="/admin/storage" className="text-link hover:underline">See storage</Link></span></span>
+                  <button className="btn-ghost !py-1.5 text-sm" disabled={purge.isPending}
+                    onClick={() => confirmThen(`Clear ${h.pending} unfinished upload${h.pending === 1 ? "" : "s"}? Their partial files are deleted. Finished books are not touched.`, () => { setPurgeErr(""); purge.mutate(); }, { confirmLabel: "Clear", danger: true })}>{purge.isPending ? "Clearing…" : "Clear them"}</button>
+                  {purgeErr && <p role="alert" className="basis-full text-sm text-red-700 dark:text-red-400">{purgeErr}</p>}
+                </div>
               )}
             </div>
           )}
-          {open.map((c) => <CheckCard key={c.id} check={c} onDone={(t) => { setDone(t); focusSoon("health-msg"); }} />)}
+          {important.length > 0 && (
+            <section aria-labelledby="needs-h" className="space-y-3">
+              <h2 id="needs-h" className="border-b border-line pb-2 font-serif text-lg font-bold">Needs attention</h2>
+              {important.map((c) => <CheckCard key={c.id} check={c} onDone={(t) => { setDone(t); focusSoon("health-msg"); }} />)}
+            </section>
+          )}
+          {nice.length > 0 && (
+            <section aria-labelledby="nice-h" className="space-y-3">
+              <h2 id="nice-h" className="border-b border-line pb-2 font-serif text-lg font-bold">Nice to have</h2>
+              <p className="text-sm text-muted">Nothing breaks without these, but they make the library easier to browse.</p>
+              {nice.map((c) => <CheckCard key={c.id} check={c} onDone={(t) => { setDone(t); focusSoon("health-msg"); }} />)}
+            </section>
+          )}
           {clean.length > 0 && (
             <p className="text-sm text-muted">All fine: {clean.map((c) => c.title.toLowerCase()).join(", ")}.</p>
           )}

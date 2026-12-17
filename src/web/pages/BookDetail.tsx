@@ -43,6 +43,7 @@ export default function BookDetail() {
   const qc = useQueryClient();
   const [more, setMore] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
   const [err, setErr] = useState("");
   const [note, setNoteText] = useState(""); // a short confirmation, shown and announced, then cleared
   const noteTimer = useRef<number | undefined>(undefined);
@@ -55,6 +56,12 @@ export default function BookDetail() {
   const rq = bundleRef ? `?bundle=${encodeURIComponent(bundleRef)}` : "";
   const { data, isLoading, error, refetch, isFetching } = useQuery({ queryKey: ["book", id], queryFn: () => api<{ book: Book }>(`/api/books/${id}`) });
   usePageTitle(data?.book?.title);
+  // "?edit=1" (from the Library health page) opens the book's edit form straight away
+  useEffect(() => {
+    if (params.get("edit") !== "1" || !data?.book?.canEdit) return;
+    setManageOpen(true); setEditing(true);
+    window.setTimeout(() => document.getElementById("manage-book")?.scrollIntoView({ block: "start", behavior: "smooth" }), 100);
+  }, [id, data?.book?.canEdit]); // eslint-disable-line react-hooks/exhaustive-deps
   const prog = useQuery({ queryKey: ["progress", id], queryFn: () => api<{ progress: { percent: number } | null }>(`/api/progress/${id}`) });
   const lists = useQuery({ queryKey: ["lists", "for", id], queryFn: () => api<{ lists: ListInfo[] }>(`/api/lists?bookId=${id}`) });
   const groups = useQuery({ queryKey: ["bundle-for", id], queryFn: () => api<{ groups: BundleLink[] }>(`/api/bundles/for-book/${id}`), retry: false });
@@ -244,7 +251,7 @@ export default function BookDetail() {
           <Reviews bookId={b.id} />
 
           {(user?.role === "admin" || b.canEdit) && (
-            <details className="card mt-8">
+            <details id="manage-book" className="card mt-8" open={manageOpen} onToggle={(e) => setManageOpen((e.currentTarget as HTMLDetailsElement).open)}>
               <summary className="cursor-pointer select-none px-4 py-3 font-medium">Manage this book</summary>
               <div className="space-y-6 border-t border-line p-4">
           {user?.role === "admin" && (

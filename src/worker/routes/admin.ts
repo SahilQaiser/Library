@@ -313,7 +313,10 @@ admin.get("/health", async (c) => {
     return { id: d.id, title: d.title, hint: d.hint, fix: d.fix ?? null, count: hits.length, books: hits.slice(0, 200).map(row) };
   });
   const duplicates = findDuplicateGroups(results.map((r) => ({ ...r, who: undefined }))).length;
-  return c.json({ total: results.length, checks, duplicates, pending });
+  // how many different books have at least one problem that matters (a missing cover or description is only nice to have)
+  const NICE = new Set(["no-cover", "no-description"]);
+  const needAttention = results.filter((r) => defs.some((d) => !NICE.has(d.id) && d.test(r))).length;
+  return c.json({ total: results.length, checks, duplicates, pending, needAttention });
 });
 
 // ---- storage usage (admin dashboard) ----
