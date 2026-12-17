@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { askConfirm } from "../lib/dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, putCover } from "../lib/api";
@@ -13,7 +13,7 @@ import { setPref } from "../lib/prefs";
 
 type Status = "queued" | "reading" | "review" | "uploading" | "done" | "duplicate" | "error";
 interface Form { title: string; authors: string; series: string; seriesIndex: string; language: string; publisher: string; description: string }
-interface Item { id: number; name: string; status: Status; pct: number; msg?: string; file?: File; form?: Form; cover?: Blob | null; coverUrl?: string; coverEdited?: boolean; twoPage?: boolean; note?: string; sha256?: string; format?: string; cats?: string[]; bookId?: string; }
+interface Item { id: number; name: string; status: Status; pct: number; msg?: string; file?: File; form?: Form; cover?: Blob | null; coverUrl?: string; coverEdited?: boolean; twoPage?: boolean; note?: string; sha256?: string; format?: string; cats?: string[]; bookId?: string; open?: boolean; }
 
 const MAX = 100 * 1024 * 1024; // Workers free-plan request body limit
 
@@ -85,6 +85,9 @@ export default function Upload() {
   // ---- one calm status line for screen readers (the list itself is not a live region: typing in a form would be read out) ----
   const nReady = items.filter((i) => i.status === "review").length, nSending = items.filter((i) => i.status === "uploading").length;
   const nDone = items.filter((i) => i.status === "done").length, nFailed = items.filter((i) => i.status === "error" || i.status === "duplicate").length;
+  const tracked = items.filter((i) => i.status === "review" || i.status === "uploading" || i.status === "done");
+  const sentOf = tracked.filter((i) => i.status === "done" || i.pct >= 1).length, sentTotal = tracked.length;
+  const sentFraction = sentTotal ? tracked.reduce((a, i) => a + (i.status === "done" ? 1 : i.pct), 0) / sentTotal : 0;
   const [announce, setAnnounce] = useState("");
   useEffect(() => {
     const parts: string[] = [];
@@ -181,7 +184,7 @@ export default function Upload() {
     }
     // categories are best effort: the book is already published, and can be categorised from its page
     if (cats.length) { try { await api(`/api/books/${bookId}/categories`, { method: "PUT", json: { categoryIds: cats } }); } catch { /* categorise later */ } }
-    patch(id, { status: "done", pct: 1, msg: user?.role === "admin" ? meta.title : `${meta.title}: waiting for an admin to approve it` });
+    patch(id, { status: "done", pct: 1, msg: meta.title });
     qc.invalidateQueries({ queryKey: ["books"] });
     qc.invalidateQueries({ queryKey: ["categories"] });
   }
@@ -244,23 +247,61 @@ export default function Upload() {
           <option value="long">Long (about {SECTION_LENGTHS.long.toLocaleString()} words)</option>
         </select>
       </label>
-      {reviewIds.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted">Check the details below. Fix anything wrong, especially title, series and volume, so books group correctly.</p>
-          <button className="btn" onClick={() => void startUploads(reviewIds)}>Upload {reviewIds.length === 1 ? "this book" : `all ${reviewIds.length}`}</button>
-        </div>
-      )}
       <p role="status" className="sr-only">{announce}</p>
-      <ul className="space-y-2">
-        {items.map((i) => (
-          <li key={i.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
-            <div className="flex justify-between gap-3">
-              <span className="truncate">{i.status === "done" && i.msg ? i.msg : i.name}</span>
-              <span className={`shrink-0 ${color[i.status]}`}>{i.status === "error" || i.status === "duplicate" ? i.msg : i.status === "review" ? "ready to review" : i.status}</span>
+      {items.length > 1 && (
+        <section aria-label="Upload progress" className="card space-y-2 p-3 text-sm">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <strong>{items.length} books</strong>
+            {nReady > 0 && <span className="text-amber-700 dark:text-amber-400">{nReady} ready to review</span>}
+            {nSending > 0 && <span className="text-link">{nSending} uploading</span>}
+            {nDone > 0 && <span className="text-green-700 dark:text-green-400">✓ {nDone} uploaded</span>}
+            {nFailed > 0 && <span className="text-red-700 dark:text-red-400">⚠ {nFailed} need{nFailed === 1 ? "s" : ""} attention</span>}
+          </div>
+          {sentOf < sentTotal && (
+            <div className="flex items-center gap-3">
+              <div className="h-1.5 flex-1 overflow-hidden rounded bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(sentFraction * 100)} aria-label="Files sent"><div className="h-1.5 bg-accent transition-[width]" style={{ width: `${sentFraction * 100}%` }} /></div>
+              <span className="shrink-0 text-xs tabular-nums text-muted">Files sent: {sentOf} of {sentTotal}</span>
             </div>
+          )}
+          {nDone > 0 && nReady === 0 && nSending === 0 && (
+            <div className="flex flex-wrap items-center gap-4">
+              <Link to="/books" className="text-link hover:underline">View in the library</Link>
+              <button className="text-muted hover:underline" onClick={() => setItems((xs) => xs.filter((x) => x.status !== "done"))}>Clear finished</button>
+            </div>
+          )}
+        </section>
+      )}
+      <ul className="space-y-2">
+        {items.map((i) => {
+          const isOpen = i.open ?? items.length === 1; // a single book opens its details at once; with several, you open the ones you want to change
+          const title = i.status === "done" && i.msg ? i.msg : i.status === "review" && i.form?.title.trim() ? i.form.title : i.name;
+          const what: Record<Status, [string, string]> = {
+            queued: ["○", "Waiting its turn"],
+            reading: ["◔", `Reading the file${i.msg ? ` (${i.msg})` : ""}…`],
+            review: ["●", i.pct < 1 ? `Ready to review · sending the file ${Math.round(i.pct * 100)}%` : "Ready to review · file sent"],
+            uploading: ["↑", "Uploading…"],
+            done: ["✓", isAdmin ? "Uploaded" : "Uploaded, waiting for an admin to approve it"],
+            duplicate: ["⚠", i.msg ?? "Already in the library"],
+            error: ["✕", i.msg ?? "Something went wrong"],
+          };
+          const sending = (i.status === "review" && i.pct < 1) || i.status === "uploading";
+          return (
+          <li key={i.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
+            <div className="flex items-start gap-3">
+              {i.status === "review" && !isOpen && (i.coverUrl ? <img src={i.coverUrl} alt="" className="h-14 w-10 shrink-0 rounded object-cover" /> : <div className="grid h-14 w-10 shrink-0 place-items-center rounded bg-sunken text-xs text-muted" aria-hidden>No cover</div>)}
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium" dir="auto" title={title}>{title}</div>
+                {i.status === "review" && !isOpen && i.form && <div className="truncate text-xs text-muted" dir="auto">{i.form.authors || "No author yet"}{i.form.series ? ` · ${i.form.series}${i.form.seriesIndex ? ` #${i.form.seriesIndex}` : ""}` : ""}</div>}
+                <p className={`mt-0.5 flex items-start gap-1.5 ${color[i.status]}`}><span aria-hidden className="w-4 shrink-0 text-center">{what[i.status][0]}</span><span className="min-w-0 break-words">{what[i.status][1]}</span></p>
+              </div>
+              {i.status === "done" && i.bookId && <Link to={`/book/${i.bookId}`} className="shrink-0 text-link hover:underline">Open book</Link>}
+            </div>
+            {sending && (
+              <div className="mt-2 h-1 overflow-hidden rounded bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(i.pct * 100)} aria-label={`Sending ${title}`}><div className="h-1 rounded bg-accent transition-[width]" style={{ width: `${i.pct * 100}%` }} /></div>
+            )}
             {i.status === "review" && i.note && <p className="mt-1 text-xs text-muted">{i.note}</p>}
             {i.status === "review" && i.msg && <p role="alert" className="mt-1 text-xs text-red-700 dark:text-red-400">{i.msg}</p>}
-            {i.status === "review" && i.form && (
+            {i.status === "review" && i.form && isOpen && (
               <div className="mt-3 flex flex-col gap-3 sm:flex-row">
                 <div className="flex shrink-0 items-center gap-3 sm:w-20 sm:flex-col sm:items-stretch sm:gap-1.5">
                   {i.coverUrl ? <img src={i.coverUrl} alt="" className="h-28 w-20 shrink-0 rounded object-cover" /> : <div className="grid h-16 w-24 shrink-0 place-items-center rounded bg-sunken text-xs text-muted sm:h-28 sm:w-20">No cover</div>}
@@ -297,19 +338,23 @@ export default function Upload() {
             {i.status === "review" && (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button className="btn !py-2.5 sm:!py-1.5" onClick={() => void startUploads([i.id])}>Upload</button>
+                <button className="btn-ghost !py-2.5 sm:!py-1.5" aria-expanded={isOpen} onClick={() => patch(i.id, { open: !isOpen })}>{isOpen ? "Hide details" : "Edit details"}</button>
                 <button className="btn-ghost !py-2.5 sm:!py-1.5" onClick={() => discard(i.id)}>Remove</button>
-                <span className="w-full text-xs text-muted sm:w-auto">{i.pct < 1 ? `Sending file… ${Math.round(i.pct * 100)}%` : "File sent, waiting for you to confirm."}</span>
               </div>
             )}
             {i.status === "error" && i.file && (
               <button className="mt-2 text-link hover:underline" onClick={() => { const f = i.file!; remove(i.id); void add([f]); }}>Try again</button>
             )}
-            {i.status === "uploading" && (
-              <div className="mt-2 h-1 rounded bg-sunken"><div className="h-1 rounded bg-accent" style={{ width: `${i.pct * 100}%` }} /></div>
-            )}
           </li>
-        ))}
+          );
+        })}
       </ul>
+      {reviewIds.length > 0 && (
+        <div className="sticky bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-20 -mx-5 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-page/95 px-5 py-3 backdrop-blur sm:bottom-0 sm:mx-0 sm:rounded-lg sm:border sm:px-4">
+          <p className="min-w-0 flex-1 text-sm text-muted"><span className="hidden sm:inline">Check the details. Fix anything wrong, especially title, series and volume, so books group correctly. </span><strong className="text-ink">{reviewIds.length} ready</strong></p>
+          <button className="btn" onClick={() => void startUploads(reviewIds)}>Upload {reviewIds.length === 1 ? "this book" : `all ${reviewIds.length}`}</button>
+        </div>
+      )}
     </div>
   );
 }
