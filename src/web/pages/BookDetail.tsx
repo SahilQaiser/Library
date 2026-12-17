@@ -17,9 +17,21 @@ import Rating from "../components/Rating";
 import Reviews from "../components/Reviews";
 import Journal from "../components/Journal";
 import ShareButton from "../components/ShareButton";
+import BookStrip from "../components/BookStrip";
 import { bundleHref } from "../components/BundleCard";
 
-const stripHtml = (h: string) => new DOMParser().parseFromString(h, "text/html").body.textContent ?? "";
+// Descriptions often arrive as HTML: keep the paragraph and line breaks, drop everything else
+const stripHtml = (h: string) => {
+  const spaced = h.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|h[1-6]|blockquote)>/gi, "\n\n");
+  const text = new DOMParser().parseFromString(spaced, "text/html").body.textContent ?? "";
+  return text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+};
+/** "ur" or "ur-PK" as a name ("Urdu"); a value that already is a name, or a code we can't name, is shown as it is. */
+const languageName = (code: string | null) => {
+  if (!code) return null;
+  if (!/^[a-z]{2,3}([-_][a-z0-9]+)?$/i.test(code.trim())) return code;
+  try { return new Intl.DisplayNames(["en"], { type: "language" }).of(code.trim().replace("_", "-")) ?? code; } catch { return code; }
+};
 const WANT = "Want to Read";
 
 export default function BookDetail() {
@@ -44,6 +56,11 @@ export default function BookDetail() {
   const prog = useQuery({ queryKey: ["progress", id], queryFn: () => api<{ progress: { percent: number } | null }>(`/api/progress/${id}`) });
   const lists = useQuery({ queryKey: ["lists", "for", id], queryFn: () => api<{ lists: ListInfo[] }>(`/api/lists?bookId=${id}`) });
   const groups = useQuery({ queryKey: ["bundle-for", id], queryFn: () => api<{ groups: BundleLink[] }>(`/api/bundles/for-book/${id}`), retry: false });
+  const author = data?.book?.authors[0] ?? "";
+  const byAuthor = useQuery({
+    queryKey: ["books", "by-author", author], enabled: !!author, staleTime: 5 * 60_000,
+    queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(author)}&limit=60&sort=added`),
+  });
   const want = lists.data?.lists.find((l) => l.name.toLowerCase() === WANT.toLowerCase());
   const refreshLists = () => { qc.invalidateQueries({ queryKey: ["lists"] }); qc.invalidateQueries({ queryKey: ["listBooks"] }); };
 
@@ -121,7 +138,7 @@ export default function BookDetail() {
       {/* phones: small cover beside the title, buttons underneath. sm+: cover and buttons in a left column. */}
       <div className="grid grid-cols-[8.5rem_1fr] gap-x-5 gap-y-7 sm:flex sm:gap-8">
         {/* left: cover + actions */}
-        <div className="contents sm:block sm:w-56 sm:shrink-0 sm:space-y-3">
+        <div className="contents sm:block sm:w-56 sm:shrink-0 sm:space-y-3 sm:[@media(min-height:880px)]:sticky sm:[@media(min-height:880px)]:top-20 sm:[@media(min-height:880px)]:self-start">
           <div className="col-start-1 row-start-1"><Cover book={b} className="!shadow-xl" /></div>
           <div className="col-span-2 row-start-2 space-y-3 sm:col-auto sm:row-auto">
             <Link to={`/read/${b.id}${rq}`} className="btn w-full !py-3 text-base sm:!py-2.5">{pct > 0 ? `Continue reading · ${pct}%` : "Read now"}</Link>
@@ -213,10 +230,15 @@ export default function BookDetail() {
             {detail("Format", b.format.toUpperCase())}
             {detail("File size", `${(b.sizeBytes / 1048576).toFixed(1)} MB`)}
             {detail("Publisher", b.publisher)}
-            {detail("Language", b.language)}
+            {detail("Language", languageName(b.language))}
             {detail("Added", new Date(b.addedAt * 1000).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }))}
             {detail("Added by", b.uploader?.name ?? null)}
           </dl>
+
+          {(() => {
+            const more = (byAuthor.data?.books ?? []).filter((x) => x.id !== b.id && x.authors.some((a) => a.toLowerCase() === author.toLowerCase()) && !(b.series && x.series === b.series)).slice(0, 12);
+            return more.length > 0 ? <div className="mt-8"><BookStrip title={`More by ${author}`} books={more} to={`/books?q=${encodeURIComponent(author)}`} toLabel="See all" /></div> : null;
+          })()}
 
           <Rating bookId={b.id} />
           <Journal bookId={b.id} percent={pct / 100} />
