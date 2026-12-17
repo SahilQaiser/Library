@@ -7,6 +7,8 @@ import { api } from "../lib/api";
 import { flushReadingTime } from "../lib/readingTime";
 import { setPref } from "../lib/prefs";
 import StreakCalendar from "../components/StreakCalendar";
+import ReadingDna from "../components/ReadingDna";
+import { ChallengeHistory, MonthlyChallenge } from "../components/Challenges";
 
 type Metric = "seconds" | "pages" | "words" | "sentences";
 interface Counts { seconds: number; pages: number; words: number; sentences: number }
@@ -237,6 +239,12 @@ export default function Stats() {
           </section>
 
           <StreakCalendar days={d.days} metric={metric} fmt={fmt} unitName={unit.unit} best={m.best} />
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <MonthlyChallenge />
+            <ReadingDna wide={false} />
+            <ChallengeHistory />
+          </div>
 
           {noCounts && <p className="card px-5 py-6 text-center text-sm text-muted">No {unit.unit} counted yet. Open a book and turn some pages: it builds up from here.</p>}
           {topBooks.length > 0 && (

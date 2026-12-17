@@ -4,12 +4,9 @@ import { BlockSkeleton, RowsSkeleton, CoverGridSkeleton } from "../components/Sk
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { flushReadingTime } from "../lib/readingTime";
-import { MIN_ACTIVE, addDays, bestStreak, currentStreak, keyOf, useStats, type Stats } from "../lib/useStats";
+import { MIN_ACTIVE, addDays, bestStreak, currentStreak, keyOf, useStats } from "../lib/useStats";
 import { achievements, earnedTiers, totalTiers } from "../lib/achievements";
-import { challengeFor, useChallengeMonths } from "../lib/challenges";
-import ReadingDna from "../components/ReadingDna";
-import StreakCalendar from "../components/StreakCalendar";
+import { useChallengeMonths } from "../lib/challenges";
 import { HL_COLORS, type Highlight } from "../lib/highlights";
 import { Ring } from "./Stats";
 import BookCard from "../components/BookCard";
@@ -87,21 +84,6 @@ function GoalRing() {
   );
 }
 
-const durText = (sec: number) => {
-  const m = Math.round(sec / 60);
-  if (m < 1) return sec > 0 ? "<1 min" : "0 min";
-  if (m < 60) return `${m} min`;
-  const h = Math.floor(m / 60), r = m % 60;
-  return r ? `${h} h ${r} min` : `${h} h`;
-};
-
-/** A year of reading, one square per day (the same calendar as on the stats page, by time read). */
-function HomeCalendar() {
-  const q = useStats();
-  if (!q.data) return null; // the streak card next to it already reports loading and errors
-  return <StreakCalendar className="sm:col-span-2" days={q.data.days} metric="seconds" fmt={durText} unitName="" best={bestStreak(q.data.days)} />;
-}
-
 function HighlightOfTheDay() {
   const day = keyOf(new Date());
   const q = useQuery({ queryKey: ["highlight-daily", day], queryFn: () => api<Daily>(`/api/highlights/daily?day=${day}`) });
@@ -128,73 +110,6 @@ function HighlightOfTheDay() {
   );
 }
 
-
-/** This month's challenge: one of a few, picked by the month (nothing is stored; progress comes from your reading). */
-function MonthlyChallenge() {
-  const now = new Date();
-  const c = challengeFor(now.getFullYear(), now.getMonth());
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const stats = useStats();
-  const finishedQ = useQuery({
-    queryKey: ["stats", Math.floor(monthStart.getTime() / 1000)], enabled: c.id === "book",
-    queryFn: async () => { await flushReadingTime(); return api<Stats>(`/api/stats?yearStart=${Math.floor(monthStart.getTime() / 1000)}`); },
-  });
-  const from = keyOf(monthStart);
-  const monthDays = (stats.data?.days ?? []).filter((d) => d.day >= from);
-  const value = c.id === "days" ? monthDays.filter((d) => d.seconds >= MIN_ACTIVE).length
-    : c.id === "hours" ? monthDays.reduce((a, d) => a + d.seconds, 0)
-    : finishedQ.data?.finished.thisYear ?? 0; // "thisYear" counts from the start we asked for: here, the month
-  const done = value >= c.target, f = Math.min(1, value / c.target);
-  const left = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate();
-  const shown = c.unit === "time" ? `${Math.floor(value / 3600)} h ${Math.floor((value % 3600) / 60)} min of ${c.target / 3600} h` : `${value} of ${c.target} ${c.unit}`;
-  const loading = stats.isLoading || (c.id === "book" && finishedQ.isLoading), failed = stats.isError || (c.id === "book" && finishedQ.isError);
-  return (
-    <div className="card p-5">
-      <h2 className="text-sm font-bold text-ink">{now.toLocaleDateString(undefined, { month: "long" })} challenge</h2>
-      <p className="mt-2 font-serif text-xl font-bold">{c.title}</p>
-      {loading && <div className="mt-3"><BlockSkeleton className="h-16 !border-0" /></div>}
-      {failed && <p role="alert" className="mt-3 text-sm text-muted">Couldn’t load your progress. Check your connection.</p>}
-      {!loading && !failed && (
-        <>
-          <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(f * 100)} aria-label={c.title}>
-            <div className={`h-full rounded-full ${done ? "bg-[var(--viz-good,#2f9e5b)]" : "bg-accent"}`} style={{ width: `${f * 100}%` }} />
-          </div>
-          <p className="mt-2 text-sm tabular-nums">{shown}</p>
-          <p className="mt-1 text-xs text-muted">{done ? "Challenge complete 🎉" : left === 0 ? "Last day of the month." : `${left} day${left === 1 ? "" : "s"} left this month.`}</p>
-        </>
-      )}
-    </div>
-  );
-}
-
-const HISTORY_MONTHS = 6;
-
-/** How the last few months' challenges went. Worked out from your reading each time, so nothing is stored. */
-function ChallengeHistory() {
-  const { rows: all, hasReading } = useChallengeMonths(HISTORY_MONTHS);
-  if (!all) return <BlockSkeleton className="h-44" wrap="sm:col-span-2" />; // hold its place so the cards below don't jump
-  if (!hasReading) return null; // a side card: stay quiet rather than show half a history, or when there's nothing to look back on
-  const rows = all.filter((r) => !r.current);
-  const won = rows.filter((r) => r.done).length;
-  return (
-    <div className="card p-5 sm:col-span-2">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-sm font-bold text-ink">Past challenges</h2>
-        <span className="text-xs text-muted">{won} of {rows.length} completed</span>
-      </div>
-      <ul className="mt-3 divide-y divide-line">
-        {rows.map((r) => (
-          <li key={r.key} className="flex items-center gap-3 py-2 text-sm">
-            <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${r.done ? "bg-accent text-on-accent" : "bg-sunken text-muted"}`} aria-hidden>{r.done ? "✓" : "–"}</span>
-            <span className="w-20 shrink-0 font-medium">{r.month}</span>
-            <span className="min-w-0 flex-1 truncate text-muted">{r.title}</span>
-            <span className="shrink-0 tabular-nums text-xs text-muted">{r.done ? "Completed" : r.text}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
 
 /** The book you were last reading, with one button to carry on, then anything else you have on the go. */
 function ReadingNow() {
@@ -333,12 +248,9 @@ function ReadingStats() {
     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <Streak />
         <GoalRing />
-        <HomeCalendar />
         <HighlightOfTheDay />
-        <MonthlyChallenge />
-        <ChallengeHistory />
         <AchievementsCard />
-        <ReadingDna />
+      <p className="text-sm sm:col-span-2"><Link to="/stats" className="text-link hover:underline">More on your reading: calendar, challenges and reading DNA →</Link></p>
     </div>
   );
 }
@@ -352,14 +264,7 @@ export default function Home() {
       <NewBooks />
       <RecommendedBooks />
       <Discover />
-      <Link to="/books" className="group flex items-center gap-4 rounded-xl bg-accent px-5 py-5 !text-on-accent shadow-sm transition hover:brightness-110 sm:py-6">
-        <svg className="h-9 w-9 shrink-0 opacity-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5zM4 19.5V21h16M9 7h7M9 11h5" /></svg>
-        <span className="min-w-0 flex-1">
-          <span className="block font-serif text-xl font-bold">All books</span>
-          <span className="block text-sm text-on-accent/85">Browse, search and filter the whole library</span>
-        </span>
-        <span className="text-2xl transition group-hover:translate-x-1" aria-hidden>→</span>
-      </Link>
+      <p className="-mt-1 text-sm"><Link to="/books" className="text-link hover:underline">Browse all books →</Link></p>
       <ReadingStats />
     </div>
   );
