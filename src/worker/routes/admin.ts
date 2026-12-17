@@ -271,7 +271,12 @@ admin.get("/duplicates", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT b.id, b.title, b.authors, b.series, b.series_index, b.format, b.size_bytes, b.added_at, b.visibility,
             CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, u.name AS uploader,
-            (SELECT COUNT(*) FROM progress p WHERE p.book_id = b.id) AS readers
+            (SELECT COUNT(*) FROM progress p WHERE p.book_id = b.id) AS readers,
+            -- what deleting this copy would take with it
+            (SELECT COUNT(*) FROM highlights h WHERE h.book_id = b.id) AS highlights,
+            (SELECT COUNT(*) FROM bookmarks k WHERE k.book_id = b.id) AS bookmarks,
+            (SELECT COUNT(*) FROM shelf_books sb WHERE sb.book_id = b.id) AS lists,
+            (SELECT COUNT(*) FROM journal_entries j WHERE j.book_id = b.id) AS journal
        FROM books b LEFT JOIN users u ON u.id = b.uploaded_by WHERE b.status = 'ready'`,
   ).all<any>();
   const groups = findDuplicateGroups(results);
@@ -280,7 +285,7 @@ admin.get("/duplicates", async (c) => {
       .map((g) => g.sort((a: any, b: any) => a.added_at - b.added_at).map((r: any) => ({
         id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[], series: r.series, seriesIndex: r.series_index,
         format: r.format, sizeBytes: r.size_bytes, addedAt: r.added_at, visibility: r.visibility, hasCover: !!r.has_cover,
-        uploader: r.uploader?.trim() || null, readers: r.readers,
+        uploader: r.uploader?.trim() || null, readers: r.readers, highlights: r.highlights, bookmarks: r.bookmarks, lists: r.lists, journal: r.journal,
       })))
       .sort((a: any, b: any) => a[0].title.localeCompare(b[0].title)),
   });
