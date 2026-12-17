@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { RowsSkeleton } from "../components/Skeleton";
 import { confirmThen } from "../lib/dialog";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { flushReadingTime } from "../lib/readingTime";
 import { setPref } from "../lib/prefs";
+import { addDays, bestStreak, currentStreak, keyOf } from "../lib/useStats"; // the same day and streak rules the Home page uses
 import StreakCalendar from "../components/StreakCalendar";
 import ReadingDna from "../components/ReadingDna";
 import { ChallengeHistory, MonthlyChallenge } from "../components/Challenges";
@@ -23,10 +23,6 @@ const METRICS: { id: Metric; label: string; unit: string }[] = [
 ];
 const METRIC_KEY = "stats.metric";
 
-const MIN_ACTIVE = 60; // seconds of reading that make a day count towards a streak
-const pad = (n: number) => String(n).padStart(2, "0");
-const keyOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 
 function dur(sec: number) {
   const m = Math.round(sec / 60);
@@ -107,19 +103,36 @@ function GoalCard({ year, finished, todaySeconds, last7 }: { year: number; finis
             <input className="input" type="number" min={1} max={1000} inputMode="numeric" value={books} onChange={(e) => setBooks(e.target.value)} placeholder="e.g. 24" /></label>
           <label className="block space-y-1 text-sm"><span className="text-muted">Minutes to read each day</span>
             <input className="input" type="number" min={1} max={1440} inputMode="numeric" value={mins} onChange={(e) => setMins(e.target.value)} placeholder="e.g. 20" /></label>
-          <p className="text-xs text-muted">Fill in either or both. Leave both empty to remove the goal.</p>
+          <p className="text-xs text-muted">Fill in either or both.</p>
           {err && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{err}</p>}
-          <div className="flex gap-2"><button className="btn !py-1.5" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save goal"}</button><button type="button" className="btn-ghost !py-1.5" onClick={() => setEditing(false)}>Cancel</button></div>
+          <div className="flex gap-2"><button className="btn !py-1.5" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save goal"}</button><button type="button" className="btn-ghost !py-1.5" onClick={() => setEditing(false)}>Cancel</button>{(!!g?.books || !!g?.dailyMinutes) && <button type="button" className="ml-auto px-2 text-sm text-red-700 hover:underline dark:text-red-400" disabled={save.isPending} onClick={() => save.mutate({ books: null, dailyMinutes: null })}>Remove goal</button>}</div>
         </form>
       ) : !g?.books && !g?.dailyMinutes ? (
         <p className="mt-1 text-sm text-muted">Pick a number of books to finish this year, or minutes to read each day, and see how you’re doing.</p>
       ) : (
         <div className="mt-4 grid gap-5 sm:grid-cols-2">
-          {!!g.books && <Ring fraction={finished / g.books} label="Books" value={`${finished} of ${g.books}`} sub={`${pace}. Books marked as read by hand don’t count.`} />}
+          {!!g.books && <Ring fraction={finished / g.books} label="Books" value={`${finished} of ${g.books}`} sub={pace} />}
           {!!g.dailyMinutes && <Ring fraction={todaySeconds / dailyGoal} label="Today" value={`${Math.floor(todaySeconds / 60)} of ${g.dailyMinutes} min`} sub={`Goal met on ${met} of the last 7 days`} />}
+          {!!g.books && <p className="text-xs text-muted sm:col-span-2">Only books you finish by reading count towards the books goal. Books marked as read by hand don’t.</p>}
         </div>
       )}
     </section>
+  );
+}
+
+/** The page's own shape while it loads (title, goal, tiles, chart), so nothing jumps when the numbers arrive. */
+function StatsSkeleton() {
+  const bar = "animate-pulse rounded bg-sunken";
+  return (
+    <div role="status" aria-busy="true" className="max-w-3xl space-y-6">
+      <span className="sr-only">Loading your stats…</span>
+      <div aria-hidden className="space-y-6">
+        <div className={`${bar} h-9 w-72`} />
+        <div className={`${bar} card h-28`} />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <div key={i} className={`${bar} card h-20`} />)}</div>
+        <div className={`${bar} card h-56`} />
+      </div>
+    </div>
   );
 }
 
@@ -155,26 +168,24 @@ export default function Stats() {
     const by = new Map((q.data?.days ?? []).map((d) => [d.day, d[metric]]));
     const today = new Date();
     const sum = (n: number) => { let s = 0; for (let i = 0; i < n; i++) s += by.get(keyOf(addDays(today, -i))) ?? 0; return s; };
-    const active = (k: string) => (timeBy.get(k) ?? 0) >= MIN_ACTIVE; // streaks always go by time spent reading
-    // current streak: back from today (or yesterday, if you haven't read yet today)
-    let cur = 0; let d = active(keyOf(today)) ? today : addDays(today, -1);
-    while (active(keyOf(d))) { cur++; d = addDays(d, -1); }
-    // longest streak over the days we have
-    const keys = [...by.keys()].filter(active).sort();
-    let best = 0, run = 0, prev: Date | null = null;
-    for (const k of keys) {
-      const dt = new Date(`${k}T12:00:00`);
-      run = prev && Math.round((dt.getTime() - prev.getTime()) / 86400000) === 1 ? run + 1 : 1;
-      best = Math.max(best, run); prev = dt;
-    }
+    const days = q.data?.days ?? [];
+    const cur = currentStreak(days).streak, best = bestStreak(days); // streaks always go by time spent reading
     const bars = Array.from({ length: 30 }, (_, i) => { const dt = addDays(today, i - 29); return { date: dt, v: by.get(keyOf(dt)) ?? 0 }; });
     const secondsOn = (n: number) => timeBy.get(keyOf(addDays(today, -n))) ?? 0;
     const todaySeconds = secondsOn(0), last7 = Array.from({ length: 7 }, (_, i) => secondsOn(i));
     return { todaySeconds, last7, today: sum(1), week: sum(7), month: sum(30), cur, best, bars, max: Math.max(metric === "seconds" ? 60 : 10, ...bars.map((b) => b.v)) };
   }, [q.data, metric]);
 
-  if (q.isLoading) return <RowsSkeleton cover={false} />;
-  if (q.isError || !q.data) return <p role="alert" className="text-muted">Couldn’t load your stats. Check your connection and try again.</p>;
+  if (q.isLoading) return <StatsSkeleton />;
+  if (q.isError || !q.data) {
+    return (
+      <div role="alert" className="card mx-auto max-w-md px-6 py-12 text-center">
+        <p className="font-serif text-lg font-bold">We couldn’t load your stats</p>
+        <p className="mt-1 text-sm text-muted">Check your connection and try again.</p>
+        <button className="btn mt-5" disabled={q.isFetching} onClick={() => void q.refetch()}>{q.isFetching ? "Trying…" : "Try again"}</button>
+      </div>
+    );
+  }
   const d = q.data;
   const empty = d.totalSeconds === 0 && d.finished.total === 0;
   const allTime = metric === "seconds" ? d.totalSeconds : d.totals[metric];
