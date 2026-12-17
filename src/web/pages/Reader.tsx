@@ -105,6 +105,7 @@ export default function Reader() {
   // highlights & notes (reflowable books only: PDFs have no text ranges to anchor to)
   const qc = useQueryClient();
   const [toc, setToc] = useState<TocItem[]>([]);
+  const [chapterMarks, setChapterMarks] = useState<{ fraction: number; label: string }[]>([]); // where each chapter starts on the seek bar
   const [ui, setUi] = useState(true);
   const [panel, setPanel] = useState<null | "toc" | "settings">(null);
   const [toast, setToast] = useState("");
@@ -366,7 +367,7 @@ export default function Reader() {
     step("starting");
     setState("loading");
     setError("");
-    setPercent(0); setInfo({}); setToc([]); setJumpBack(null); // moving to another volume re-uses this screen
+    setPercent(0); setInfo({}); setToc([]); setChapterMarks([]); setJumpBack(null); // moving to another volume re-uses this screen
     cur.current = null; setDl(0); setTitle("");
     pinnedCfi.current = null; pinIndex.current = null; pinDocs.current.clear();
     (async () => {
@@ -423,6 +424,15 @@ export default function Reader() {
         setFixed(!!view.isFixedLayout);
         setFormat(book.format);
         setToc(view.book.toc ?? []);
+        try { // chapter starts as fractions of the book, for ticks on the seek bar and the scrub preview
+          const fr: number[] = view.getSectionFractions?.() ?? [], seen = new Set<number>(), marks: { fraction: number; label: string }[] = [];
+          for (const it of (view.book.toc ?? []) as TocItem[]) {
+            const r = await Promise.resolve(view.resolveNavigation?.(it.href)), i = r?.index;
+            if (typeof i === "number" && fr[i] !== undefined && !seen.has(i) && fr[i]! > 0.004 && fr[i]! < 0.996) { seen.add(i); marks.push({ fraction: fr[i]!, label: it.label }); }
+          }
+          marks.sort((a, b) => a.fraction - b.fraction);
+          if (!disposed) setChapterMarks(marks.length <= 120 ? marks : []);
+        } catch { /* no ticks: the bar still works */ }
         applySettings(view, settingsRef.current);
 
         hl.bind(view);
@@ -696,6 +706,8 @@ export default function Reader() {
 
   // ---------- actions ----------
   const shown = scrub ?? percent;
+  const chapterAt = (f: number) => { let label = ""; for (const m of chapterMarks) { if (m.fraction <= f + 1e-6) label = m.label; else break; } return label; };
+  const barX = (f: number) => `calc(8px + (100% - 16px) * ${f})`; // the thumb travels the track minus half a thumb each side
   const commitSeek = () => {
     if (scrub === null) return;
     markJump();
@@ -799,14 +811,25 @@ export default function Reader() {
         <div className="flex items-center gap-1">
           <button className={`${btn} text-lg`} aria-label={rtl ? "Next page" : "Previous page"} onClick={() => viewRef.current?.goLeft()}><RIcon name="prev" size={22} /></button>
           <div className="relative min-w-0 flex-1">
+          {scrub !== null && (
+            <div aria-hidden className="pointer-events-none absolute bottom-full z-10 mb-1 max-w-[70vw] -translate-x-1/2 rounded-lg px-3 py-1.5 text-center text-xs shadow-lg"
+                 style={{ ...chromeStyle, [rtl ? "right" : "left"]: `clamp(4.5rem, ${barX(rtl ? 1 - scrub : scrub)}, calc(100% - 4.5rem))`, ...(rtl ? { transform: "translateX(50%)" } : {}) }}>
+              <div className="truncate font-medium">{chapterAt(scrub) || info.chapter || "Book"}</div>
+              <div className="tabular-nums opacity-75">{(scrub * 100).toFixed(1)}%{info.pageTotal ? ` · ≈ p. ${Math.max(1, Math.round(scrub * info.pageTotal))} of ${info.pageTotal}` : ""}</div>
+            </div>
+          )}
           {marks.map((m) => (
             <span key={m.id} className="pointer-events-none absolute top-0.5 h-2 w-1 -translate-x-1/2 rounded-sm bg-amber-400" style={{ [rtl ? "right" : "left"]: `calc(8px + (100% - 16px) * ${m.percent})`, ...(rtl ? { transform: "translateX(50%)" } : {}) }} />
           ))}
-          <input type="range" dir={rtl ? "rtl" : undefined} min={0} max={1000} step={1} value={Math.round(shown * 1000)} aria-label="Seek"
+          <input type="range" dir={rtl ? "rtl" : undefined} min={0} max={1000} step={1} value={Math.round(shown * 1000)} aria-label="Seek" aria-valuetext={`${chapterAt(shown) ? chapterAt(shown) + ", " : ""}${(shown * 100).toFixed(0)}%`}
             className="h-7 w-full cursor-pointer accent-sky-500"
             onPointerDown={() => { scrubbing.current = true; }}
             onChange={(e) => { scrubbing.current = true; setScrub(Number(e.target.value) / 1000); }}
             onPointerUp={commitSeek} onKeyUp={commitSeek} onBlur={commitSeek} onPointerCancel={() => { scrubbing.current = false; setScrub(null); }} />
+          {chapterMarks.map((m) => (
+            <span key={m.fraction} aria-hidden className="pointer-events-none absolute top-1/2 h-2.5 w-px -translate-y-1/2 bg-current opacity-45"
+                  style={{ [rtl ? "right" : "left"]: barX(m.fraction) }} />
+          ))}
           </div>
           <button className={`${btn} text-lg`} aria-label={rtl ? "Previous page" : "Next page"} onClick={() => viewRef.current?.goRight()}><RIcon name="next" size={22} /></button>
         </div>
