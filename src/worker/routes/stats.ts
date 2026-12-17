@@ -104,11 +104,11 @@ stats.get("/year", async (c) => {
   const [days, books, finished, yrs, prevSums, prevFinished] = await Promise.all([
     c.env.DB.prepare("SELECT day, SUM(seconds) AS seconds, SUM(pages) AS pages, SUM(words) AS words, SUM(sentences) AS sentences FROM reading_time WHERE user_id = ? AND day BETWEEN ? AND ? GROUP BY day ORDER BY day").bind(user.id, from, to).all<any>(),
     c.env.DB.prepare(
-      `SELECT b.id, b.title, b.authors, b.has_cover, b.cover_v, SUM(r.seconds) AS seconds, SUM(r.pages) AS pages FROM reading_time r JOIN books b ON b.id = r.book_id
+      `SELECT b.id, b.title, b.authors, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, b.cover_v, SUM(r.seconds) AS seconds, SUM(r.pages) AS pages FROM reading_time r JOIN books b ON b.id = r.book_id
         WHERE r.user_id = ? AND r.day BETWEEN ? AND ? AND b.status = 'ready' AND ${acc.sql} GROUP BY b.id ORDER BY seconds DESC LIMIT 10`,
     ).bind(user.id, from, to, ...acc.args).all<any>(),
     c.env.DB.prepare(
-      `SELECT b.id, b.title, b.authors, b.has_cover, b.cover_v, p.updated_at AS at FROM progress p JOIN books b ON b.id = p.book_id
+      `SELECT b.id, b.title, b.authors, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, b.cover_v, p.updated_at AS at FROM progress p JOIN books b ON b.id = p.book_id
         WHERE p.user_id = ? AND p.percent >= 0.98 AND p.locator != '' AND p.updated_at BETWEEN ? AND ? AND b.status = 'ready' AND ${acc.sql} ORDER BY p.updated_at`,
     ).bind(user.id, startTs, endTs, ...acc.args).all<any>(),
     c.env.DB.prepare("SELECT DISTINCT substr(day, 1, 4) AS y FROM reading_time WHERE user_id = ? AND seconds > 0 ORDER BY y DESC").bind(user.id).all<{ y: string }>(),
