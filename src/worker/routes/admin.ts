@@ -25,6 +25,33 @@ admin.get("/users", async (c) => {
   });
 });
 
+/** What one person is reading and has finished, and how much they read. Titles, progress and time only: never highlights, notes or the journal. */
+admin.get("/users/:id/reading", async (c) => {
+  const id = c.req.param("id");
+  const who = await c.env.DB.prepare("SELECT id, email, name FROM users WHERE id = ?").bind(id).first<{ id: string; email: string; name: string | null }>();
+  if (!who) return c.json({ error: "Not found" }, 404);
+  const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const [books, time] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT b.id, b.title, b.authors, b.cover_v, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, p.percent, p.updated_at
+         FROM progress p JOIN books b ON b.id = p.book_id
+        WHERE p.user_id = ? AND b.status = 'ready' AND p.percent > 0 ORDER BY p.updated_at DESC LIMIT 300`,
+    ).bind(id).all<any>(),
+    c.env.DB.prepare(
+      `SELECT COALESCE(SUM(seconds), 0) AS total, COALESCE(SUM(CASE WHEN day >= ? THEN seconds ELSE 0 END), 0) AS last30,
+              COUNT(DISTINCT CASE WHEN seconds >= 60 THEN day END) AS days FROM reading_time WHERE user_id = ?`,
+    ).bind(since, id).first<{ total: number; last30: number; days: number }>(),
+  ]);
+  const shape = (r: any) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[], hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0), percent: r.percent, at: r.updated_at });
+  const rows = books.results.map(shape);
+  return c.json({
+    user: { id: who.id, email: who.email, name: who.name },
+    stats: { totalSeconds: time?.total ?? 0, last30Seconds: time?.last30 ?? 0, readingDays: time?.days ?? 0 },
+    reading: rows.filter((b) => b.percent < 0.98),
+    finished: rows.filter((b) => b.percent >= 0.98),
+  });
+});
+
 admin.post("/users", async (c) => {
   const b = await c.req.json<{ email?: string; name?: string; role?: string; tempPassword?: string }>().catch(() => ({}) as any);
   const email = String(b.email ?? "").trim().toLowerCase();

@@ -7,6 +7,7 @@ import { useAuth } from "../lib/auth";
 import { Link } from "react-router-dom";
 import Invites from "../components/Invites";
 import { ago } from "../lib/device";
+import UserReading from "../components/UserReading";
 
 interface Row { id: string; email: string; name: string | null; role: "admin" | "member"; premium: boolean; can_upload: boolean; uploads: number; disabled: boolean; must_change_password: boolean; created_at: number; last_active: number | null; }
 
@@ -47,6 +48,7 @@ export default function Users() {
   const [adding, setAdding] = useState(false);
   const [inviting, setInviting] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [readId, setReadId] = useState<string | null>(null); // whose reading is open
   const [filter, setFilter] = useState("");
   const [view, setView] = useState("all");
   const [error, setError] = useState("");
@@ -106,7 +108,10 @@ export default function Users() {
     </div>
   );
   const manage = (u: Row) => (
-    <button className="btn-ghost !py-2 text-sm sm:!py-1" aria-expanded={openId === u.id} aria-controls={`manage-${u.id}`} aria-label={`Manage ${u.email}`} onClick={() => setOpenId(openId === u.id ? null : u.id)}>Manage <span aria-hidden>{openId === u.id ? "▴" : "▾"}</span></button>
+    <span className="inline-flex flex-wrap gap-2">
+      <button className="btn-ghost !py-2 text-sm sm:!py-1" aria-expanded={readId === u.id} aria-controls={`reading-${u.id}`} aria-label={`Reading by ${u.email}`} onClick={() => setReadId(readId === u.id ? null : u.id)}>Reading <span aria-hidden>{readId === u.id ? "▴" : "▾"}</span></button>
+      <button className="btn-ghost !py-2 text-sm sm:!py-1" aria-expanded={openId === u.id} aria-controls={`manage-${u.id}`} aria-label={`Manage ${u.email}`} onClick={() => setOpenId(openId === u.id ? null : u.id)}>Manage <span aria-hidden>{openId === u.id ? "▴" : "▾"}</span></button>
+    </span>
   );
   const all = users.data?.users ?? [];
   const test = VIEWS.find((v) => v.id === view)!.test;
@@ -195,6 +200,7 @@ export default function Users() {
             </div>
             <div className="mt-1 text-xs"><Presence u={u} /><span className="text-muted"> · Joined {joined(u.created_at)}</span></div>
             <div className="mt-3">{manage(u)}</div>
+            {readId === u.id && <div id={`reading-${u.id}`} className="mt-3 border-t border-line pt-3"><UserReading id={u.id} label={u.name || u.email} /></div>}
             {openId === u.id && <div className="mt-3 border-t border-line pt-3">{actions(u)}</div>}
           </div>
         ))}
@@ -215,6 +221,7 @@ export default function Users() {
                   <td>{statusInfo(u)}</td>
                   <td className="whitespace-nowrap p-3 text-right">{manage(u)}</td>
                 </tr>
+                {readId === u.id && <tr className="bg-sunken/50"><td colSpan={6} id={`reading-${u.id}`} className="px-3 pb-3"><UserReading id={u.id} label={u.name || u.email} /></td></tr>}
                 {openId === u.id && <tr className="bg-sunken/50"><td colSpan={6} className="px-3 pb-3">{actions(u)}</td></tr>}
               </Fragment>
             ))}
