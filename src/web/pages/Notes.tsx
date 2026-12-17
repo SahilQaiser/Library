@@ -32,23 +32,30 @@ export default function Notes() {
   });
   const entries = jlist.data?.pages.flatMap((p) => p.entries) ?? [];
   const items = list.data?.pages.flatMap((p) => p.highlights) ?? [];
-  const chip = (on: boolean) => `rounded-full border px-3 py-1 text-sm ${on ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`;
+  const tabKeys = (e: React.KeyboardEvent) => { // Left/Right/Home/End switch tabs (one tab stop for the pair)
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const next = e.key === "Home" ? "highlights" : e.key === "End" ? "journal" : tab === "highlights" ? "journal" : "highlights";
+    setParams(next === "journal" ? { tab: "journal" } : {}, { replace: true });
+    window.setTimeout(() => document.getElementById(`tab-${next}`)?.focus(), 0);
+  };
+  const chip = (on: boolean) => `tap rounded-full border px-3 py-1 text-sm ${on ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`;
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <div>
         <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Notes &amp; highlights</h1>
         <p className="mt-1 text-sm text-muted">{tab === "journal" ? "Your reading journal entries from every book. Only you can see this. Add them from a book’s page." : "Everything you’ve highlighted or noted, from every book. Only you can see this. Tap a passage to open it in the book."}</p>
-        <div className="mt-3 inline-flex overflow-hidden rounded-md border border-line text-sm" role="tablist" aria-label="What to show">
-          <button role="tab" aria-selected={tab === "highlights"} className={`px-4 py-1.5 ${tab === "highlights" ? "bg-sunken font-semibold" : "bg-surface hover:bg-sunken"}`} onClick={() => setParams({}, { replace: true })}>Highlights</button>
-          <button role="tab" aria-selected={tab === "journal"} className={`border-l border-line px-4 py-1.5 ${tab === "journal" ? "bg-sunken font-semibold" : "bg-surface hover:bg-sunken"}`} onClick={() => setParams({ tab: "journal" }, { replace: true })}>Journal</button>
+        <div className="mt-3 inline-flex overflow-hidden rounded-md border border-line text-sm" role="tablist" aria-label="What to show" onKeyDown={tabKeys}>
+          <button role="tab" id="tab-highlights" aria-selected={tab === "highlights"} aria-controls="notes-panel" tabIndex={tab === "highlights" ? 0 : -1} className={`tap px-4 py-1.5 ${tab === "highlights" ? "bg-sunken font-semibold" : "bg-surface hover:bg-sunken"}`} onClick={() => setParams({}, { replace: true })}>Highlights</button>
+          <button role="tab" id="tab-journal" aria-selected={tab === "journal"} aria-controls="notes-panel" tabIndex={tab === "journal" ? 0 : -1} className={`tap border-l border-line px-4 py-1.5 ${tab === "journal" ? "bg-sunken font-semibold" : "bg-surface hover:bg-sunken"}`} onClick={() => setParams({ tab: "journal" }, { replace: true })}>Journal</button>
         </div>
       </div>
       <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tab === "journal" ? "Search your journal and book titles" : "Search your highlights, notes and book titles"} aria-label="Search notes" />
       {tab === "highlights" && (
-        <>
+        <div role="tabpanel" id="notes-panel" aria-labelledby="tab-highlights" className="space-y-5">
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter">
-        <button className={chip(!color && !notesOnly)} onClick={() => { setColor(""); setNotesOnly(false); }}>All</button>
+        <button className={chip(!color && !notesOnly)} aria-pressed={!color && !notesOnly} onClick={() => { setColor(""); setNotesOnly(false); }}>All</button>
         <button className={chip(notesOnly)} aria-pressed={notesOnly} onClick={() => setNotesOnly(!notesOnly)}>With a note</button>
         {HL_NAMES.map((c) => (
           <button key={c} className={`${chip(color === c)} inline-flex items-center gap-1.5`} aria-pressed={color === c} onClick={() => setColor(color === c ? "" : c)}>
@@ -57,8 +64,9 @@ export default function Notes() {
         ))}
       </div>
 
+      <p role="status" className={items.length > 0 ? "text-sm text-muted" : "sr-only"}>{!list.isLoading && !list.isError && items.length > 0 ? `${items.length}${list.hasNextPage ? "+" : ""} highlight${items.length === 1 && !list.hasNextPage ? "" : "s"}${term ? ` matching “${term}”` : ""}` : ""}</p>
       {list.isLoading && <RowsSkeleton cover={false} />}
-      {list.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load your notes. Check your connection.</p>}
+      {list.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load your notes. Check your connection. <button className="ml-2 underline" onClick={() => void list.refetch()}>Try again</button></p>}
       {!list.isLoading && !list.isError && items.length === 0 && (
         <div className="card px-6 py-12 text-center text-muted">
           {term || color || notesOnly ? "Nothing matches." : <>No highlights yet. Select some text while reading to highlight it or add a note.</>}
@@ -73,18 +81,19 @@ export default function Notes() {
             </Link>
             <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2 text-xs text-muted">
               <Link to={`/book/${h.bookId}`} dir="auto" className="min-w-0 truncate font-medium hover:underline">{h.bookTitle}</Link>
-              <span className="shrink-0">{new Date(h.updatedAt * 1000).toLocaleDateString()}</span>
+              <span className="flex shrink-0 items-center gap-2"><span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full" style={{ background: HL_COLORS[h.color] }} aria-hidden /><span className="capitalize">{h.color}<span className="sr-only"> highlight</span></span></span><span>{new Date(h.updatedAt * 1000).toLocaleDateString()}</span></span>
             </div>
           </li>
         ))}
       </ul>
       {list.hasNextPage && <button className="btn-ghost w-full" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{list.isFetchingNextPage ? "Loading…" : "Show more"}</button>}
-        </>
+        </div>
       )}
       {tab === "journal" && (
-        <>
+        <div role="tabpanel" id="notes-panel" aria-labelledby="tab-journal" className="space-y-5">
+          <p role="status" className={entries.length > 0 ? "text-sm text-muted" : "sr-only"}>{!jlist.isLoading && !jlist.isError && entries.length > 0 ? `${entries.length}${jlist.hasNextPage ? "+" : ""} journal entr${entries.length === 1 && !jlist.hasNextPage ? "y" : "ies"}${term ? ` matching “${term}”` : ""}` : ""}</p>
           {jlist.isLoading && <RowsSkeleton cover={false} />}
-          {jlist.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load your journal. Check your connection.</p>}
+          {jlist.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load your journal. Check your connection. <button className="ml-2 underline" onClick={() => void jlist.refetch()}>Try again</button></p>}
           {!jlist.isLoading && !jlist.isError && entries.length === 0 && (
             <div className="card px-6 py-12 text-center text-muted">{term ? "Nothing matches." : "No journal entries yet. Open a book and write one under “Reading journal”."}</div>
           )}
@@ -102,7 +111,7 @@ export default function Notes() {
             ))}
           </ul>
           {jlist.hasNextPage && <button className="btn-ghost w-full" disabled={jlist.isFetchingNextPage} onClick={() => void jlist.fetchNextPage()}>{jlist.isFetchingNextPage ? "Loading…" : "Show more"}</button>}
-        </>
+        </div>
       )}
     </div>
   );
