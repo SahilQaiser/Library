@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import Menu from "../components/Menu";
+import { item as menuItem } from "../components/NavIcon";
 import { openSearchAll } from "../lib/searchAll";
 import { CoverGridSkeleton, RowsSkeleton, EmptyState } from "../components/Skeleton";
 import { confirmThen, askPrompt } from "../lib/dialog";
@@ -81,6 +83,7 @@ export default function Library() {
   const shelf: Shelf = listId ? { kind: "list", id: listId } : wantMode ? { kind: "list", id: "" } : status === "reading" ? { kind: "reading" } : status === "read" ? { kind: "read" } : { kind: "all" };
 
   const [sort, setSort] = useState<"title" | "added" | "rating">("added");
+  const [shelfSort, setShelfSort] = useState<"default" | "title" | "added" | "rating">("default"); // sorting for Reading, Read and lists (done here; "All books" sorts on the server)
   const [view, setView] = useState<"grid" | "list">(() => (localStorage.getItem("library.view") as "grid" | "list") || "grid");
   const [error, setError] = useState("");
   const [selecting, setSelecting] = useState(false);
@@ -93,7 +96,7 @@ export default function Library() {
   const [peopleOpen, setPeopleOpen] = useState(false); // owner: pick who a list is shared with
   const [listsOpen, setListsOpen] = useState(false); // phone: the lists sheet
   const [filtersOpen, setFiltersOpen] = useState(false); // phone: the category and language sheet
-  useEffect(() => { setError(""); }, [listId, status]); // a message about one shelf shouldn't follow you to another
+  useEffect(() => { setError(""); setShelfSort("default"); }, [listId, status]); // a message about one shelf shouldn't follow you to another
   const [group, setGroup] = useState(() => localStorage.getItem("library.group") !== "off");
   useEffect(() => { // another device changed these
     const on = () => { setView((localStorage.getItem("library.view") as "grid" | "list") || "grid"); setGroup(localStorage.getItem("library.group") !== "off"); };
@@ -224,6 +227,12 @@ export default function Library() {
     const inB = (inList.data?.bundles ?? []).filter((e) => !needle || e.title.toLowerCase().includes(needle));
     items = wantMode && !listId ? (lists.isSuccess ? [] : undefined) : inList.data ? [...inB.map((entry): Item => ({ type: "bundle", entry })), ...(books ?? []).map((book): Item => ({ type: "book", book }))] : undefined;
   } else items = books?.map((book): Item => ({ type: "book", book }));
+  if (shelf.kind !== "all" && items && shelfSort !== "default") {
+    const name = (i: Item) => sortName(i.type === "book" ? i.book.title : i.entry.title);
+    const added = (i: Item) => (i.type === "book" ? i.book.addedAt : i.entry.addedAt);
+    const stars = (i: Item) => (i.type === "book" ? i.book.myRating ?? 0 : 0);
+    items = [...items].sort((a, b) => shelfSort === "added" ? added(b) - added(a) : shelfSort === "rating" ? stars(b) - stars(a) || name(a).localeCompare(name(b)) : name(a).localeCompare(name(b)));
+  }
   const loading = source.isLoading || (wantMode && lists.isLoading) || (shelf.kind === "all" && group && bundlesQ.isLoading);
   // a failed request is not an empty library: say so, and let the user retry
   const failedLoad = !loading && source.isError && !items?.length && !(shelf.kind === "list" && one.isError);
@@ -427,20 +436,21 @@ export default function Library() {
             </div>
           )}
           {shelf.kind === "all" && hasFilters && (
-            <div className="mb-5 flex flex-wrap items-center gap-2 lg:hidden">
-              <button className={`${chip(false)} inline-flex items-center gap-1.5 font-medium`} aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
+            <div className={`mb-5 flex flex-wrap items-center gap-2 ${activeFilters ? "" : "lg:hidden"}`} role="group" aria-label="Filters">
+              <button className={`${chip(false)} inline-flex items-center gap-1.5 font-medium lg:hidden`} aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M3 5h18M6 12h12M10 19h4" /></svg>
                 Filters{activeFilters ? ` · ${activeFilters}` : ""}
               </button>
-              {category && <button className="rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "category"))} aria-label={`Remove filter: ${categoryLabel}`}>{categoryLabel} ✕</button>}
-              {language && <button className="rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "language"))} aria-label={`Remove filter: ${langLabel}`}>{langLabel} ✕</button>}
-              {rating > 0 && <button className="rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "rating"))} aria-label={`Remove filter: ${rating} stars and up`}>{rating}★ and up ✕</button>}
-              {state && <button className="rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "state"))} aria-label={`Remove filter: ${STATES.find((x) => x.id === state)!.label}`}>{STATES.find((x) => x.id === state)!.label} ✕</button>}
+              {category && <button className="tap rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "category"))} aria-label={`Remove filter: ${categoryLabel}`}>{categoryLabel} ✕</button>}
+              {language && <button className="tap rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "language"))} aria-label={`Remove filter: ${langLabel}`}>{langLabel} ✕</button>}
+              {rating > 0 && <button className="tap rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "rating"))} aria-label={`Remove filter: ${rating} stars and up`}>{rating}★ and up ✕</button>}
+              {state && <button className="tap rounded-full border border-accent bg-accent/10 px-3 py-1.5 text-sm text-accent" onClick={() => go(keep({}, "state"))} aria-label={`Remove filter: ${STATES.find((x) => x.id === state)!.label}`}>{STATES.find((x) => x.id === state)!.label} ✕</button>}
+            {activeFilters > 1 && <button className="px-2 py-1.5 text-sm text-link hover:underline" onClick={() => go(keep({}, "category", true))}>Clear all filters</button>}
             </div>
           )}
           <div className="mb-7 flex flex-wrap items-center gap-x-3 gap-y-4 border-b border-line pb-5 sm:mb-4 sm:pb-2">
             <h2 className="font-serif text-2xl font-bold sm:text-xl">{title}</h2>
-            {items && <span className="text-sm text-muted">{items.length} {grouped ? (items.length === 1 ? "title" : "titles") : shelf.kind === "list" ? (items.length === 1 ? "item" : "items") : items.length === 1 ? "book" : "books"}{q ? ` matching “${q}”` : ""}</span>}
+            {items && <span className="text-sm text-muted">{items.length} {grouped ? (items.length === 1 ? "title" : "titles") : shelf.kind === "list" ? (items.length === 1 ? "item" : "items") : items.length === 1 ? "book" : "books"}{q ? ` matching “${q}”` : ""}{grouped ? " · series shown as one" : ""}</span>}
             {q && <button className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs hover:bg-sunken sm:hidden" onClick={() => setParams((p) => { const n = new URLSearchParams(p); n.delete("q"); return n; }, { replace: true })}>Clear search ✕</button>}
             {uploader && (
               <button className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs hover:bg-sunken" onClick={() => go({})} title="Show everything again">
@@ -458,8 +468,14 @@ export default function Library() {
                 </select>
                 <button className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs hover:bg-sunken" onClick={() => setPeopleOpen(true)}
                   title="Pick the members who can open this list and add books to it">👥 Share with people{current.people ? ` (${current.people})` : ""}</button>
-                <button className="text-sm text-link hover:underline" onClick={async () => { const n = await askPrompt("Rename list", current.name); if (n?.trim() && n.trim() !== current.name) rename.mutate(n); }}>Rename</button>
-                <button className="text-sm text-red-700 hover:underline dark:text-red-400" onClick={() => confirmThen(`Delete the list “${current.name}”? The books themselves are kept.`, () => remove.mutate())}>Delete list</button>
+                <Menu align="left" ariaLabel="More list actions" buttonClass="tap rounded-full border border-line bg-surface px-3 py-0.5 text-base leading-none hover:bg-sunken" label={<span aria-hidden>⋯</span>}>
+                  {(close) => (
+                    <>
+                      <button className={menuItem} onClick={async () => { close(); const n = await askPrompt("Rename list", current.name); if (n?.trim() && n.trim() !== current.name) rename.mutate(n); }}>Rename list</button>
+                      <button className={`${menuItem} text-red-700 dark:text-red-400`} onClick={() => { close(); confirmThen(`Delete the list “${current.name}”? The books themselves are kept.`, () => remove.mutate()); }}>Delete list…</button>
+                    </>
+                  )}
+                </Menu>
               </>
             )}
             {current && !current.mine && (
@@ -478,6 +494,14 @@ export default function Library() {
                 {<button className={`btn-ghost !py-2 text-sm sm:!py-1 ${selecting ? "!border-accent" : ""}`} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>{selecting ? "Done" : "☑ Select"}</button>}
                 {shelf.kind === "all" && user?.role === "admin" && <button className="btn-ghost !py-2 text-sm sm:!py-1" onClick={newBundle}>＋ Bundle</button>}
               </div>
+              {shelf.kind !== "all" && !!items?.length && (
+                <select className="input !w-auto min-w-0 flex-1 !py-2 text-sm sm:flex-none sm:!py-1" value={shelfSort} onChange={(e) => setShelfSort(e.target.value as typeof shelfSort)} aria-label="Sort">
+                  <option value="default">{shelf.kind === "reading" || shelf.kind === "read" ? "Most recent" : "List order"}</option>
+                  <option value="title">Title A–Z</option>
+                  <option value="added">Recently added</option>
+                  <option value="rating">My rating</option>
+                </select>
+              )}
               {shelf.kind === "all" && (
                 <select className="input !w-auto min-w-0 flex-1 !py-2 text-sm sm:flex-none sm:!py-1" value={sort} onChange={(e) => { setSort(e.target.value as any); if (params.has("page")) goPage(1); }} aria-label="Sort">
                   <option value="title">Title A–Z</option>
