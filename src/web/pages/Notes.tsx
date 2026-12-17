@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RowsSkeleton } from "../components/Skeleton";
 import { Link, useSearchParams } from "react-router-dom";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -27,12 +27,30 @@ function byMonth<T>(list: T[], at: (x: T) => number): { label: string; rows: T[]
 const dayOf = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 const actionBtn = "tap rounded px-2 text-link hover:underline";
 
+/** Wraps the search term in <mark> so you can see why a row matched. */
+function Hl({ text, term }: { text: string; term: string }) {
+  if (!term) return <>{text}</>;
+  const re = new RegExp(`(${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi");
+  return <>{text.split(re).map((part, i) => i % 2 ? <mark key={i} className="rounded-sm bg-yellow-200 px-0.5 text-black">{part}</mark> : part)}</>;
+}
+
+/** Long text is cut to a few lines; this says whether it was cut, so we only offer "Show more" when it helps. */
+function useClamp(dep: string) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => { const el = ref.current; if (el && !open) setCut(el.scrollHeight > el.clientHeight + 1); }, [dep, open]);
+  return { ref, open, setOpen, cut };
+}
+const moreBtn = "tap ml-3 mb-1 rounded px-1 text-xs text-link hover:underline";
+
 async function copyText(text: string) {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
 
-function HighlightRow({ h, filtered, onlyThisBook }: { h: Item; filtered: boolean; onlyThisBook: (id: string) => void }) {
+function HighlightRow({ h, filtered, onlyThisBook, term }: { h: Item; filtered: boolean; onlyThisBook: (id: string) => void; term: string }) {
   const qc = useQueryClient();
+  const clamp = useClamp(h.text ?? "");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(h.note ?? "");
   const [err, setErr] = useState("");
@@ -53,9 +71,10 @@ function HighlightRow({ h, filtered, onlyThisBook }: { h: Item; filtered: boolea
   return (
     <li className="card overflow-hidden">
       <Link to={`/read/${h.bookId}?hl=${h.id}`} className="block border-l-4 px-4 py-3 hover:bg-sunken" style={{ borderColor: HL_COLORS[h.color] }}>
-        {h.text && <p dir="auto" className="line-clamp-4 leading-snug">{h.text}</p>}
-        {h.note && !editing && <p dir="auto" className="mt-1.5 whitespace-pre-line text-sm italic text-muted">{h.note}</p>}
+        {h.text && <p ref={clamp.ref} dir="auto" className={`leading-snug ${clamp.open ? "" : "line-clamp-4"}`}><Hl text={h.text} term={term} /></p>}
+        {h.note && !editing && <p dir="auto" className="mt-1.5 whitespace-pre-line text-sm italic text-muted"><Hl text={h.note} term={term} /></p>}
       </Link>
+      {(clamp.cut || clamp.open) && <button type="button" className={moreBtn} aria-expanded={clamp.open} onClick={() => clamp.setOpen(!clamp.open)}>{clamp.open ? "Show less" : "Show more"}</button>}
       {editing && (
         <form className="space-y-2 border-t border-line px-4 py-3" onSubmit={(e) => { e.preventDefault(); patch.mutate({ note: draft }); }}>
           <textarea className="input min-h-20" dir="auto" maxLength={2000} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Your note on this passage" autoFocus />
@@ -63,7 +82,7 @@ function HighlightRow({ h, filtered, onlyThisBook }: { h: Item; filtered: boolea
         </form>
       )}
       <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2 text-xs text-muted">
-        <Link to={`/book/${h.bookId}`} dir="auto" className="min-w-0 truncate font-medium hover:underline">{h.bookTitle}</Link>
+        <Link to={`/book/${h.bookId}`} dir="auto" className="min-w-0 truncate font-medium hover:underline"><Hl text={h.bookTitle} term={term} /></Link>
         <span className="flex shrink-0 items-center gap-2"><span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full" style={{ background: HL_COLORS[h.color] }} aria-hidden /><span className="capitalize">{h.color}<span className="sr-only"> highlight</span></span></span><span>{dayOf(h.updatedAt)}</span></span>
       </div>
       <div className="flex flex-wrap items-center gap-x-1 gap-y-1 border-t border-line px-2 py-1 text-xs">
@@ -85,8 +104,9 @@ function HighlightRow({ h, filtered, onlyThisBook }: { h: Item; filtered: boolea
   );
 }
 
-function JournalRow({ e, filtered, onlyThisBook }: { e: Entry; filtered: boolean; onlyThisBook: (id: string) => void }) {
+function JournalRow({ e, filtered, onlyThisBook, term }: { e: Entry; filtered: boolean; onlyThisBook: (id: string) => void; term: string }) {
   const qc = useQueryClient();
+  const clamp = useClamp(e.body);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(e.body);
   const [err, setErr] = useState("");
@@ -108,12 +128,15 @@ function JournalRow({ e, filtered, onlyThisBook }: { e: Entry; filtered: boolean
           <div className="flex gap-2"><button className="btn !py-1.5" disabled={save.isPending || !draft.trim()}>{save.isPending ? "Saving…" : "Save"}</button><button type="button" className="btn-ghost !py-1.5" onClick={() => { setEditing(false); setDraft(e.body); }}>Cancel</button></div>
         </form>
       ) : (
-        <Link to={`/book/${e.bookId}`} className="block px-4 py-3 hover:bg-sunken">
-          <p dir="auto" className="line-clamp-6 whitespace-pre-line leading-relaxed">{e.body}</p>
-        </Link>
+        <>
+          <Link to={`/book/${e.bookId}`} className="block px-4 py-3 hover:bg-sunken">
+            <p ref={clamp.ref} dir="auto" className={`whitespace-pre-line leading-relaxed ${clamp.open ? "" : "line-clamp-6"}`}><Hl text={e.body} term={term} /></p>
+          </Link>
+          {(clamp.cut || clamp.open) && <button type="button" className={moreBtn} aria-expanded={clamp.open} onClick={() => clamp.setOpen(!clamp.open)}>{clamp.open ? "Show less" : "Show more"}</button>}
+        </>
       )}
       <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2 text-xs text-muted">
-        <Link to={`/book/${e.bookId}`} dir="auto" className="min-w-0 truncate font-medium hover:underline">{e.bookTitle}</Link>
+        <Link to={`/book/${e.bookId}`} dir="auto" className="min-w-0 truncate font-medium hover:underline"><Hl text={e.bookTitle} term={term} /></Link>
         <span className="shrink-0">{e.percent !== null ? `${Math.round(e.percent * 100)}% · ` : ""}{dayOf(e.createdAt)}{e.updatedAt > e.createdAt ? " · edited" : ""}</span>
       </div>
       <div className="flex flex-wrap items-center gap-x-1 gap-y-1 border-t border-line px-2 py-1 text-xs">
@@ -269,13 +292,13 @@ export default function Notes() {
           {list.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load your notes. Check your connection. <button className="ml-2 underline" onClick={() => void list.refetch()}>Try again</button></p>}
           {!list.isLoading && !list.isError && items.length === 0 && (
             <div className="card px-6 py-12 text-center text-muted">
-              {term || color || notesOnly || bookId ? "Nothing matches." : <>No highlights yet. Select some text while reading to highlight it or add a note.</>}
+              {term || color || notesOnly || bookId ? "Nothing matches." : <>No highlights yet. Select some text while reading to highlight it or add a note.<div className="mt-4"><Link to="/books" className="btn">Choose a book to read</Link></div></>}
             </div>
           )}
           {byMonth(items, (h) => h.updatedAt).map((g) => (
             <section key={g.label} aria-label={g.label}>
               <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">{g.label}</h2>
-              <ul className="space-y-3">{g.rows.map((h) => <HighlightRow key={h.id} h={h} filtered={!!bookId} onlyThisBook={onlyThisBook} />)}</ul>
+              <ul className="space-y-3">{g.rows.map((h) => <HighlightRow key={h.id} h={h} filtered={!!bookId} onlyThisBook={onlyThisBook} term={term} />)}</ul>
             </section>
           ))}
           {list.hasNextPage && <button className="btn-ghost w-full" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{list.isFetchingNextPage ? "Loading…" : "Show more"}</button>}
@@ -287,12 +310,12 @@ export default function Notes() {
           {jlist.isLoading && <RowsSkeleton cover={false} />}
           {jlist.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load your journal. Check your connection. <button className="ml-2 underline" onClick={() => void jlist.refetch()}>Try again</button></p>}
           {!jlist.isLoading && !jlist.isError && entries.length === 0 && (
-            <div className="card px-6 py-12 text-center text-muted">{term || bookId ? "Nothing matches." : "No journal entries yet. Open a book and write one under “Reading journal”."}</div>
+            <div className="card px-6 py-12 text-center text-muted">{term || bookId ? "Nothing matches." : <>No journal entries yet. Open any book and write one under “Reading journal”.<div className="mt-4"><Link to="/books" className="btn">Choose a book</Link></div></>}</div>
           )}
           {byMonth(entries, (e) => e.createdAt).map((g) => (
             <section key={g.label} aria-label={g.label}>
               <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">{g.label}</h2>
-              <ul className="space-y-3">{g.rows.map((e) => <JournalRow key={e.id} e={e} filtered={!!bookId} onlyThisBook={onlyThisBook} />)}</ul>
+              <ul className="space-y-3">{g.rows.map((e) => <JournalRow key={e.id} e={e} filtered={!!bookId} onlyThisBook={onlyThisBook} term={term} />)}</ul>
             </section>
           ))}
           {jlist.hasNextPage && <button className="btn-ghost w-full" disabled={jlist.isFetchingNextPage} onClick={() => void jlist.fetchNextPage()}>{jlist.isFetchingNextPage ? "Loading…" : "Show more"}</button>}
