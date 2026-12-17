@@ -10,10 +10,26 @@ import MetadataLookup from "../components/MetadataLookup";
 import CategoryPicker from "../components/CategoryPicker";
 import { useAuth } from "../lib/auth";
 import { setPref } from "../lib/prefs";
+import { languageKey } from "../../worker/lang";
 
 type Status = "queued" | "reading" | "review" | "uploading" | "done" | "duplicate" | "error";
 interface Form { title: string; authors: string; series: string; seriesIndex: string; language: string; publisher: string; description: string }
-interface Item { id: number; name: string; status: Status; pct: number; msg?: string; file?: File; form?: Form; cover?: Blob | null; coverUrl?: string; coverEdited?: boolean; twoPage?: boolean; note?: string; sha256?: string; format?: string; cats?: string[]; bookId?: string; open?: boolean; }
+interface Item { id: number; name: string; status: Status; pct: number; msg?: string; file?: File; form?: Form; cover?: Blob | null; coverUrl?: string; coverEdited?: boolean; twoPage?: boolean; note?: string; sha256?: string; format?: string; cats?: string[]; bookId?: string; open?: boolean; dupId?: string; }
+
+// languages offered as suggestions (the code is what gets stored; the name is shown beside it)
+const COMMON_LANGUAGES: [string, string][] = [["en", "English"], ["ur", "Urdu"], ["ar", "Arabic"], ["fa", "Persian"], ["ks", "Kashmiri"], ["ps", "Pashto"], ["sd", "Sindhi"], ["pa", "Punjabi"], ["hi", "Hindi"], ["bn", "Bengali"], ["tr", "Turkish"], ["fr", "French"], ["de", "German"], ["es", "Spanish"], ["ru", "Russian"], ["zh", "Chinese"]];
+const LOOKS_LIKE_FILENAME = /_|\.(epub|pdf|mobi|azw3?|txt)$/i; // the same test Library health uses
+
+/** Things worth fixing before a book is published (the same ones Library health would flag later). */
+function hintsOf(f: Form): string[] {
+  const out: string[] = [];
+  if (!f.authors.trim()) out.push("No author found. Add one, so search and duplicate checks work.");
+  if (!f.language.trim()) out.push("No language set. Right-to-left books need it to turn pages the right way.");
+  else if ((languageKey(f.language) ?? "").startsWith("x:")) out.push(`“${f.language.trim()}” isn’t a language the library recognises. Pick one from the suggestions.`);
+  if (LOOKS_LIKE_FILENAME.test(f.title)) out.push("The title looks like a file name. Type the book’s real title.");
+  if (f.series.trim() && !f.seriesIndex.trim()) out.push("It is in a series but has no volume number, so volumes can’t be put in order.");
+  return out;
+}
 
 const MAX = 100 * 1024 * 1024; // Workers free-plan request body limit
 
@@ -159,7 +175,7 @@ export default function Upload() {
       // don't leave a half-finished entry behind on the server (it would hold space and block a retry)
       if (bookId) void api(`/api/books/${bookId}`, { method: "DELETE" }).catch(() => {});
       // 409 covers two different situations; show the server's own explanation rather than guessing
-      if (e instanceof ApiError && e.status === 409) patch(id, { status: "duplicate", msg: e.message });
+      if (e instanceof ApiError && e.status === 409) patch(id, { status: "duplicate", msg: e.message, dupId: typeof e.data?.id === "string" ? e.data.id : undefined });
       else patch(id, { status: "error", msg: e.message });
       return null;
     }
@@ -206,6 +222,18 @@ export default function Upload() {
     reading.current = false;
   }
 
+  /** Try a failed book again, keeping what you typed. (Only a book that was not yet read, or a converted text file, starts over.) */
+  function retry(i: Item) {
+    const f = i.file;
+    if (!f) return;
+    if (!i.form || !i.sha256 || !i.format || /\.txt$/i.test(f.name)) { remove(i.id); void add([f]); return; }
+    cancelled.current.delete(i.id);
+    patch(i.id, { status: "review", pct: 0, msg: undefined, bookId: undefined });
+    const job = xferChain.current.then(() => transfer(i.id, f, i.cover ?? null, { sha256: i.sha256, format: i.format, ...metaOf(i.form!, f.name) }));
+    xferChain.current = job;
+    xfers.current.set(i.id, job);
+  }
+
   async function startUploads(ids: number[]) { await Promise.all(ids.map(publish)); }
 
   const setField = (id: number, k: keyof Form, v: string) => setItems((xs) => xs.map((x) => (x.id === id && x.form ? { ...x, form: { ...x.form, [k]: v } } : x)));
@@ -248,6 +276,7 @@ export default function Upload() {
         </select>
       </label>
       <p role="status" className="sr-only">{announce}</p>
+      <datalist id="upload-languages">{COMMON_LANGUAGES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</datalist>
       {items.length > 1 && (
         <section aria-label="Upload progress" className="card space-y-2 p-3 text-sm">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -285,6 +314,7 @@ export default function Upload() {
             error: ["✕", i.msg ?? "Something went wrong"],
           };
           const sending = (i.status === "review" && i.pct < 1) || i.status === "uploading";
+          const hints = i.status === "review" && i.form ? hintsOf(i.form) : [];
           return (
           <li key={i.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
             <div className="flex items-start gap-3">
@@ -292,14 +322,21 @@ export default function Upload() {
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium" dir="auto" title={title}>{title}</div>
                 {i.status === "review" && !isOpen && i.form && <div className="truncate text-xs text-muted" dir="auto">{i.form.authors || "No author yet"}{i.form.series ? ` · ${i.form.series}${i.form.seriesIndex ? ` #${i.form.seriesIndex}` : ""}` : ""}</div>}
+                {i.status === "review" && !isOpen && hints.length > 0 && <p className="mt-0.5 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400"><span aria-hidden className="w-4 shrink-0 text-center">⚠</span><span>{hints.length === 1 ? hints[0] : `${hints.length} things to check: ${hints.map((h) => h.split(/[.:]/)[0]!.toLowerCase()).join(", ")}`}</span></p>}
                 <p className={`mt-0.5 flex items-start gap-1.5 ${color[i.status]}`}><span aria-hidden className="w-4 shrink-0 text-center">{what[i.status][0]}</span><span className="min-w-0 break-words">{what[i.status][1]}</span></p>
               </div>
               {i.status === "done" && i.bookId && <Link to={`/book/${i.bookId}`} className="shrink-0 text-link hover:underline">Open book</Link>}
+              {i.status === "duplicate" && i.dupId && <Link to={`/book/${i.dupId}`} className="shrink-0 text-link hover:underline">Open the existing book</Link>}
             </div>
             {sending && (
               <div className="mt-2 h-1 overflow-hidden rounded bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(i.pct * 100)} aria-label={`Sending ${title}`}><div className="h-1 rounded bg-accent transition-[width]" style={{ width: `${i.pct * 100}%` }} /></div>
             )}
             {i.status === "review" && i.note && <p className="mt-1 text-xs text-muted">{i.note}</p>}
+            {i.status === "review" && isOpen && hints.length > 0 && (
+              <ul className="mt-2 space-y-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                {hints.map((h) => <li key={h} className="flex gap-1.5"><span aria-hidden>⚠</span><span>{h}</span></li>)}
+              </ul>
+            )}
             {i.status === "review" && i.msg && <p role="alert" className="mt-1 text-xs text-red-700 dark:text-red-400">{i.msg}</p>}
             {i.status === "review" && i.form && isOpen && (
               <div className="mt-3 flex flex-col gap-3 sm:flex-row">
@@ -322,7 +359,7 @@ export default function Upload() {
                   <label className="sm:col-span-2"><span className="text-xs text-muted">Authors (comma separated)</span><input className="input" value={i.form.authors} onChange={(e) => setField(i.id, "authors", e.target.value)} /></label>
                   <label><span className="text-xs text-muted">Series</span><input className="input" value={i.form.series} maxLength={300} onChange={(e) => setField(i.id, "series", e.target.value)} /></label>
                   <label><span className="text-xs text-muted">Volume number</span><input className="input" inputMode="decimal" value={i.form.seriesIndex} onChange={(e) => setField(i.id, "seriesIndex", e.target.value)} /></label>
-                  <label><span className="text-xs text-muted">Language</span><input className="input" value={i.form.language} maxLength={20} onChange={(e) => setField(i.id, "language", e.target.value)} /></label>
+                  <label><span className="text-xs text-muted">Language</span><input className="input" list="upload-languages" placeholder="e.g. ur or Urdu" value={i.form.language} maxLength={20} onChange={(e) => setField(i.id, "language", e.target.value)} /></label>
                   <label><span className="text-xs text-muted">Publisher</span><input className="input" value={i.form.publisher} maxLength={300} onChange={(e) => setField(i.id, "publisher", e.target.value)} /></label>
                   {i.format === "pdf" && (
                     <label className="flex cursor-pointer items-start gap-2 text-sm sm:col-span-2">
@@ -342,8 +379,11 @@ export default function Upload() {
                 <button className="btn-ghost !py-2.5 sm:!py-1.5" onClick={() => discard(i.id)}>Remove</button>
               </div>
             )}
-            {i.status === "error" && i.file && (
-              <button className="mt-2 text-link hover:underline" onClick={() => { const f = i.file!; remove(i.id); void add([f]); }}>Try again</button>
+            {(i.status === "error" || i.status === "duplicate") && (
+              <div className="mt-2 flex flex-wrap gap-4">
+                {i.status === "error" && i.file && <button className="text-link hover:underline" onClick={() => retry(i)}>Try again</button>}
+                <button className="text-muted hover:underline" onClick={() => remove(i.id)}>Dismiss</button>
+              </div>
             )}
           </li>
           );
