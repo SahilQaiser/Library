@@ -145,12 +145,13 @@ export default function Layout() {
         </div>
       )}
       <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-8 sm:px-4 sm:py-6"><Outlet /></main>
-      <footer className="mt-10 border-t border-line bg-sunken/60 px-5 py-6 text-center sm:px-4">
-        <p className="text-xs text-muted">Can’t find a book you’re looking for?</p>
-        <Link to="/requests" className="mt-2 inline-flex rounded-full border border-line bg-surface px-4 py-1.5 text-sm font-medium text-link hover:bg-sunken">Request a book{waiting > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-xs font-semibold text-on-accent" title="Requests waiting for you">{waiting}</span>}</Link>
-        <p className="mt-4 text-xs text-muted" title={`Version ${__APP_VERSION__}${__APP_COMMIT__ ? `, commit ${__APP_COMMIT__}` : ""}${versionQ.data?.id ? `, deploy ${versionQ.data.id}` : ""}${versionQ.data?.at ? `, deployed ${new Date(versionQ.data.at).toLocaleString()}` : ""}`}>
-          {__APP_VERSION__ === "dev" ? "dev build" : `v${__APP_VERSION__}`}{__APP_COMMIT__ && <> · {__APP_COMMIT__}</>}{versionQ.data?.id && <> · deploy {versionQ.data.id.slice(0, 8)}</>}
-        </p>
+      <footer className="mt-10 border-t border-line px-5 py-4 text-center text-xs text-muted sm:px-4">
+        <Link to="/requests" className="hover:text-ink hover:underline">Can’t find a book? Request it{waiting > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-xs font-semibold text-on-accent" title="Requests waiting for you">{waiting}</span>}</Link>
+        {user?.role === "admin" && (
+          <span className="mt-1 block" title={`Version ${__APP_VERSION__}${__APP_COMMIT__ ? `, commit ${__APP_COMMIT__}` : ""}${versionQ.data?.id ? `, deploy ${versionQ.data.id}` : ""}${versionQ.data?.at ? `, deployed ${new Date(versionQ.data.at).toLocaleString()}` : ""}`}>
+            {__APP_VERSION__ === "dev" ? "dev build" : `v${__APP_VERSION__}`}{__APP_COMMIT__ && <> · {__APP_COMMIT__}</>}{versionQ.data?.id && <> · deploy {versionQ.data.id.slice(0, 8)}</>}
+          </span>
+        )}
       </footer>
       {/* phones: a tab bar for the four places you go most */}
       <nav className="fixed inset-x-0 bottom-0 z-[35] flex border-t border-line bg-page/95 backdrop-blur sm:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }} aria-label="Main">

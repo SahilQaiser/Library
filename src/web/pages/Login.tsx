@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import PasswordInput from "../components/PasswordInput";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { clearOfflineData } from "../lib/offline";
@@ -36,20 +37,24 @@ export default function Login() {
   return (
     <div className="flex min-h-full flex-col items-center justify-center gap-6 p-4">
       <div className="text-center">
-        <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-xl bg-accent text-3xl text-on-accent shadow-lg">📖</div>
+        <img src="/icon.svg" alt="" width={56} height={56} className="mx-auto mb-3 h-14 w-14 rounded-xl shadow-lg" />
         <h1 className="font-serif text-3xl font-bold">Library</h1>
         <p className="mt-1 text-muted">Your private bookshelf, on every device.</p>
       </div>
       <form onSubmit={submit} className="card w-full max-w-sm space-y-4 p-6 shadow-sm">
         <h2 className="font-serif text-xl font-bold">Sign in</h2>
         <label className="block space-y-1 text-sm"><span className="text-muted">Email</span>
-          <input className="input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <input className="input" type="email" inputMode="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} required />
         </label>
         <label className="block space-y-1 text-sm"><span className="text-muted">Password</span>
-          <input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </label>
-        {error && <p className="text-sm text-red-700 dark:text-red-400">{error}</p>}
+        {error && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>}
         <button className="btn w-full !py-2.5" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+        <details className="text-sm">
+          <summary className="cursor-pointer text-center text-link hover:underline">Forgot your password?</summary>
+          <p className="mt-2 text-muted">Ask the person who runs this library to reset it. They will give you a temporary password, and you choose your own at your next sign-in.</p>
+        </details>
         <p className="text-center text-xs text-muted">Accounts are created by an administrator.</p>
       </form>
     </div>

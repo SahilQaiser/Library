@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import PasswordInput from "../components/PasswordInput";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type User } from "../lib/api";
@@ -34,7 +35,7 @@ export default function Join() {
   return (
     <div className="flex min-h-full flex-col items-center justify-center gap-6 p-4">
       <div className="text-center">
-        <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-xl bg-accent text-3xl text-on-accent shadow-lg">📖</div>
+        <img src="/icon.svg" alt="" width={56} height={56} className="mx-auto mb-3 h-14 w-14 rounded-xl shadow-lg" />
         <h1 className="font-serif text-3xl font-bold">Library</h1>
         <p className="mt-1 text-muted">You’ve been invited to join.</p>
       </div>
@@ -51,9 +52,9 @@ export default function Join() {
           <label className="block space-y-1 text-sm"><span className="text-muted">Email</span>
             <input className="input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
           <label className="block space-y-1 text-sm"><span className="text-muted">Choose a password (at least 10 characters)</span>
-            <input className="input" type="password" autoComplete="new-password" minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+            <PasswordInput autoComplete="new-password" minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
           <label className="block space-y-1 text-sm"><span className="text-muted">Type it again</span>
-            <input className="input" type="password" autoComplete="new-password" minLength={10} value={again} onChange={(e) => setAgain(e.target.value)} required /></label>
+            <PasswordInput autoComplete="new-password" minLength={10} value={again} onChange={(e) => setAgain(e.target.value)} required /></label>
           {error && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>}
           <button className="btn w-full !py-2.5" disabled={busy}>{busy ? "Creating…" : "Join the library"}</button>
         </form>
