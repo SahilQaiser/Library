@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { StatusIcon } from "./StatusIcon";
 import type { Book } from "../lib/api";
 import Cover from "./Cover";
 import { useSavedBooks } from "../lib/offline";
@@ -17,9 +18,9 @@ export default function BookCard({ book, pick }: { book: Book; pick?: { on: bool
         <Link to={`/book/${book.id}`} className="block" tabIndex={-1} aria-hidden>
           <Cover book={book} className="transition group-hover:-translate-y-0.5 group-hover:shadow-xl" />
           {book.visibility && book.visibility !== "public" && (
-            <span className="absolute right-1.5 top-1.5 rounded bg-black/80 px-1.5 py-0.5 text-xs" title={book.visibility === "premium" ? "Premium members only" : "Restricted"}>{book.visibility === "premium" ? "⭐" : "🔒"}</span>
+            <span className="absolute right-1.5 top-1.5 rounded bg-black/80 px-1.5 py-0.5 text-xs text-white" title={book.visibility === "premium" ? "Premium members only" : "Restricted"}><StatusIcon kind={book.visibility === "premium" ? "premium" : "private"} /></span>
           )}
-          {saved && <span className="absolute left-1.5 top-1.5 rounded bg-black/80 px-1.5 py-0.5 text-xs text-white" title="Saved for offline reading">⤓</span>}
+          {saved && <span className="absolute left-1.5 top-1.5 rounded bg-black/80 px-1.5 py-0.5 text-xs text-white" title="Saved for offline reading"><StatusIcon kind="offline" /></span>}
           <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 text-xs font-medium uppercase tracking-wide text-white">{book.format}</span>
           {book.approved === false && <span className="absolute right-1.5 top-1.5 rounded bg-amber-500 px-1.5 py-0.5 text-xs font-bold text-black" title="Only you and admins can see this until an admin approves it">Waiting for approval</span>}
         </Link>

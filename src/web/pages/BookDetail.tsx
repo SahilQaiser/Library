@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { StatusIcon } from "../components/StatusIcon";
 import { PageSkeleton } from "../components/Skeleton";
 import { confirmThen } from "../lib/dialog";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -140,7 +141,7 @@ export default function BookDetail() {
           )}
           <h1 className="font-serif text-2xl font-bold leading-tight sm:text-4xl" dir="auto">{b.title}</h1>
           {b.visibility && b.visibility !== "public" && (
-            <span className="mt-2 inline-block rounded-full border border-line px-2.5 py-0.5 text-xs text-muted">{b.visibility === "premium" ? "⭐ Premium members only" : "🔒 Restricted to selected people"}</span>
+            <span className="mt-2 inline-block rounded-full border border-line px-2.5 py-0.5 text-xs text-muted"><StatusIcon kind={b.visibility === "premium" ? "premium" : "private"} label="" /> {b.visibility === "premium" ? "Premium members only" : "Restricted to selected people"}</span>
           )}
           <p className="mt-2 font-serif text-lg text-muted" dir="auto">by {b.authors.join(", ") || "Unknown author"}</p>
           {!!b.categories?.length && (

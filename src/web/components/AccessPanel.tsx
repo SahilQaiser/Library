@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { StatusIcon } from "./StatusIcon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 
@@ -74,7 +75,7 @@ export default function AccessPanel({ id, kind = "book" }: { id: string; kind?: 
                 <label key={u.id} className="flex cursor-pointer items-center gap-3 border-b border-line px-3 py-2 last:border-0 hover:bg-sunken">
                   <input type="checkbox" className="accent-[var(--c-accent)]" checked={picked.has(u.id)} onChange={() => toggle(u.id)} />
                   <span className="min-w-0 flex-1 truncate text-sm">{u.name || u.email}{u.name && <span className="text-muted"> · {u.email}</span>}</span>
-                  {u.premium && <span title="Premium member">⭐</span>}
+                  {u.premium && <span title="Premium member" className="text-amber-600 dark:text-amber-400"><StatusIcon kind="premium" label="Premium member" /></span>}
                 </label>
               ))}
             </div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { StatusIcon } from "../components/StatusIcon";
 import { confirmThen } from "../lib/dialog";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { makeBook } from "../../../vendor/foliate-js/view.js";
@@ -6,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, notifyUnauthorized, type BundleLink } from "../lib/api";
 import { hardenBook } from "../lib/harden";
 import { readWithProgress } from "../lib/download";
-import { THEMES, FONTS, MARGINS, DEFAULTS, loadSettings, applySettings, deviceName, type Settings, type ThemeName } from "../lib/readerSettings";
+import { THEMES, FONTS, MARGINS, DEFAULTS, loadSettings, applySettings, deviceName, reducedMotion, type Settings, type ThemeName } from "../lib/readerSettings";
 import { HL_COLORS } from "../lib/highlights";
 import { applyBookmarks, cancelQueuedBookmark, isLocal, runOrQueue, useOutbox } from "../lib/outbox";
 import { queuedProgress, sendProgress } from "../lib/offline";
@@ -461,7 +462,7 @@ export default function Reader() {
           lastLoc.current = { id: id!, locator };
           const dir = turnDir.current;
           turnDir.current = 0;
-          if (dir && view.isFixedLayout && settingsRef.current.animated && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          if (dir && view.isFixedLayout && settingsRef.current.animated && !reducedMotion()) {
             view.renderer.animate?.(
               [{ transform: `translateX(${dir * (view.book?.dir === "rtl" ? -32 : 32)}px)`, opacity: 0.2 }, { transform: "translateX(0)", opacity: 1 }],
               { duration: 260, easing: "cubic-bezier(.2,.7,.2,1)" },
@@ -759,7 +760,7 @@ export default function Reader() {
         {user && <button className={btn} onClick={() => {
           if (lockEnabled(user.id)) lockNow();
           else confirmThen("PIN lock isn’t set up on this device yet. Set it up now? You can come back to this page afterwards.", () => nav("/settings"), { confirmLabel: "Set up PIN", danger: false });
-        }} aria-label="Lock the app" title="Lock the app. Enter your PIN to carry on reading from this page.">🔒</button>}
+        }} aria-label="Lock the app" title="Lock the app. Enter your PIN to carry on reading from this page."><StatusIcon kind="private" size={18} label="" /></button>}
         {document.fullscreenEnabled && <button className={`${btn} hidden md:block`} onClick={toggleFullscreen} aria-label="Fullscreen">⛶</button>}
       </div>
 
@@ -991,7 +992,7 @@ export default function Reader() {
                 </div>
               )}
               <label className="flex items-center justify-between">
-                <span>Page-turn animation</span>
+                <span>Page-turn animation{reducedMotion() && <span className="block text-xs opacity-60">Off: your device asks for less motion</span>}</span>
                 <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.animated} onChange={(e) => set({ animated: e.target.checked })} />
               </label>
               <p className="opacity-60">PDFs and comics keep their original layout, so font and spacing options don't apply.</p>
@@ -1038,7 +1039,7 @@ export default function Reader() {
                 <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.justify} onChange={(e) => set({ justify: e.target.checked })} />
               </label>
               <label className="flex items-center justify-between">
-                <span>Page-turn animation</span>
+                <span>Page-turn animation{reducedMotion() && <span className="block text-xs opacity-60">Off: your device asks for less motion</span>}</span>
                 <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.animated} onChange={(e) => set({ animated: e.target.checked })} />
               </label>
               <button className="w-full rounded-md border border-current/20 py-2 opacity-70" onClick={() => setSettings(DEFAULTS)}>Reset to defaults</button>

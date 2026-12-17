@@ -54,7 +54,7 @@ export function applySettings(view: any, s: Settings) {
   r.setAttribute("flow", s.flow);
   r.setAttribute("gap", m.gap);
   r.setAttribute("max-inline-size", m.max);
-  if (s.animated) r.setAttribute("animated", ""); else r.removeAttribute("animated");
+  if (s.animated && !reducedMotion()) r.setAttribute("animated", ""); else r.removeAttribute("animated");
 }
 
 export const deviceName = () => {
@@ -62,3 +62,6 @@ export const deviceName = () => {
   return /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android"
     : /Mac/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "Browser";
 };
+
+/** True when the device asks for less motion: page turns then jump instead of sliding, whatever the setting says. */
+export const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;

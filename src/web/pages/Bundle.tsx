@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { StatusIcon } from "../components/StatusIcon";
 import { RowsSkeleton } from "../components/Skeleton";
 import { confirmThen } from "../lib/dialog";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -19,7 +20,7 @@ interface Detail {
   progress: { total: number; finished: number; started: number; nextBookId: string | null; percent: number };
 }
 
-const vis = (v?: string) => (v === "premium" ? "⭐ Premium members" : v === "private" ? "🔒 Selected people" : "");
+const vis = (v?: string) => (v === "premium" ? <><StatusIcon kind="premium" label="" /> Premium members</> : v === "private" ? <><StatusIcon kind="private" label="" /> Selected people</> : null);
 
 export default function Bundle() {
   const ref = refFromParam(useParams().ref ?? "");

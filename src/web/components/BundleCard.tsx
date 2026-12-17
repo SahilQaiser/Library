@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { StatusIcon } from "./StatusIcon";
 import type { BundleEntry } from "../lib/api";
 import Cover from "./Cover";
 import ListPicker from "./ListPicker";
@@ -29,7 +30,7 @@ export function CoverStack({ covers, className = "" }: { covers: BundleEntry["co
   );
 }
 
-const badge = (e: BundleEntry) => (e.visibility === "premium" ? "⭐" : e.visibility === "private" ? "🔒" : "");
+const badge = (e: BundleEntry) => (e.visibility === "premium" ? <StatusIcon kind="premium" /> : e.visibility === "private" ? <StatusIcon kind="private" /> : null);
 
 /** `shown`: how many of the volumes match the current filter (e.g. the chosen category). */
 export function BundleCard({ entry, shown }: { entry: BundleEntry; shown?: number }) {
@@ -39,7 +40,7 @@ export function BundleCard({ entry, shown }: { entry: BundleEntry; shown?: numbe
       <div className="relative">
         <Link to={bundleHref(entry.ref)} className="block" tabIndex={-1} aria-hidden><CoverStack covers={entry.covers} /></Link>
         <span className="pointer-events-none absolute bottom-1.5 right-1.5 z-20 rounded bg-black/80 px-1.5 py-0.5 text-xs font-medium uppercase tracking-wide text-white">{volumes(entry.count, shown)}</span>
-        {badge(entry) && <span className="pointer-events-none absolute right-1.5 top-1.5 z-20 rounded bg-black/80 px-1.5 py-0.5 text-xs">{badge(entry)}</span>}
+        {badge(entry) && <span className="pointer-events-none absolute right-1.5 top-1.5 z-20 rounded bg-black/80 px-1.5 py-0.5 text-xs text-white">{badge(entry)}</span>}
         <div className="absolute bottom-1.5 left-1.5 z-30"><ListPicker bundleRef={entry.ref} title={entry.title} compact /></div>
       </div>
       <Link to={bundleHref(entry.ref)} className="block">
