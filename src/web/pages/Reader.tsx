@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StatusIcon } from "../components/StatusIcon";
+import { useFocusTrap } from "../lib/useFocusTrap";
 import { confirmThen } from "../lib/dialog";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { makeBook } from "../../../vendor/foliate-js/view.js";
@@ -284,9 +285,19 @@ export default function Reader() {
   useWakeLock(state === "ready" && settings.keepAwake); // the screen stays on while a book is open
 
   // auto-hide chrome after a few idle seconds (overlays, so the page never re-flows)
+  const topBar = useRef<HTMLDivElement>(null), bottomBar = useRef<HTMLDivElement>(null);
+  const tocPanel = useRef<HTMLElement>(null), displayPanel = useRef<HTMLElement>(null);
+  const uiRef = useRef(ui), panelRef = useRef(panel);
+  uiRef.current = ui; panelRef.current = panel;
+  const focusInBars = () => !!document.activeElement && !!(topBar.current?.contains(document.activeElement) || bottomBar.current?.contains(document.activeElement));
+  // each side panel is a dialog: focus moves in, Tab stays inside, and focus goes back to where it was on close
+  useFocusTrap(tocPanel, panel === "toc", "[data-active-tab]");
+  useFocusTrap(displayPanel, panel === "settings");
+  // the toolbars show up (and stay) for anyone using the keyboard: Tab or M reveals them, and they don't hide while focus is inside
+  const showBars = (focus: boolean) => { setUi(true); if (focus) window.setTimeout(() => topBar.current?.querySelector<HTMLElement>("button:not([disabled])")?.focus(), 40); };
   useEffect(() => {
     if (!ui || panel || state !== "ready" || !settings.autoHide) return;
-    const h = window.setTimeout(() => setUi(false), 4000);
+    const h = window.setTimeout(() => { if (!focusInBars()) setUi(false); }, 4000);
     return () => clearTimeout(h);
   }, [ui, panel, state, percent, scrub, settings.autoHide]);
 
@@ -564,6 +575,7 @@ export default function Reader() {
       const t = e.target as HTMLElement | null;
       const typing = !!t?.closest?.("input, textarea, select, [contenteditable=true]");
       const onControl = !!t?.closest?.("button, a");
+      if (e.key === "Tab" && !e.altKey && !e.ctrlKey && !e.metaKey && !uiRef.current && !panelRef.current && !typing) { e.preventDefault(); showBars(true); return; }
       if (e.key !== "Escape" && (typing || e.altKey || e.ctrlKey || e.metaKey || (onControl && (e.key === " " || e.key === "Enter")))) return;
       if (e.key === "ArrowLeft") v.goLeft();
       else if (e.key === "ArrowRight") v.goRight();
@@ -573,6 +585,8 @@ export default function Reader() {
       else if (e.key === "End") v.goToFraction(1);
       else if (e.key === "Escape") setPanel(null);
       else if (e.key === "t") setPanel((p) => (p === "toc" ? null : "toc"));
+      else if (e.key === "m") { if (uiRef.current) { (document.activeElement as HTMLElement | null)?.blur?.(); setUi(false); } else showBars(true); }
+      else if (e.key === "d") setPanel((p) => (p === "settings" ? null : "settings"));
       else if (e.key === "/") { e.preventDefault(); setTab("search"); setPanel("toc"); }
     };
     window.addEventListener("keydown", onKey);
@@ -749,7 +763,7 @@ export default function Reader() {
       )}
 
       {/* top bar */}
-      <div className={`absolute inset-x-0 top-0 z-20 flex items-center gap-1 border-b px-2 py-2 backdrop-blur transition-all duration-200 ${ui ? "translate-y-0 opacity-100" : "pointer-events-none invisible -translate-y-full opacity-0"}`}
+      <div ref={topBar} className={`absolute inset-x-0 top-0 z-20 flex items-center gap-1 border-b px-2 py-2 backdrop-blur transition-all duration-200 ${ui ? "translate-y-0 opacity-100" : "pointer-events-none invisible -translate-y-full opacity-0"}`}
            style={{ ...chromeStyle, paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}>
         <button className={btn} onClick={() => nav(`/book/${id}`)} aria-label="Back to book">←</button>
         <span dir="auto" className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{title}</span>
@@ -765,7 +779,7 @@ export default function Reader() {
       </div>
 
       {/* bottom bar: seek */}
-      <div className={`absolute inset-x-0 bottom-0 z-20 border-t px-3 pt-2 backdrop-blur transition-all duration-200 ${ui ? "translate-y-0 opacity-100" : "pointer-events-none invisible translate-y-full opacity-0"}`}
+      <div ref={bottomBar} className={`absolute inset-x-0 bottom-0 z-20 border-t px-3 pt-2 backdrop-blur transition-all duration-200 ${ui ? "translate-y-0 opacity-100" : "pointer-events-none invisible translate-y-full opacity-0"}`}
            style={{ ...chromeStyle, paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}>
         <div className="mb-1 flex justify-between gap-3 text-xs opacity-80">
           <span className="min-w-0 truncate">{info.chapter ?? ""}</span>
@@ -850,14 +864,14 @@ export default function Reader() {
       {/* panels */}
       {panel && <div className="absolute inset-0 z-30 bg-black/40" onClick={() => setPanel(null)} />}
 
-      <aside className={`absolute inset-y-0 left-0 z-40 flex w-80 max-w-[85%] flex-col border-r shadow-2xl transition-transform duration-200 ${panel === "toc" ? "translate-x-0" : "invisible -translate-x-full"}`}
+      <aside ref={tocPanel} role="dialog" aria-modal={panel === "toc"} aria-label="Contents, bookmarks, search and notes" className={`absolute inset-y-0 left-0 z-40 flex w-80 max-w-[85%] flex-col border-r shadow-2xl transition-transform duration-200 ${panel === "toc" ? "translate-x-0" : "invisible -translate-x-full"}`}
              style={{ background: t.bg, color: t.fg, borderColor: `${t.fg}22` }}>
         <div className="flex items-center justify-between border-b px-3 py-3" style={{ borderColor: `${t.fg}22` }}>
           <div className="flex min-w-0 gap-0 overflow-x-auto [&>button]:px-1.5 [&>button]:text-[13px]">
-            <button className={`${btn} ${tab === "toc" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("toc")}>Contents</button>
-            <button className={`${btn} ${tab === "marks" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("marks")}>Bookmarks{marks.length ? ` (${marks.length})` : ""}</button>
-            <button className={`${btn} ${tab === "search" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("search")}>Search</button>
-            {<button className={`${btn} ${tab === "hl" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("hl")}>Notes{hl.list.length ? ` (${hl.list.length})` : ""}</button>}
+            <button data-active-tab={tab === "toc" ? "" : undefined} className={`${btn} ${tab === "toc" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("toc")}>Contents</button>
+            <button data-active-tab={tab === "marks" ? "" : undefined} className={`${btn} ${tab === "marks" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("marks")}>Bookmarks{marks.length ? ` (${marks.length})` : ""}</button>
+            <button data-active-tab={tab === "search" ? "" : undefined} className={`${btn} ${tab === "search" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("search")}>Search</button>
+            {<button data-active-tab={tab === "hl" ? "" : undefined} className={`${btn} ${tab === "hl" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("hl")}>Notes{hl.list.length ? ` (${hl.list.length})` : ""}</button>}
           </div>
           <button className={`${btn} ml-1 shrink-0`} onClick={() => setPanel(null)} aria-label="Close">✕</button>
         </div>
@@ -935,7 +949,7 @@ export default function Reader() {
         </div>
       </aside>
 
-      <section className={`absolute inset-x-0 bottom-0 z-40 mx-auto max-h-[80vh] w-full max-w-md overflow-y-auto rounded-t-2xl border p-4 shadow-2xl transition-transform duration-200 ${panel === "settings" ? "translate-y-0" : "invisible translate-y-full"}`}
+      <section ref={displayPanel} role="dialog" aria-modal={panel === "settings"} aria-label="Display settings" className={`absolute inset-x-0 bottom-0 z-40 mx-auto max-h-[80vh] w-full max-w-md overflow-y-auto rounded-t-2xl border p-4 shadow-2xl transition-transform duration-200 ${panel === "settings" ? "translate-y-0" : "invisible translate-y-full"}`}
                style={{ background: t.bg, color: t.fg, borderColor: `${t.fg}22`, paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
         <div className="mb-3 flex items-center justify-between">
           <span className="font-medium">Display</span>
@@ -1045,6 +1059,7 @@ export default function Reader() {
               <button className="w-full rounded-md border border-current/20 py-2 opacity-70" onClick={() => setSettings(DEFAULTS)}>Reset to defaults</button>
             </>
           )}
+          <p className="hidden text-xs opacity-60 md:block">Keys: ← → turn pages · T contents · / search · D display · M toolbars · Esc close</p>
         </div>
       </section>
     </div>
