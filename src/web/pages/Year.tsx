@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { RowsSkeleton } from "../components/Skeleton";
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 
 interface Day { day: string; seconds: number; pages: number; words: number; sentences: number }
@@ -43,7 +43,9 @@ function poster(year: number, s: { finished: number; seconds: number; pages: num
 export default function Year() {
   const now = new Date().getFullYear();
   const [year, setYear] = useState(now);
-  const q = useQuery({ queryKey: ["year", year], queryFn: () => api<Data>(`/api/stats/year?year=${year}`) });
+  const q = useQuery({ queryKey: ["year", year], queryFn: () => api<Data>(`/api/stats/year?year=${year}`), placeholderData: keepPreviousData });
+  const other = year === now ? now - 1 : now;
+  const [hover, setHover] = useState<number | null>(null);
   const m = useMemo(() => {
     const days = q.data?.days ?? [];
     const sum = (f: (d: Day) => number) => days.reduce((a, d) => a + f(d), 0);
@@ -61,17 +63,20 @@ export default function Year() {
     return { seconds: sum((d) => d.seconds), pages: sum((d) => d.pages), words: sum((d) => d.words), activeDays: active.length, byMonth, maxMonth, busiest: maxMonth > 0 ? MONTHS[byMonth.indexOf(maxMonth)]! : null, streak: best, bestDay };
   }, [q.data]);
   const [saving, setSaving] = useState(false);
+  const shown = q.data && q.data.year === year ? q.data : null; // while another year loads we keep the old numbers on screen, dimmed
+  const emptyNow = !!shown && m.seconds === 0 && shown.finished.length === 0;
+  const oq = useQuery({ queryKey: ["year", other], queryFn: () => api<Data>(`/api/stats/year?year=${other}`), enabled: emptyNow });
+  const otherHas = !!oq.data && (oq.data.finished.length > 0 || oq.data.days.some((x) => x.seconds > 0));
 
-  if (q.isLoading) return <RowsSkeleton cover={false} />;
-  if (q.isError || !q.data) return <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load your year. Check your connection.</p>;
   const d = q.data;
-  const empty = m.seconds === 0 && d.finished.length === 0;
+  const empty = !!d && m.seconds === 0 && d.finished.length === 0;
+  const stale = !!d && d.year !== year; // the other year is still loading
   const tile = (label: string, value: string, note?: string) => <div className="card p-4"><div className="text-xs font-medium uppercase tracking-wide text-muted">{label}</div><div className="mt-1 font-serif text-2xl font-bold tabular-nums">{value}</div>{note && <div className="mt-0.5 text-xs text-muted">{note}</div>}</div>;
 
   const save = async () => {
     setSaving(true);
     try {
-      const blob = await poster(year, { finished: d.finished.length, seconds: m.seconds, pages: m.pages, streak: m.streak, top: d.books[0]?.title ?? null, busiest: m.busiest });
+      const blob = await poster(year, { finished: d!.finished.length, seconds: m.seconds, pages: m.pages, streak: m.streak, top: d!.books[0]?.title ?? null, busiest: m.busiest });
       if (!blob) return;
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `my-${year}-in-reading.png`; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -86,12 +91,25 @@ export default function Year() {
           <p className="mt-1 text-sm text-muted">Only you can see this. <Link to="/stats" className="text-link hover:underline">Back to reading stats</Link></p>
         </div>
         <div className="ml-auto inline-flex overflow-hidden rounded-md border border-line text-sm" role="group" aria-label="Year">
-          {[now, now - 1].map((y, i) => <button key={y} aria-pressed={year === y} onClick={() => setYear(y)} className={`px-3.5 py-2 ${i ? "border-l border-line" : ""} ${year === y ? "bg-sunken font-semibold" : "hover:bg-sunken"}`}>{y}</button>)}
+          {[now, now - 1].map((y, i) => <button key={y} aria-pressed={year === y} onClick={() => { setYear(y); setHover(null); }} className={`tap px-3.5 py-2 ${i ? "border-l border-line" : ""} ${year === y ? "bg-sunken font-semibold" : "hover:bg-sunken"}`}>{y}</button>)}
         </div>
       </div>
 
-      {empty ? <div className="card px-6 py-12 text-center text-muted">Nothing recorded for {year}. Reading you do from now on shows up here.</div> : (
-        <>
+      <p role="status" className="sr-only">{d && !stale && !empty ? `${year}: ${d.finished.length} book${d.finished.length === 1 ? "" : "s"} finished, ${hours(m.seconds)} read.` : stale ? `Loading ${year}…` : ""}</p>
+      {((!d && q.isLoading) || (stale && empty)) && <RowsSkeleton cover={false} />}
+      {!d && q.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load your year. Check your connection. <button className="ml-2 underline" onClick={() => void q.refetch()}>Try again</button></p>}
+      {d && q.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load {year}. <button className="ml-2 underline" onClick={() => void q.refetch()}>Try again</button></p>}
+      {d && empty && !stale && (
+        <div className="card px-6 py-12 text-center text-muted">
+          <p>Nothing recorded for {year}. Reading you do from now on shows up here.</p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {otherHas && <button className="btn" onClick={() => setYear(other)}>See {other} instead</button>}
+            <Link to="/books" className={otherHas ? "btn-ghost" : "btn"}>Choose a book</Link>
+          </div>
+        </div>
+      )}
+      {d && !empty && (
+        <div className={`space-y-6 ${stale ? "opacity-50" : ""}`} aria-busy={stale}>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {tile("Books finished", String(d.finished.length))}
             {tile("Time read", hours(m.seconds), `${m.activeDays} reading day${m.activeDays === 1 ? "" : "s"}`)}
@@ -101,14 +119,31 @@ export default function Year() {
 
           <section className="card p-4">
             <h2 className="font-serif text-lg font-bold">Month by month</h2>
-            <div className="mt-4 flex h-36 items-end gap-2 border-b border-line" role="img" aria-label={`Time read each month of ${year}. Busiest: ${m.busiest ?? "none"}.`}>
+            <div className="relative mt-4 flex h-36 items-end gap-2 border-b border-line" role="group" tabIndex={0}
+              aria-label={`Time read each month of ${year}. Busiest: ${m.busiest ?? "none"}. Use the left and right arrow keys to hear each month.`}
+              onFocus={(e) => { if (e.target === e.currentTarget && hover === null) setHover(m.busiest ? MONTHS.indexOf(m.busiest) : 0); }}
+              onBlur={(e) => { if (e.target === e.currentTarget) setHover(null); }}
+              onKeyDown={(e) => {
+                if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+                e.preventDefault();
+                const at = hover ?? 0;
+                setHover(e.key === "Home" ? 0 : e.key === "End" ? 11 : Math.max(0, Math.min(11, at + (e.key === "ArrowRight" ? 1 : -1))));
+              }}>
+              <span aria-hidden className="pointer-events-none absolute left-0 top-0 z-10 rounded bg-surface/85 px-1 text-xs tabular-nums text-muted">{hours(m.maxMonth)}</span>
               {m.byMonth.map((s, i) => (
-                <div key={i} className="flex h-full min-w-0 flex-1 items-end" title={`${MONTHS[i]}: ${hours(s)}`}>
-                  <div className={`w-full rounded-t-[3px] ${MONTHS[i] === m.busiest ? "bg-accent" : "bg-accent/45"}`} style={{ height: `${s ? Math.max(3, (s / m.maxMonth) * 100) : 0}%` }} />
+                <div key={i} className="relative flex h-full min-w-0 flex-1 items-end" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onClick={() => setHover(hover === i ? null : i)}>
+                  <div className={`w-full rounded-t-[3px] ${hover === i ? "bg-accent-hover" : "bg-accent"}`} style={{ height: `${s ? Math.max(3, (s / m.maxMonth) * 100) : 0}%` }} />
+                  {hover === i && (
+                    <div className="pointer-events-none absolute bottom-full z-10 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md border border-line bg-surface px-2 py-1 text-xs shadow-lg" style={{ left: i < 2 ? "40%" : i > 9 ? "-30%" : "50%" }}>
+                      {MONTHS[i]}: <strong>{s ? hours(s) : "none"}</strong>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
-            <div className="mt-1 flex gap-2 text-xs text-muted">{MONTHS.map((n) => <span key={n} className="min-w-0 flex-1 text-center">{n}</span>)}</div>
+            {hover !== null && <p role="status" className="sr-only">{MONTHS[hover]}: {m.byMonth[hover] ? hours(m.byMonth[hover]!) : "no reading"}</p>}
+            <ul className="sr-only">{m.byMonth.map((s, i) => <li key={i}>{MONTHS[i]}: {s ? hours(s) : "no reading"}</li>)}</ul>
+            <div aria-hidden className="mt-1 flex gap-2 text-xs text-muted">{MONTHS.map((n) => <span key={n} className="min-w-0 flex-1 text-center">{n}</span>)}</div>
             {m.busiest && <p className="mt-3 text-sm text-muted">Busiest month: <strong className="text-ink">{m.busiest}</strong>{m.bestDay ? <> · best day {new Date(`${m.bestDay.day}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long" })} ({hours(m.bestDay.seconds)})</> : null}</p>}
           </section>
 
@@ -140,8 +175,8 @@ export default function Year() {
               </ul>
             </section>
           )}
-          <button className="btn" disabled={saving} onClick={() => void save()}>{saving ? "Making the picture…" : "Save as a picture"}</button>
-        </>
+          <button className="btn" disabled={saving || stale} onClick={() => void save()}>{saving ? "Making the picture…" : "Save as a picture"}</button>
+        </div>
       )}
     </div>
   );
