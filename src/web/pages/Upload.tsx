@@ -1,4 +1,6 @@
 import { useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { askConfirm } from "../lib/dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, putCover } from "../lib/api";
 import { extract, detectFormat, toWebp } from "../lib/extract";
@@ -35,6 +37,7 @@ export default function Upload() {
   const qc = useQueryClient();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
+  const nav = useNavigate();
   const [items, setItems] = useState<Item[]>([]);
   const [drag, setDrag] = useState(false);
   const [visibility, setVisibility] = useState("public");
@@ -50,6 +53,47 @@ export default function Upload() {
   const itemsRef = useRef<Item[]>([]);
   itemsRef.current = items;
   useEffect(() => () => itemsRef.current.forEach((i) => i.coverUrl && URL.revokeObjectURL(i.coverUrl)), []);
+
+  // ---- don't lose work by accident ----
+  // Anything not yet published (still being read, waiting for review, or being sent) disappears if you leave this page,
+  // and files already sent would sit on the server as unfinished uploads. So: warn before leaving, and clear those copies if you do.
+  const pendingCount = items.filter((i) => i.status === "queued" || i.status === "reading" || i.status === "review" || i.status === "uploading").length;
+  const pendingRef = useRef(0);
+  pendingRef.current = pendingCount;
+  useEffect(() => {
+    const dropServerCopies = () => {
+      for (const i of itemsRef.current) {
+        if (i.bookId && (i.status === "review" || i.status === "uploading")) void fetch(`/api/books/${i.bookId}`, { method: "DELETE", credentials: "same-origin", keepalive: true }).catch(() => {});
+      }
+    };
+    const warn = (e: BeforeUnloadEvent) => { if (pendingRef.current) { e.preventDefault(); e.returnValue = ""; } }; // closing the tab or reloading
+    const leave = () => { if (pendingRef.current) dropServerCopies(); };
+    const click = (e: MouseEvent) => { // following a link inside the app
+      if (!pendingRef.current || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as HTMLElement).closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || a.target === "_blank" || a.origin !== location.origin || a.hasAttribute("download")) return;
+      e.preventDefault(); e.stopPropagation();
+      const to = a.pathname + a.search + a.hash, n = pendingRef.current;
+      void askConfirm(`Leave this page? ${n} book${n === 1 ? " hasn’t" : "s haven’t"} been uploaded yet, and leaving discards ${n === 1 ? "it" : "them"}.`, { confirmLabel: "Leave and discard", danger: true }).then((ok) => { if (ok) nav(to); });
+    };
+    window.addEventListener("beforeunload", warn);
+    window.addEventListener("pagehide", leave);
+    document.addEventListener("click", click, true);
+    return () => { window.removeEventListener("beforeunload", warn); window.removeEventListener("pagehide", leave); document.removeEventListener("click", click, true); leave(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- one calm status line for screen readers (the list itself is not a live region: typing in a form would be read out) ----
+  const nReady = items.filter((i) => i.status === "review").length, nSending = items.filter((i) => i.status === "uploading").length;
+  const nDone = items.filter((i) => i.status === "done").length, nFailed = items.filter((i) => i.status === "error" || i.status === "duplicate").length;
+  const [announce, setAnnounce] = useState("");
+  useEffect(() => {
+    const parts: string[] = [];
+    if (nReady) parts.push(`${nReady} ready to review`);
+    if (nSending) parts.push(`${nSending} uploading`);
+    if (nDone) parts.push(`${nDone} uploaded`);
+    if (nFailed) parts.push(`${nFailed} need${nFailed === 1 ? "s" : ""} attention`);
+    setAnnounce(parts.join(", "));
+  }, [nReady, nSending, nDone, nFailed]);
 
   const patch = (id: number, p: Partial<Item>) => setItems((xs) => xs.map((x) => (x.id === id ? { ...x, ...p } : x)));
   const remove = (id: number) => setItems((xs) => { xs.find((x) => x.id === id)?.coverUrl && URL.revokeObjectURL(xs.find((x) => x.id === id)!.coverUrl!); return xs.filter((x) => x.id !== id); });
@@ -172,7 +216,7 @@ export default function Upload() {
   return (
     <div className="space-y-6">
       <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Upload books</h1>
-      {!isAdmin && <p className="max-w-prose text-sm text-muted">Books you upload are visible to everyone in the library. You can edit or delete your own uploads from each book’s page.</p>}
+      {!isAdmin && <p className="max-w-prose text-sm text-muted">An admin checks each book you upload before it is published. Until then only you and the admins can see it. You can edit or delete your own uploads from each book’s page.</p>}
       {isAdmin && <label className="flex flex-wrap items-center gap-3 text-sm">
         <span className="text-muted">Who can see these books</span>
         <select className="input !w-auto" value={visibility} onChange={(e) => { setVisibility(e.target.value); visRef.current = e.target.value; }}>
@@ -206,7 +250,8 @@ export default function Upload() {
           <button className="btn" onClick={() => void startUploads(reviewIds)}>Upload {reviewIds.length === 1 ? "this book" : `all ${reviewIds.length}`}</button>
         </div>
       )}
-      <ul className="space-y-2" aria-live="polite">
+      <p role="status" className="sr-only">{announce}</p>
+      <ul className="space-y-2">
         {items.map((i) => (
           <li key={i.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
             <div className="flex justify-between gap-3">
@@ -214,6 +259,7 @@ export default function Upload() {
               <span className={`shrink-0 ${color[i.status]}`}>{i.status === "error" || i.status === "duplicate" ? i.msg : i.status === "review" ? "ready to review" : i.status}</span>
             </div>
             {i.status === "review" && i.note && <p className="mt-1 text-xs text-muted">{i.note}</p>}
+            {i.status === "review" && i.msg && <p role="alert" className="mt-1 text-xs text-red-700 dark:text-red-400">{i.msg}</p>}
             {i.status === "review" && i.form && (
               <div className="mt-3 flex flex-col gap-3 sm:flex-row">
                 <div className="flex shrink-0 items-center gap-3 sm:w-20 sm:flex-col sm:items-stretch sm:gap-1.5">
