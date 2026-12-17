@@ -29,7 +29,7 @@ self.addEventListener("fetch", (e) => {
   if ((p.startsWith("/files/") || p.startsWith("/covers/")) && !url.searchParams.has("download")) {
     e.respondWith((async () => {
       const hit = await (await caches.open(BOOKS)).match(p, { ignoreVary: true });
-      return hit ?? fetch(req);
+      return hit ?? fetch(req).catch(() => Response.error());
     })());
     return;
   }
@@ -71,8 +71,14 @@ self.addEventListener("fetch", (e) => {
       if (!p.startsWith("/assets/")) fetch(req).then((r) => r.ok && cache.put(req, r)).catch(() => {}); // refresh unhashed files quietly
       return hit;
     }
-    const res = await fetch(req);
-    if (res.ok) cache.put(req, res.clone());
-    return res;
+    try {
+      const res = await fetch(req);
+      if (res.ok) cache.put(req, res.clone());
+      return res;
+    } catch {
+      // offline, blocked or cancelled: answer with a plain network error (say which file) instead of an uncaught exception
+      console.warn("Library: couldn't fetch", req.url);
+      return Response.error();
+    }
   })());
 });
