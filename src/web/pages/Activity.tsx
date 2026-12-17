@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { RowsSkeleton } from "../components/Skeleton";
 import { Link } from "react-router-dom";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { deviceLabel, placeLabel } from "../lib/device";
 
@@ -31,20 +32,40 @@ const dayHeading = (sec: number) => {
 };
 const clock = (sec: number) => new Date(sec * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
-function Grouped<T extends { id: string; at: number }>({ rows, render }: { rows: T[]; render: (r: T) => React.ReactNode }) {
-  let last = "";
+/** Entries grouped by day: each day is a heading with a list under it, so screen readers can jump from day to day. */
+function Grouped<T extends { id: string; at: number }>({ rows, render, label }: { rows: T[]; render: (r: T) => React.ReactNode; label: string }) {
+  const days: { heading: string; rows: T[] }[] = [];
+  for (const r of rows) {
+    const h = dayHeading(r.at);
+    const last = days[days.length - 1];
+    if (last && last.heading === h) last.rows.push(r); else days.push({ heading: h, rows: [r] });
+  }
   return (
-    <div className="card overflow-hidden">
-      {rows.map((r) => {
-        const h = dayHeading(r.at); const head = h !== last; last = h;
-        return (
-          <div key={r.id}>
-            {head && <div className="border-b border-line bg-sunken px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted">{h}</div>}
-            <div className="flex gap-3 border-b border-line px-4 py-3 text-sm last:border-0"><span className="w-12 shrink-0 tabular-nums text-muted">{clock(r.at)}</span><div className="min-w-0 flex-1">{render(r)}</div></div>
-          </div>
-        );
-      })}
+    <div className="card overflow-hidden" role="region" aria-label={label}>
+      {days.map((d) => (
+        <section key={d.heading + d.rows[0]!.id}>
+          <h2 className="border-b border-line bg-sunken px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted">{d.heading}</h2>
+          <ul>
+            {d.rows.map((r) => (
+              <li key={r.id} className="flex gap-3 border-b border-line px-4 py-3 text-sm last:border-0">
+                <time className="w-12 shrink-0 tabular-nums text-muted" dateTime={new Date(r.at * 1000).toISOString()}>{clock(r.at)}</time>
+                <div className="min-w-0 flex-1">{render(r)}</div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </div>
+  );
+}
+
+/** "Show older", and a spoken note of how many rows it added. */
+function Older({ has, busy, onMore, note }: { has: boolean; busy: boolean; onMore: () => void; note: string }) {
+  return (
+    <>
+      {has && <button className="btn-ghost w-full sm:w-auto" disabled={busy} onClick={onMore}>{busy ? "Loading…" : "Show older"}</button>}
+      <p role="status" className="sr-only">{note}</p>
+    </>
   );
 }
 
@@ -52,12 +73,15 @@ function Changes() {
   const [group, setGroup] = useState("");
   const [actor, setActor] = useState("");
   const q = useInfiniteQuery({
-    queryKey: ["activity", group, actor], initialPageParam: "",
+    queryKey: ["activity", group, actor], initialPageParam: "", placeholderData: keepPreviousData, // keeps the list (and the "Who" menu) on screen while a filter loads
     queryFn: ({ pageParam }) => api<Page>(`/api/admin/activity?group=${group}&actor=${encodeURIComponent(actor)}&before=${encodeURIComponent(pageParam)}`),
     getNextPageParam: (p) => p.next ?? undefined,
   });
+  const [note, setNote] = useState("");
   const rows = q.data?.pages.flatMap((p) => p.entries) ?? [];
   const people = q.data?.pages[0]?.people ?? [];
+  const filtered = !!group || !!actor;
+  const more = async () => { const before = rows.length; const r = await q.fetchNextPage(); const after = r.data?.pages.flatMap((p) => p.entries).length ?? before; setNote(`Loaded ${after - before} older ${after - before === 1 ? "entry" : "entries"}.`); };
   const target = (e: Entry) => {
     if (!e.target) return null;
     const label = ["book", "bundle", "request"].includes(e.targetType ?? "") ? `“${e.target}”` : e.target;
@@ -76,15 +100,22 @@ function Changes() {
           {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </div>
-      {q.isLoading ? <RowsSkeleton cover={false} /> : q.isError ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load the activity.</p>
-        : rows.length === 0 ? <div className="card px-6 py-12 text-center text-muted">Nothing recorded yet. Changes made from now on will show up here.</div>
-        : <Grouped rows={rows} render={(e) => (
-            <p>
-              <strong>{e.actor}</strong> {VERB[e.action] ?? e.action}{NOUN[e.targetType ?? ""] ? ` ${NOUN[e.targetType!]}` : ""} {target(e)}
-              {e.detail && <span className="text-muted"> · {e.detail}</span>}
-            </p>
-          )} />}
-      {q.hasNextPage && <button className="btn-ghost w-full sm:w-auto" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>{q.isFetchingNextPage ? "Loading…" : "Show older"}</button>}
+      {q.isLoading ? <RowsSkeleton cover={false} /> : q.isError && !q.data ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load the activity. Check your connection. <button className="ml-2 underline" onClick={() => void q.refetch()}>Try again</button></p>
+        : rows.length === 0 ? (
+          <div className="card px-6 py-12 text-center text-muted">
+            {filtered ? <>Nothing matches these filters.<div className="mt-3"><button className="btn-ghost" onClick={() => { setGroup(""); setActor(""); }}>Clear the filters</button></div></> : "Nothing recorded yet. Changes made from now on will show up here."}
+          </div>
+        ) : (
+          <div className={q.isPlaceholderData ? "opacity-60" : ""} aria-busy={q.isPlaceholderData}>
+            <Grouped label="Changes" rows={rows} render={(e) => (
+              <p>
+                <strong>{e.actor}</strong> {VERB[e.action] ?? e.action}{NOUN[e.targetType ?? ""] ? ` ${NOUN[e.targetType!]}` : ""} {target(e)}
+                {e.detail && <span className="text-muted"> · {e.detail}</span>}
+              </p>
+            )} />
+          </div>
+        )}
+      <Older has={!!q.hasNextPage} busy={q.isFetchingNextPage} onMore={() => void more()} note={note} />
     </>
   );
 }
@@ -95,36 +126,49 @@ function SignIns() {
     queryFn: ({ pageParam }) => api<SignInPage>(`/api/admin/signins?before=${encodeURIComponent(pageParam)}`),
     getNextPageParam: (p) => p.next ?? undefined,
   });
+  const [note, setNote] = useState("");
   const rows = q.data?.pages.flatMap((p) => p.entries) ?? [];
+  const more = async () => { const before = rows.length; const r = await q.fetchNextPage(); const after = r.data?.pages.flatMap((p) => p.entries).length ?? before; setNote(`Loaded ${after - before} older ${after - before === 1 ? "entry" : "entries"}.`); };
   return (
     <>
-      {q.isLoading ? <RowsSkeleton cover={false} /> : q.isError ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load sign-ins.</p>
+      {q.isLoading ? <RowsSkeleton cover={false} /> : q.isError && !q.data ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load sign-ins. Check your connection. <button className="ml-2 underline" onClick={() => void q.refetch()}>Try again</button></p>
         : rows.length === 0 ? <div className="card px-6 py-12 text-center text-muted">No sign-ins recorded yet.</div>
-        : <Grouped rows={rows} render={(s) => (
+        : <Grouped label="Sign-ins" rows={rows} render={(s) => (
             <p>
               <strong>{s.who}</strong> {s.kind === "signin" ? "signed in" : <span className="text-red-700 dark:text-red-400">had a wrong-password attempt</span>}
               <span className="text-muted"> · {deviceLabel(s.userAgent)} · {placeLabel(s.country, s.city)}</span>
             </p>
           )} />}
-      {q.hasNextPage && <button className="btn-ghost w-full sm:w-auto" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>{q.isFetchingNextPage ? "Loading…" : "Show older"}</button>}
+      <Older has={!!q.hasNextPage} busy={q.isFetchingNextPage} onMore={() => void more()} note={note} />
     </>
   );
 }
 
 export default function Activity() {
-  const [tab, setTab] = useState<"changes" | "signins">("changes");
-  const t = (on: boolean) => `rounded-full border px-4 py-1.5 text-sm ${on ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`;
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "signins" ? "signins" : "changes";
+  const go = (t: "changes" | "signins") => setParams(t === "signins" ? { tab: "signins" } : {}, { replace: true });
+  const t = (on: boolean) => `tap rounded-full border px-4 py-1.5 text-sm ${on ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`;
+  const keys = (e: React.KeyboardEvent) => { // Left/Right/Home/End switch tabs; the pair is one tab stop
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const next = e.key === "Home" ? "changes" : e.key === "End" ? "signins" : tab === "changes" ? "signins" : "changes";
+    go(next);
+    window.setTimeout(() => document.getElementById(`tab-${next}`)?.focus(), 0);
+  };
   return (
-    <div className="max-w-3xl space-y-5">
+    <div className="mx-auto max-w-3xl space-y-5">
       <div>
         <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Activity</h1>
         <p className="mt-1 text-sm text-muted">What admins and uploaders have changed, and who has signed in. Kept for a year.</p>
       </div>
-      <div className="flex gap-2" role="tablist">
-        <button role="tab" aria-selected={tab === "changes"} className={t(tab === "changes")} onClick={() => setTab("changes")}>Changes</button>
-        <button role="tab" aria-selected={tab === "signins"} className={t(tab === "signins")} onClick={() => setTab("signins")}>Sign-ins</button>
+      <div className="flex gap-2" role="tablist" aria-label="Activity" onKeyDown={keys}>
+        <button role="tab" id="tab-changes" aria-selected={tab === "changes"} aria-controls="activity-panel" tabIndex={tab === "changes" ? 0 : -1} className={t(tab === "changes")} onClick={() => go("changes")}>Changes</button>
+        <button role="tab" id="tab-signins" aria-selected={tab === "signins"} aria-controls="activity-panel" tabIndex={tab === "signins" ? 0 : -1} className={t(tab === "signins")} onClick={() => go("signins")}>Sign-ins</button>
       </div>
-      {tab === "changes" ? <Changes /> : <SignIns />}
+      <div role="tabpanel" id="activity-panel" aria-labelledby={`tab-${tab}`} className="space-y-5">
+        {tab === "changes" ? <Changes /> : <SignIns />}
+      </div>
     </div>
   );
 }
