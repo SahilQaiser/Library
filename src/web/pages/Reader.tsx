@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePageTitle } from "../lib/pageTitle";
 import { StatusIcon } from "../components/StatusIcon";
 import { useFocusTrap } from "../lib/useFocusTrap";
 import { RIcon } from "../components/ReaderIcons";
@@ -81,6 +82,7 @@ export default function Reader() {
   const [error, setError] = useState("");
   const [dl, setDl] = useState(0);
   const [title, setTitle] = useState("");
+  usePageTitle(title);
   const [fixed, setFixed] = useState(false);
   const [splitTick, setSplitTick] = useState(0);
   const splitPref = useMemo(() => (id ? readSplit(id) : null), [id, splitTick]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
+import { usePageTitle } from "../lib/pageTitle";
 import { StatusIcon } from "../components/StatusIcon";
 import { PageSkeleton } from "../components/Skeleton";
 import { confirmThen } from "../lib/dialog";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type Book, type BundleLink } from "../lib/api";
+import { api, ApiError, type Book, type BundleLink } from "../lib/api";
 import { forgetQueuedProgress } from "../lib/offline";
 import { useAuth } from "../lib/auth";
 import Cover from "../components/Cover";
@@ -34,7 +35,8 @@ export default function BookDetail() {
   const [params] = useSearchParams();
   const bundleRef = params.get("bundle");
   const rq = bundleRef ? `?bundle=${encodeURIComponent(bundleRef)}` : "";
-  const { data, isLoading } = useQuery({ queryKey: ["book", id], queryFn: () => api<{ book: Book }>(`/api/books/${id}`) });
+  const { data, isLoading, error, refetch, isFetching } = useQuery({ queryKey: ["book", id], queryFn: () => api<{ book: Book }>(`/api/books/${id}`) });
+  usePageTitle(data?.book?.title);
   const prog = useQuery({ queryKey: ["progress", id], queryFn: () => api<{ progress: { percent: number } | null }>(`/api/progress/${id}`) });
   const lists = useQuery({ queryKey: ["lists", "for", id], queryFn: () => api<{ lists: ListInfo[] }>(`/api/lists?bookId=${id}`) });
   const groups = useQuery({ queryKey: ["bundle-for", id], queryFn: () => api<{ groups: BundleLink[] }>(`/api/bundles/for-book/${id}`), retry: false });
@@ -84,7 +86,26 @@ export default function BookDetail() {
 
   if (isLoading) return <PageSkeleton />;
   const b = data?.book;
-  if (!b) return <p className="text-muted">Book not found. <Link to="/books" className="link">Back to library</Link></p>;
+  if (!b) {
+    // a missing or hidden book is "not found"; anything else (offline, server trouble) is a failed load, and trying again may work
+    const missing = error instanceof ApiError && (error.status === 404 || error.status === 403);
+    return missing || !error ? (
+      <div className="card mx-auto max-w-md px-6 py-12 text-center">
+        <p className="font-serif text-lg font-bold">We can’t find that book</p>
+        <p className="mt-1 text-sm text-muted">It may have been removed, or you may not have access to it.</p>
+        <Link to="/books" className="btn mt-5">Back to all books</Link>
+      </div>
+    ) : (
+      <div role="alert" className="card mx-auto max-w-md px-6 py-12 text-center">
+        <p className="font-serif text-lg font-bold">We couldn’t load this book</p>
+        <p className="mt-1 text-sm text-muted">Check your connection and try again.</p>
+        <div className="mt-5 flex justify-center gap-2">
+          <button className="btn" disabled={isFetching} onClick={() => void refetch()}>{isFetching ? "Trying…" : "Try again"}</button>
+          <Link to="/books" className="btn-ghost">All books</Link>
+        </div>
+      </div>
+    );
+  }
   const pct = prog.data?.progress ? Math.round(prog.data.progress.percent * 100) : 0;
   const desc = b.description ? stripHtml(b.description) : "";
   const long = desc.length > 600;

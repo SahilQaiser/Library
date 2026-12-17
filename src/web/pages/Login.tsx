@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { usePageTitle } from "../lib/pageTitle";
 import PasswordInput from "../components/PasswordInput";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -9,6 +10,7 @@ import { safeNext } from "../lib/safeNext";
 
 
 export default function Login() {
+  usePageTitle("Sign in");
   const { user } = useAuth();
   const qc = useQueryClient();
   const nav = useNavigate();

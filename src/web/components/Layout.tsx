@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useRouteTitle } from "../lib/pageTitle";
 import { askPrompt, showAlert } from "../lib/dialog";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../lib/auth";
@@ -22,6 +23,7 @@ export default function Layout() {
   const [params] = useSearchParams();
   const libraryName = useLibraryName();
   const online = useOnline();
+  useRouteTitle(pathname);
   const openReqs = useQuery({ queryKey: ["requests-open"], queryFn: () => api<{ count: number }>("/api/requests/open-count"), enabled: user?.role === "admin" && online, refetchInterval: 120_000 });
   const waiting = openReqs.data?.count ?? 0;
   const versionQ = useQuery({ queryKey: ["version"], queryFn: () => api<{ id: string | null; at: string | null }>("/api/version"), enabled: online, staleTime: 5 * 60_000 });

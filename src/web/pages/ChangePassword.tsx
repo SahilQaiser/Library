@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from "react";
+import { usePageTitle } from "../lib/pageTitle";
 import { Navigate, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 export default function ChangePassword() {
+  usePageTitle("Change password");
   const { user, loading, refresh } = useAuth();
   const nav = useNavigate();
   const [current, setCurrent] = useState("");

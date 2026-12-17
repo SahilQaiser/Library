@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { usePageTitle } from "../lib/pageTitle";
 import PasswordInput from "../components/PasswordInput";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,6 +8,7 @@ import { clearOfflineData } from "../lib/offline";
 
 /** Where an invite link lands: choose a name, email and password, and you're in. */
 export default function Join() {
+  usePageTitle("Join the library");
   const { token = "" } = useParams();
   const nav = useNavigate();
   const qc = useQueryClient();
