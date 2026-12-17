@@ -17,6 +17,8 @@ import Rating from "../components/Rating";
 import Reviews from "../components/Reviews";
 import Journal from "../components/Journal";
 import ShareButton from "../components/ShareButton";
+import Menu from "../components/Menu";
+import { item as menuItem } from "../components/NavIcon";
 import BookStrip from "../components/BookStrip";
 import { bundleHref } from "../components/BundleCard";
 
@@ -152,21 +154,18 @@ export default function BookDetail() {
               </div>
             </div>
             <OfflineButton book={b} />
-            <ShareButton title={b.title} byline={b.authors.join(", ") || undefined} path={`/book/${b.id}`} restricted={!!b.visibility && b.visibility !== "public"} />
-            <div className="grid grid-flow-col auto-cols-fr gap-2 text-sm sm:grid-flow-row sm:grid-cols-2 sm:text-[13px] [&>*]:flex [&>*]:min-h-11 [&>*]:items-center [&>*]:justify-center [&>*]:rounded-md [&>*]:border [&>*]:border-line [&>*]:bg-surface [&>*]:px-1 sm:[&>*]:px-2 [&>*]:text-center [&>*]:leading-tight sm:[&>*]:min-h-10 sm:[&>*:last-child:nth-child(odd)]:col-span-2 [&>*]:active:bg-sunken hover:[&>*]:bg-sunken">
-              {pct < 98 && (
-                <button className="text-muted" disabled={markRead.isPending} onClick={() => markRead.mutate()} title="Mark as read, e.g. you read it in print or long ago">
-                  {markRead.isPending ? "Saving…" : "✓ Mark read"}
-                </button>
-              )}
-              {pct > 0 && (
-                <button className="text-muted" disabled={reset.isPending} aria-label="Reset progress" title="Reset progress"
-                  onClick={() => confirmThen(`Reset your reading progress in "${b.title}" to 0%? Your bookmarks and highlights are kept.`, () => reset.mutate())}>
-                  {reset.isPending ? "Resetting…" : pct >= 98 ? "↺ Mark unread" : "↺ Reset"}
-                </button>
-              )}
-              <a href={`https://www.goodreads.com/search?q=${encodeURIComponent([b.title, b.authors[0]].filter(Boolean).join(" "))}`} target="_blank" rel="noopener noreferrer" className="text-link">Goodreads<span className="sm:hidden">&nbsp;↗</span></a>
-              <a href={`/files/${b.id}?download=1`} className="text-link">⤓ Download</a>
+            <div className="grid grid-cols-2 gap-3">
+              <ShareButton title={b.title} byline={b.authors.join(", ") || undefined} path={`/book/${b.id}`} restricted={!!b.visibility && b.visibility !== "public"} />
+              <Menu align="left" ariaLabel="More actions for this book" buttonClass="btn-ghost w-full" label={<>More <span aria-hidden className="ml-1 text-xs">▾</span></>}>
+                {(close) => (
+                  <>
+                    {pct < 98 && <button className={menuItem} disabled={markRead.isPending} onClick={() => { close(); markRead.mutate(); }}>✓ Mark as read<span className="block text-xs text-muted">For a book you read in print or long ago</span></button>}
+                    {pct > 0 && <button className={menuItem} disabled={reset.isPending} onClick={() => { close(); confirmThen(`Reset your reading progress in "${b.title}" to 0%? Your bookmarks and highlights are kept.`, () => reset.mutate()); }}>↺ {pct >= 98 ? "Mark as unread" : "Reset progress"}</button>}
+                    <a href={`/files/${b.id}?download=1`} className={menuItem} onClick={close}>⤓ Download the file<span className="block text-xs text-muted">{b.format.toUpperCase()} · {(b.sizeBytes / 1048576).toFixed(1)} MB</span></a>
+                    <a href={`https://www.goodreads.com/search?q=${encodeURIComponent([b.title, b.authors[0]].filter(Boolean).join(" "))}`} target="_blank" rel="noopener noreferrer" className={menuItem} onClick={close}>Find on Goodreads ↗<span className="block text-xs text-muted">Opens goodreads.com in a new tab</span></a>
+                  </>
+                )}
+              </Menu>
             </div>
             <p role="status" className={note ? "text-sm text-muted" : "sr-only"}>{note}</p>
             {err && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{err}</p>}
@@ -244,8 +243,12 @@ export default function BookDetail() {
           <Journal bookId={b.id} percent={pct / 100} />
           <Reviews bookId={b.id} />
 
+          {(user?.role === "admin" || b.canEdit) && (
+            <details className="card mt-8">
+              <summary className="cursor-pointer select-none px-4 py-3 font-medium">Manage this book</summary>
+              <div className="space-y-6 border-t border-line p-4">
           {user?.role === "admin" && (
-            <div className="mt-6">
+            <div>
               <button className="btn-ghost" disabled={recommend.isPending} onClick={() => recommend.mutate(!b.recommended)}>
                 {b.recommended ? "★ Recommended to everyone · remove" : "☆ Recommend to everyone"}
               </button>
@@ -254,15 +257,18 @@ export default function BookDetail() {
           )}
 
           {b.canEdit && (
-            <div className="mt-8 space-y-6">
+            <div className="space-y-6">
               {editing ? <BookEditor key={`edit-${b.id}`} book={b} onClose={() => setEditing(false)} /> : <button className="btn-ghost" onClick={() => setEditing(true)}>Edit details</button>}
               {user?.role === "admin" && <AccessPanel key={`access-${b.id}`} id={b.id} />}
             </div>
           )}
 
           {b.canEdit && (
-            <button className="mt-8 text-sm text-red-700 hover:underline dark:text-red-400" disabled={del.isPending}
+            <button className="text-sm text-red-700 hover:underline dark:text-red-400" disabled={del.isPending}
               onClick={() => confirmThen(`Delete “${b.title}” permanently? This removes the file for everyone.`, () => del.mutate())}>Delete this book…</button>
+          )}
+              </div>
+            </details>
           )}
           </div>
         </div>
