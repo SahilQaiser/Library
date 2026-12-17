@@ -747,11 +747,20 @@ export default function Reader() {
         </div>
       );
     });
+  const TABS = ["toc", "marks", "search", "hl"] as const;
+  const tabKeys = (e: React.KeyboardEvent) => { // Left/Right/Home/End move between the panel tabs
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const at = TABS.indexOf(tab), n = TABS.length;
+    const next = TABS[e.key === "Home" ? 0 : e.key === "End" ? n - 1 : (at + (e.key === "ArrowRight" ? 1 : -1) + n) % n]!;
+    setTab(next);
+    window.setTimeout(() => document.getElementById(`tab-${next}`)?.focus(), 0);
+  };
   const seg = (active: boolean) =>
     `flex-1 rounded-md border px-2 py-1.5 text-sm ${active ? "border-sky-500 bg-sky-500/15" : "border-current/20"}`;
 
   return (
-    <div className="fixed inset-0 overflow-clip" style={{ background: t.bg, color: t.fg }} onMouseMove={onMouseMove}>
+    <div className="reader-root fixed inset-0 overflow-clip" style={{ background: t.bg, color: t.fg }} onMouseMove={onMouseMove}>
       {/* page area — never resizes when chrome toggles */}
       <div ref={host} className="absolute inset-x-0" style={{ top: "env(safe-area-inset-top)", bottom: 26 }}>
         {state === "loading" && (
@@ -835,13 +844,6 @@ export default function Reader() {
         </div>
       </div>
 
-      {nextVol && percent >= 0.97 && state === "ready" && (
-        <button onClick={() => nav(`/read/${nextVol.id}?bundle=${encodeURIComponent(nextVol.ref)}`)}
-          className="absolute right-4 z-30 max-w-[calc(100%-2rem)] rounded-full bg-accent px-4 py-2 text-sm font-medium text-on-accent shadow-lg hover:bg-accent-hover"
-          style={{ bottom: ui ? 116 : 44 }}>
-          <span className="block truncate">Next: {nextVol.label ?? "next volume"}{nextVol.title ? ` — ${nextVol.title}` : ""} →</span>
-        </button>
-      )}
 
       {/* jump-back chip + toast */}
       {offerSplit && state === "ready" && (
@@ -854,10 +856,24 @@ export default function Reader() {
           </div>
         </div>
       )}
-      {jumpBack && (
-        <button onClick={back} className="absolute left-1/2 z-30 -translate-x-1/2 rounded-full bg-sky-600 px-4 py-2 text-sm text-white shadow-lg"
-                style={{ bottom: ui ? 110 : 44 }}>↩ Back to {Math.round(jumpBack.percent * 100)}%</button>
+      {/* messages and shortcuts above the bottom bar: stacked so they never sit on top of each other */}
+      <div className="pointer-events-none absolute inset-x-0 z-30 flex flex-col items-center gap-2 px-4" style={{ bottom: ui ? 112 : 44 }}>
+      {nextVol && percent >= 0.97 && state === "ready" && (
+        <button onClick={() => nav(`/read/${nextVol.id}?bundle=${encodeURIComponent(nextVol.ref)}`)}
+          className="pointer-events-auto max-w-full rounded-full bg-accent px-4 py-2 text-sm font-medium text-on-accent shadow-lg hover:bg-accent-hover">
+          <span className="block truncate">Next: {nextVol.label ?? "next volume"}{nextVol.title ? ` — ${nextVol.title}` : ""} →</span>
+        </button>
       )}
+      {jumpBack && (
+        <button onClick={back} className="pointer-events-auto rounded-full bg-sky-600 px-4 py-2 text-sm text-white shadow-lg">↩ Back to {Math.round(jumpBack.percent * 100)}%</button>
+      )}
+      {undo && (
+        <div className="pointer-events-auto flex w-max max-w-full items-center gap-3 rounded-full bg-black/80 px-4 py-2 text-sm text-white shadow-lg" role="status">
+          <span>{undo.text}</span>
+          <button className="font-semibold text-sky-300" onClick={undo.run}>Undo</button>
+        </div>
+      )}
+      </div>
       {/* the floating pin: drag me onto the line where you stopped */}
       {state === "ready" && settings.markPlace && (
         <>
@@ -883,12 +899,6 @@ export default function Reader() {
           )}
         </>
       )}
-      {undo && (
-        <div className="absolute left-1/2 z-30 flex w-max max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-full bg-black/80 px-4 py-2 text-sm text-white shadow-lg" style={{ bottom: ui ? 110 : 44 }} role="status">
-          <span>{undo.text}</span>
-          <button className="font-semibold text-sky-300" onClick={undo.run}>Undo</button>
-        </div>
-      )}
       {toast && (
         <div className="pointer-events-none absolute left-1/2 top-16 z-30 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-black/75 px-4 py-2 text-sm text-white">{toast}</div>
       )}
@@ -901,11 +911,11 @@ export default function Reader() {
       <aside ref={tocPanel} role="dialog" aria-modal={panel === "toc"} aria-label="Contents, bookmarks, search and notes" className={`absolute inset-y-0 left-0 z-40 flex w-80 max-w-[85%] flex-col border-r shadow-2xl transition-transform duration-200 ${panel === "toc" ? "translate-x-0" : "invisible -translate-x-full"}`}
              style={{ background: t.bg, color: t.fg, borderColor: `${t.fg}22` }}>
         <div className="flex items-center justify-between border-b px-3 py-3" style={{ borderColor: `${t.fg}22` }}>
-          <div className="flex min-w-0 gap-0 overflow-x-auto [&>button]:px-1.5 [&>button]:text-[13px]">
-            <button data-active-tab={tab === "toc" ? "" : undefined} className={`${btn} ${tab === "toc" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("toc")}>Contents</button>
-            <button data-active-tab={tab === "marks" ? "" : undefined} className={`${btn} ${tab === "marks" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("marks")}>Bookmarks{marks.length ? ` (${marks.length})` : ""}</button>
-            <button data-active-tab={tab === "search" ? "" : undefined} className={`${btn} ${tab === "search" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("search")}>Search</button>
-            {<button data-active-tab={tab === "hl" ? "" : undefined} className={`${btn} ${tab === "hl" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("hl")}>Notes{hl.list.length ? ` (${hl.list.length})` : ""}</button>}
+          <div role="tablist" aria-label="Book panels" onKeyDown={tabKeys} className="flex min-w-0 gap-0 overflow-x-auto [&>button]:px-1.5 [&>button]:text-[13px]">
+            <button role="tab" id="tab-toc" aria-selected={tab === "toc"} aria-controls="tabpanel" tabIndex={tab === "toc" ? 0 : -1} data-active-tab={tab === "toc" ? "" : undefined} className={`${btn} ${tab === "toc" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("toc")}>Contents</button>
+            <button role="tab" id="tab-marks" aria-selected={tab === "marks"} aria-controls="tabpanel" tabIndex={tab === "marks" ? 0 : -1} data-active-tab={tab === "marks" ? "" : undefined} className={`${btn} ${tab === "marks" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("marks")}>Bookmarks{marks.length ? ` (${marks.length})` : ""}</button>
+            <button role="tab" id="tab-search" aria-selected={tab === "search"} aria-controls="tabpanel" tabIndex={tab === "search" ? 0 : -1} data-active-tab={tab === "search" ? "" : undefined} className={`${btn} ${tab === "search" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("search")}>Search</button>
+            {<button role="tab" id="tab-hl" aria-selected={tab === "hl"} aria-controls="tabpanel" tabIndex={tab === "hl" ? 0 : -1} data-active-tab={tab === "hl" ? "" : undefined} className={`${btn} ${tab === "hl" ? "font-semibold text-sky-400" : "opacity-70"}`} onClick={() => setTab("hl")}>Notes{hl.list.length ? ` (${hl.list.length})` : ""}</button>}
           </div>
           <button className={`${btn} ml-1 shrink-0`} onClick={() => setPanel(null)} aria-label="Close"><RIcon name="close" /></button>
         </div>
@@ -926,7 +936,7 @@ export default function Reader() {
             <button className="tap rounded px-2 py-1 opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Remove my place marker" onClick={() => { removeMarkerRef.current(); }}><RIcon name="close" /></button>
           </div>
         )}
-        <div ref={tocList} className="min-h-0 flex-1 overflow-y-auto py-1">
+        <div ref={tocList} id="tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto py-1">
           {tab === "toc" ? (
             toc.length ? renderToc(toc) : <p className="p-4 text-sm opacity-60">This book has no table of contents.</p>
           ) : tab === "search" ? (

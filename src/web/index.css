@@ -108,3 +108,6 @@ a { color: inherit; }
   .btn, .btn-ghost, .input { min-height: 44px; }
   .tap { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
 }
+
+/* the reader has its own themes: the focus ring takes the page text colour so it always stands out from the page */
+.reader-root :focus-visible { outline-color: currentColor; }
