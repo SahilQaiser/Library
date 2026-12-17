@@ -17,7 +17,7 @@ interface Form { title: string; authors: string; series: string; seriesIndex: st
 interface Item { id: number; name: string; status: Status; pct: number; msg?: string; file?: File; form?: Form; cover?: Blob | null; coverUrl?: string; coverEdited?: boolean; twoPage?: boolean; note?: string; sha256?: string; format?: string; cats?: string[]; bookId?: string; open?: boolean; dupId?: string; }
 
 // languages offered as suggestions (the code is what gets stored; the name is shown beside it)
-const COMMON_LANGUAGES: [string, string][] = [["en", "English"], ["ur", "Urdu"], ["ar", "Arabic"], ["fa", "Persian"], ["ks", "Kashmiri"], ["ps", "Pashto"], ["sd", "Sindhi"], ["pa", "Punjabi"], ["hi", "Hindi"], ["bn", "Bengali"], ["tr", "Turkish"], ["fr", "French"], ["de", "German"], ["es", "Spanish"], ["ru", "Russian"], ["zh", "Chinese"]];
+export const COMMON_LANGUAGES: [string, string][] = [["en", "English"], ["ur", "Urdu"], ["ar", "Arabic"], ["fa", "Persian"], ["ks", "Kashmiri"], ["ps", "Pashto"], ["sd", "Sindhi"], ["pa", "Punjabi"], ["hi", "Hindi"], ["bn", "Bengali"], ["tr", "Turkish"], ["fr", "French"], ["de", "German"], ["es", "Spanish"], ["ru", "Russian"], ["zh", "Chinese"]];
 const LOOKS_LIKE_FILENAME = /_|\.(epub|pdf|mobi|azw3?|txt)$/i; // the same test Library health uses
 
 /** Things worth fixing before a book is published (the same ones Library health would flag later). */
