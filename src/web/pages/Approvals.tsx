@@ -5,9 +5,13 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { fmtBytes } from "./Storage";
+import Cover from "../components/Cover";
 
-interface Row { id: string; title: string; authors: string[]; format: string; sizeBytes: number; addedAt: number; language: string | null; uploader: string }
+interface Row { id: string; title: string; authors: string[]; format: string; sizeBytes: number; addedAt: number; language: string | null; uploader: string; uploaderId: string | null; hasCover: boolean; coverV: number; visibility: "public" | "premium" | "private"; description: string | null; similar: { id: string; title: string; waiting: boolean }[] }
 
+const WHO: Record<Row["visibility"], string> = { public: "Everyone", premium: "Premium members", private: "Only the uploader and admins" };
+const daysWaiting = (t: number) => Math.max(0, Math.floor((Date.now() / 1000 - t) / 86400));
+const waited = (t: number) => { const d = daysWaiting(t); return d < 1 ? "Added today" : d === 1 ? "Waiting 1 day" : `Waiting ${d} days`; };
 const LIMIT = 200; // the server never sends more than this at once
 const focusSoon = (id: string) => window.setTimeout(() => document.getElementById(id)?.focus(), 50);
 
@@ -16,6 +20,7 @@ export default function Approvals() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["approvals"], queryFn: () => api<{ books: Row[] }>("/api/admin/approvals") });
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [looking, setLooking] = useState<Set<string>>(new Set()); // rows whose description is open
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const done = () => { setPicked(new Set()); for (const k of ["approvals", "approvals-count", "books", "bundles", "categories"]) qc.invalidateQueries({ queryKey: [k] }); };
   const say = (ok: boolean, text: string) => { setMsg({ ok, text }); focusSoon(ok ? "approvals-msg" : "approvals-err"); };
@@ -44,6 +49,11 @@ export default function Approvals() {
   });
   const books = q.data?.books ?? [];
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const look = (id: string) => setLooking((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  // "Select everything from this person": one chip per uploader (only when there is more than one)
+  const uploaders = [...books.reduce((m, b) => m.set(b.uploaderId ?? b.uploader, { name: b.uploader, ids: [...(m.get(b.uploaderId ?? b.uploader)?.ids ?? []), b.id] }), new Map<string, { name: string; ids: string[] }>()).values()];
+  const allOf = (ids: string[]) => ids.every((i) => picked.has(i));
+  const pickOf = (ids: string[]) => setPicked((s) => { const n = new Set(s); const all = ids.every((i) => n.has(i)); for (const i of ids) { if (all) n.delete(i); else n.add(i); } return n; });
   const busy = approve.isPending || reject.isPending;
   const ids = (single?: string) => (single ? [single] : [...picked]);
   const titleOf = (id: string) => books.find((b) => b.id === id)?.title ?? "";
@@ -71,16 +81,34 @@ export default function Approvals() {
           <span className="text-muted" role="status">{picked.size} selected</span>
         </div>
       )}
+      {uploaders.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Select by uploader">
+          <span className="text-sm text-muted">Select by person:</span>
+          {uploaders.map((u) => (
+            <button key={u.name + u.ids[0]} aria-pressed={allOf(u.ids)} onClick={() => pickOf(u.ids)}
+              className={`tap rounded-full border px-3 py-1 text-sm ${allOf(u.ids) ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`}>{u.name} <span className="tabular-nums opacity-75">{u.ids.length}</span></button>
+          ))}
+        </div>
+      )}
       <ul className="space-y-2">
         {books.map((b) => (
           <li key={b.id} className="card flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
             <label className="tap -m-2 grid shrink-0 place-items-center p-2">
               <input type="checkbox" className="h-5 w-5 accent-[var(--c-accent)]" checked={picked.has(b.id)} onChange={() => toggle(b.id)} aria-label={`Select ${b.title}`} />
             </label>
+            <Cover book={b} className="w-11 shrink-0" />
             <div className="min-w-0 flex-1 basis-56">
               <Link to={`/book/${b.id}`} dir="auto" className="line-clamp-1 font-medium text-link hover:underline">{b.title}</Link>
               <div dir="auto" className="line-clamp-1 text-xs text-muted">{b.authors.join(", ") || "Unknown author"}{b.language ? ` · ${b.language}` : ""}</div>
-              <div className="text-xs text-muted">{b.format.toUpperCase()} · {fmtBytes(b.sizeBytes)} · from {b.uploader} · {new Date(b.addedAt * 1000).toLocaleDateString()}</div>
+              <div className="text-xs text-muted">{b.format.toUpperCase()} · {fmtBytes(b.sizeBytes)} · from {b.uploader}</div>
+              <div className="mt-0.5 text-xs"><span className={daysWaiting(b.addedAt) >= 7 ? "font-medium text-amber-700 dark:text-amber-400" : "text-muted"}>{waited(b.addedAt)}</span><span className="text-muted"> · Once approved, visible to: {WHO[b.visibility]}</span></div>
+              {b.similar.length > 0 && (
+                <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+                  Looks like {b.similar.map((o, k) => <span key={o.id}>{k ? ", " : ""}<Link to={`/book/${o.id}`} className="underline">“{o.title}”</Link>{o.waiting ? " (also waiting)" : " (already in the library)"}</span>)}
+                </p>
+              )}
+              <button className="tap -ml-1 rounded px-1 text-xs text-link hover:underline" aria-expanded={looking.has(b.id)} aria-controls={`desc-${b.id}`} onClick={() => look(b.id)}>{looking.has(b.id) ? "Hide description" : "Read description"}<span className="sr-only"> of {b.title}</span></button>
+              {looking.has(b.id) && <p id={`desc-${b.id}`} dir="auto" className="mt-1 whitespace-pre-line rounded-md bg-sunken p-2 text-xs text-muted">{b.description || "This book has no description."}</p>}
             </div>
             <div className="flex gap-2">
               <button className="btn !py-1.5" disabled={busy} aria-label={`Approve ${b.title}`} onClick={() => approve.mutate([b.id])}>Approve</button>

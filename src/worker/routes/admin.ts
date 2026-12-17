@@ -94,13 +94,27 @@ admin.post("/users/:id/reset-password", async (c) => {
 
 // ---- approving uploads from non-admins ----
 admin.get("/approvals", async (c) => {
-  const { results } = await c.env.DB.prepare(
-    `SELECT b.id, b.title, b.authors, b.format, b.size_bytes, b.added_at, b.language, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, u.name AS uploader_name, u.email AS uploader_email
-       FROM books b LEFT JOIN users u ON u.id = b.uploaded_by WHERE b.status = 'ready' AND b.approved = 0 ORDER BY b.added_at ASC LIMIT 200`,
-  ).all<any>();
-  return c.json({ books: results.map((r) => ({
+  const [pending, library] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT b.id, b.title, b.authors, b.format, b.size_bytes, b.added_at, b.language, b.visibility, b.uploaded_by, b.cover_v, b.description, b.series_index,
+              CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, u.name AS uploader_name, u.email AS uploader_email
+         FROM books b LEFT JOIN users u ON u.id = b.uploaded_by WHERE b.status = 'ready' AND b.approved = 0 ORDER BY b.added_at ASC LIMIT 200`,
+    ).all<any>(),
+    c.env.DB.prepare("SELECT id, title, authors, series_index, approved FROM books WHERE status = 'ready'").all<any>(),
+  ]);
+  // books that look like another one: already in the library, or another upload waiting in this same list
+  const waiting = new Set(pending.results.map((r) => r.id));
+  const similar = new Map<string, { id: string; title: string; waiting: boolean }[]>();
+  for (const g of findDuplicateGroups(library.results)) {
+    for (const r of g) {
+      if (!waiting.has(r.id)) continue;
+      similar.set(r.id, g.filter((o: any) => o.id !== r.id).slice(0, 3).map((o: any) => ({ id: o.id, title: o.title, waiting: !o.approved })));
+    }
+  }
+  return c.json({ books: pending.results.map((r) => ({
     id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[], format: r.format, sizeBytes: r.size_bytes, addedAt: r.added_at,
-    language: r.language, hasCover: !!r.has_cover, uploader: r.uploader_name || r.uploader_email || "Someone",
+    language: r.language, hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0), uploader: r.uploader_name || r.uploader_email || "Someone", uploaderId: r.uploaded_by ?? null,
+    visibility: r.visibility ?? "public", description: r.description ? String(r.description).slice(0, 600) : null, similar: similar.get(r.id) ?? [],
   })) });
 });
 
