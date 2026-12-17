@@ -1,4 +1,4 @@
-import { Fragment, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { RowsSkeleton } from "../components/Skeleton";
 import { confirmThen } from "../lib/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,32 +20,45 @@ export default function Users() {
   const users = useQuery({ queryKey: ["users"], queryFn: () => api<{ users: Row[] }>("/api/admin/users") });
   const [form, setForm] = useState({ email: "", name: "", role: "member", tempPassword: genPassword() });
   const [notice, setNotice] = useState<{ text: string; password?: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<boolean | null>(null); // null: not tried, true: copied, false: the browser refused
+  const [ok, setOk] = useState("");
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const [adding, setAdding] = useState(false);
   const [inviting, setInviting] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [error, setError] = useState("");
   const reload = () => qc.invalidateQueries({ queryKey: ["users"] });
+  const clear = () => { setOk(""); setError(""); };
+  // A temporary password is shown once and the box sits at the top of the page: bring it into view so it can't be missed.
+  useEffect(() => { if (notice) { noticeRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); noticeRef.current?.focus({ preventScroll: true }); } }, [notice]);
+  useEffect(() => { if (error) { errorRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); errorRef.current?.focus({ preventScroll: true }); } }, [error]);
+  const copyPassword = async (pw: string) => {
+    try { await navigator.clipboard.writeText(pw); setCopied(true); } catch { setCopied(false); }
+  };
 
   const create = useMutation({
     mutationFn: () => api("/api/admin/users", { method: "POST", json: form }),
     onSuccess: () => {
-      setNotice({ text: `Created ${form.email}. Temporary password:`, password: form.tempPassword }); setCopied(false); setAdding(false);
+      setNotice({ text: `Created ${form.email}. Temporary password:`, password: form.tempPassword }); setCopied(null); setAdding(false);
       setError("");
       setForm({ email: "", name: "", role: "member", tempPassword: genPassword() });
       reload();
     },
+    onMutate: () => { clear(); },
     onError: (e: any) => { setError(e.message); setNotice(null); },
   });
   const patch = useMutation({
-    mutationFn: ({ id, ...b }: { id: string; role?: string; disabled?: boolean; premium?: boolean; canUpload?: boolean }) => api(`/api/admin/users/${id}`, { method: "PATCH", json: b }),
-    onSuccess: reload,
+    mutationFn: ({ id, done: _done, ...b }: { id: string; done: string; role?: string; disabled?: boolean; premium?: boolean; canUpload?: boolean }) => api(`/api/admin/users/${id}`, { method: "PATCH", json: b }),
+    onMutate: () => { clear(); },
+    onSuccess: (_r, v) => { setOk(v.done); reload(); },
     onError: (e: any) => setError(e.message),
   });
   const reset = useMutation({
     mutationFn: ({ id, tempPassword }: { id: string; tempPassword: string }) => api(`/api/admin/users/${id}/reset-password`, { method: "POST", json: { tempPassword } }),
-    onSuccess: (_, v) => { setNotice({ text: "New temporary password:", password: v.tempPassword }); setCopied(false); setError(""); reload(); },
+    onMutate: () => { clear(); },
+    onSuccess: (_, v) => { setNotice({ text: "New temporary password:", password: v.tempPassword }); setCopied(null); setError(""); reload(); },
     onError: (e: any) => setError(e.message),
   });
 
@@ -59,19 +72,20 @@ export default function Users() {
     u.disabled ? <span className="text-red-700 dark:text-red-400">disabled</span>
       : u.must_change_password ? <span className="text-amber-700 dark:text-amber-400">temp password</span> : <span>active</span>;
   const premiumBadge = (u: Row) => u.premium && u.role !== "admin" && <span className="ml-1.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400">⭐ premium</span>;
+  const busy = patch.isPending || reset.isPending; // one change at a time, so a double tap can't flip it back
   const act = "btn-ghost !py-2.5 text-sm sm:!py-1.5";
   const actions = (u: Row) => (
-    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-      {u.id !== me?.id && u.role === "member" && <button className={act} onClick={() => patch.mutate({ id: u.id, canUpload: !u.can_upload })}>{u.can_upload ? "Stop uploads" : "Allow uploads"}</button>}
-      {u.id !== me?.id && u.role === "member" && <button className={act} onClick={() => patch.mutate({ id: u.id, premium: !u.premium })}>{u.premium ? "Remove premium" : "Make premium"}</button>}
-      {u.id !== me?.id && <button className={act} onClick={() => confirmThen(u.role === "admin" ? `Make ${u.email} a regular member?` : `Make ${u.email} an admin? Admins can manage everything.`, () => patch.mutate({ id: u.id, role: u.role === "admin" ? "member" : "admin" }), { confirmLabel: u.role === "admin" ? "Make member" : "Make admin", danger: false })}>{u.role === "admin" ? "Make member" : "Make admin"}</button>}
-      <button className={act} onClick={() => confirmThen(u.id === me?.id ? "This is YOUR OWN account. Resetting it signs you out everywhere, and you will need the new temporary password to get back in. Continue?" : `Reset password for ${u.email}?`, () => reset.mutate({ id: u.id, tempPassword: genPassword() }), { confirmLabel: "Reset password", danger: true })}>Reset password</button>
-      {u.id !== me?.id && <button className={`${act} ${u.disabled ? "" : "!border-red-500/40 !text-red-700 dark:!text-red-400"}`} onClick={() => { const go = () => patch.mutate({ id: u.id, disabled: !u.disabled }); if (u.disabled) go(); else confirmThen(`Disable ${u.email}? They are signed out and can't sign in until you enable them again.`, go); }}>{u.disabled ? "Enable account" : "Disable account"}</button>}
+    <div id={`manage-${u.id}`} role="group" aria-label={`Manage ${u.email}`} className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+      {u.id !== me?.id && u.role === "member" && <button className={act} disabled={busy} onClick={() => patch.mutate({ id: u.id, canUpload: !u.can_upload, done: u.can_upload ? `Uploads stopped for ${u.email}.` : `Uploads allowed for ${u.email}.` })}>{u.can_upload ? "Stop uploads" : "Allow uploads"}</button>}
+      {u.id !== me?.id && u.role === "member" && <button className={act} disabled={busy} onClick={() => patch.mutate({ id: u.id, premium: !u.premium, done: u.premium ? `Premium removed from ${u.email}.` : `${u.email} is now premium.` })}>{u.premium ? "Remove premium" : "Make premium"}</button>}
+      {u.id !== me?.id && <button className={act} disabled={busy} onClick={() => confirmThen(u.role === "admin" ? `Make ${u.email} a regular member?` : `Make ${u.email} an admin? Admins can manage everything.`, () => patch.mutate({ id: u.id, role: u.role === "admin" ? "member" : "admin", done: u.role === "admin" ? `${u.email} is now a member.` : `${u.email} is now an admin.` }), { confirmLabel: u.role === "admin" ? "Make member" : "Make admin", danger: false })}>{u.role === "admin" ? "Make member" : "Make admin"}</button>}
+      <button className={act} disabled={busy} onClick={() => confirmThen(u.id === me?.id ? "This is YOUR OWN account. Resetting it signs you out everywhere, and you will need the new temporary password to get back in. Continue?" : `Reset the password for ${u.email}? They are signed out everywhere and must sign in with a new temporary password. You will see it once, so be ready to pass it on.`, () => reset.mutate({ id: u.id, tempPassword: genPassword() }), { confirmLabel: "Reset password", danger: true })}>Reset password</button>
+      {u.id !== me?.id && <button className={`${act} ${u.disabled ? "" : "!border-red-500/40 !text-red-700 dark:!text-red-400"}`} disabled={busy} onClick={() => { const go = () => patch.mutate({ id: u.id, disabled: !u.disabled, done: u.disabled ? `${u.email} can sign in again.` : `${u.email} is disabled and signed out.` }); if (u.disabled) go(); else confirmThen(`Disable ${u.email}? They are signed out and can't sign in until you enable them again.`, go); }}>{u.disabled ? "Enable account" : "Disable account"}</button>}
       {u.id === me?.id && <p className="col-span-2 text-xs text-muted sm:w-full">This is you. Role and access can’t be changed on your own account.</p>}
     </div>
   );
   const manage = (u: Row) => (
-    <button className="btn-ghost !py-2 text-sm sm:!py-1" aria-expanded={openId === u.id} onClick={() => setOpenId(openId === u.id ? null : u.id)}>Manage {openId === u.id ? "▴" : "▾"}</button>
+    <button className="btn-ghost !py-2 text-sm sm:!py-1" aria-expanded={openId === u.id} aria-controls={`manage-${u.id}`} aria-label={`Manage ${u.email}`} onClick={() => setOpenId(openId === u.id ? null : u.id)}>Manage <span aria-hidden>{openId === u.id ? "▴" : "▾"}</span></button>
   );
   const list = (users.data?.users ?? []).filter((u) => !filter.trim() || `${u.email} ${u.name ?? ""}`.toLowerCase().includes(filter.trim().toLowerCase()));
   const label = "block text-sm";
@@ -101,22 +115,24 @@ export default function Users() {
         </form>
       )}
       {notice && (
-        <div role="status" className="rounded-lg bg-green-500/10 p-3 text-sm text-green-800 dark:text-green-300">
+        <div ref={noticeRef} tabIndex={-1} role="status" className="rounded-lg bg-green-500/10 p-3 text-sm text-green-800 outline-none dark:text-green-300">
           <p>{notice.text}</p>
           {notice.password && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <code className="rounded bg-surface px-2 py-1 font-mono text-base text-ink">{notice.password}</code>
-              <button className="btn-ghost !py-1 text-sm" onClick={() => { void navigator.clipboard?.writeText(notice.password!); setCopied(true); }}>{copied ? "Copied ✓" : "Copy"}</button>
-              <span className="text-xs">Share it securely. It is shown only now.</span>
+              <button className="btn-ghost !py-1 text-sm" onClick={() => void copyPassword(notice.password!)}>{copied ? "Copied ✓" : "Copy"}</button>
+              <span className="text-xs">{copied === false ? "Couldn’t copy. Select the password and copy it by hand." : "Share it securely. It is shown only now."}</span>
             </div>
           )}
           <button className="mt-2 text-xs underline" onClick={() => setNotice(null)}>Dismiss</button>
         </div>
       )}
-      {error && <p role="alert" className="rounded-lg bg-red-500/10 p-3 text-sm text-red-800 dark:text-red-300">{error}</p>}
+      <p role="status" className={ok ? "rounded-lg bg-green-500/10 p-3 text-sm text-green-800 dark:text-green-300" : "sr-only"}>{ok}</p>
+      {error && <p ref={errorRef} tabIndex={-1} role="alert" className="rounded-lg bg-red-500/10 p-3 text-sm text-red-800 outline-none dark:text-red-300">{error}</p>}
       {(users.data?.users.length ?? 0) > 6 && <input className="input sm:max-w-xs" type="search" placeholder="Find a user" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Find a user" />}
       {users.isLoading && <RowsSkeleton cover={false} />}
-      {!users.isLoading && !list.length && <p className="text-muted">No users match.</p>}
+      {users.isError && !users.data && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load the users. Check your connection. <button className="ml-2 underline" onClick={() => void users.refetch()}>Try again</button></p>}
+      {users.data && !list.length && <p className="text-muted">No users match.</p>}
 
       {/* phones: one card per person */}
       <div className="space-y-3 sm:hidden">
