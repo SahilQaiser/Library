@@ -254,6 +254,7 @@ export default function BookDetail() {
             <details id="manage-book" className="card mt-8" open={manageOpen} onToggle={(e) => setManageOpen((e.currentTarget as HTMLDetailsElement).open)}>
               <summary className="cursor-pointer select-none px-4 py-3 font-medium">Manage this book</summary>
               <div className="space-y-6 border-t border-line p-4">
+          {user?.role === "admin" && <p className="text-sm"><Link to={`/admin/activity?target=${encodeURIComponent(b.id)}`} className="text-link hover:underline">See this book’s history</Link><span className="text-muted"> · who uploaded, edited or approved it</span></p>}
           {user?.role === "admin" && (
             <div>
               <button className="btn-ghost" disabled={recommend.isPending} onClick={() => recommend.mutate(!b.recommended)}>

@@ -4,7 +4,7 @@ import { confirmThen } from "../lib/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import Invites from "../components/Invites";
 import { ago } from "../lib/device";
 import UserReading from "../components/UserReading";
@@ -49,7 +49,8 @@ export default function Users() {
   const [inviting, setInviting] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [readId, setReadId] = useState<string | null>(null); // whose reading is open
-  const [filter, setFilter] = useState("");
+  const [findParams] = useSearchParams();
+  const [filter, setFilter] = useState(findParams.get("find") ?? ""); // "?find=ada@…" arrives from the Activity page
   const [view, setView] = useState("all");
   const [error, setError] = useState("");
   const reload = () => qc.invalidateQueries({ queryKey: ["users"] });
@@ -177,7 +178,7 @@ export default function Users() {
         </ul>
       </details>
       <p role="status" className={filtered ? "text-sm text-muted" : "sr-only"}>{filtered && users.data ? `Showing ${list.length} of ${all.length} people.` : ""}</p>
-      {(users.data?.users.length ?? 0) > 6 && <input className="input sm:max-w-xs" type="search" placeholder="Find a user" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Find a user" />}
+      {((users.data?.users.length ?? 0) > 6 || !!filter) && <input className="input sm:max-w-xs" type="search" placeholder="Find a user" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Find a user" />}
       {users.isLoading && <RowsSkeleton cover={false} />}
       {users.isError && !users.data && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load the users. Check your connection. <button className="ml-2 underline" onClick={() => void users.refetch()}>Try again</button></p>}
       {users.data && !list.length && <p className="text-muted">No users match.</p>}

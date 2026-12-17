@@ -231,6 +231,13 @@ admin.get("/activity", async (c) => {
   const where: string[] = [], args: unknown[] = [];
   if (GROUPS.includes(group)) { where.push("action LIKE ?"); args.push(`${group}.%`); }
   if (actor) { where.push("actor_id = ?"); args.push(actor); }
+  const target = c.req.query("target") ?? "";
+  if (target) { where.push("target_id = ?"); args.push(target); } // everything that happened to one book, user, ...
+  const term = (c.req.query("q") ?? "").trim().slice(0, 100);
+  if (term) { // words in the thing's name, the details, or who did it ("%" and "_" are searched for literally)
+    const like = `%${term.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
+    where.push("(target_label LIKE ? ESCAPE '\\' OR detail LIKE ? ESCAPE '\\' OR actor_name LIKE ? ESCAPE '\\')"); args.push(like, like, like);
+  }
   if (cur.length >= 2 && Number.isFinite(Number(cur[0]))) { where.push("(at < ? OR (at = ? AND id < ?))"); args.push(Number(cur[0]), Number(cur[0]), cur.slice(1).join(":")); }
   const { results } = await c.env.DB.prepare(
     `SELECT id, at, actor_id, actor_name, action, target_type, target_id, target_label, detail FROM activity_log
@@ -252,6 +259,7 @@ admin.get("/activity", async (c) => {
 admin.get("/signins", async (c) => {
   const cur = (c.req.query("before") ?? "").split(":");
   const where: string[] = [], args: unknown[] = [];
+  if (c.req.query("kind") === "failed") where.push("e.kind = 'failed'");
   if (cur.length >= 2 && Number.isFinite(Number(cur[0]))) { where.push("(e.created_at < ? OR (e.created_at = ? AND e.id < ?))"); args.push(Number(cur[0]), Number(cur[0]), cur.slice(1).join(":")); }
   const { results } = await c.env.DB.prepare(
     `SELECT e.id, e.kind, e.user_agent, e.country, e.city, e.created_at, u.email, u.name FROM security_events e JOIN users u ON u.id = e.user_id
@@ -259,7 +267,9 @@ admin.get("/signins", async (c) => {
   ).bind(...args, PAGE + 1).all<any>();
   const page = results.slice(0, PAGE);
   const last = page[page.length - 1];
+  const failed24 = (await c.env.DB.prepare("SELECT COUNT(*) AS n FROM security_events WHERE kind = 'failed' AND created_at > ?").bind(now() - 86400).first<{ n: number }>())?.n ?? 0;
   return c.json({
+    failed24,
     entries: page.map((r) => ({ id: r.id, kind: r.kind, userAgent: r.user_agent, country: r.country, city: r.city, at: r.created_at, who: r.name || r.email, email: r.email })),
     next: results.length > PAGE && last ? `${last.created_at}:${last.id}` : null,
   });

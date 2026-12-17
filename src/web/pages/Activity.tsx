@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { RowsSkeleton } from "../components/Skeleton";
 import { Link } from "react-router-dom";
@@ -9,7 +9,7 @@ import { deviceLabel, placeLabel } from "../lib/device";
 interface Entry { id: string; at: number; actorId: string | null; actor: string; action: string; targetType: string | null; targetId: string | null; target: string | null; detail: string | null }
 interface Page { entries: Entry[]; next: string | null; people: { id: string; name: string }[] }
 interface SignIn { id: string; kind: "signin" | "failed"; userAgent: string | null; country: string | null; city: string | null; at: number; who: string; email: string }
-interface SignInPage { entries: SignIn[]; next: string | null }
+interface SignInPage { entries: SignIn[]; next: string | null; failed24: number }
 
 const VERB: Record<string, string> = {
   "book.upload": "uploaded", "book.edit": "edited", "book.delete": "deleted", "book.cover": "changed the cover of", "book.bulk_edit": "edited", "book.approve": "approved", "book.recommend": "changed the recommendation of", "book.access": "changed who can see",
@@ -22,6 +22,16 @@ const VERB: Record<string, string> = {
 };
 const NOUN: Record<string, string> = { book: "book", bundle: "bundle", user: "", category: "", request: "", books: "", storage: "" };
 const GROUPS = [["", "Everything"], ["book", "Books"], ["user", "Users"], ["category", "Categories"], ["bundle", "Bundles"], ["request", "Requests"], ["storage", "Storage"]] as const;
+
+/** When you last looked at this list (kept on this device). Entries after that get a "New" tag. The very first visit marks nothing. */
+function useLastLooked(key: string) {
+  const k = `activity.seen.${key}`;
+  const was = useRef<number | null>(null);
+  if (was.current === null) { try { const v = localStorage.getItem(k); was.current = v ? Number(v) : 0; } catch { was.current = 0; } }
+  useEffect(() => () => { try { localStorage.setItem(k, String(Math.floor(Date.now() / 1000))); } catch { /* private mode */ } }, [k]); // on leaving the tab or page
+  return was.current;
+}
+const NewTag = () => <span className="mr-1.5 rounded-full bg-accent px-1.5 py-0.5 align-middle text-[10px] font-bold uppercase text-on-accent">New<span className="sr-only"> since you last looked</span></span>;
 
 const dayHeading = (sec: number) => {
   const d = new Date(sec * 1000), t = new Date();
@@ -70,28 +80,39 @@ function Older({ has, busy, onMore, note }: { has: boolean; busy: boolean; onMor
 }
 
 function Changes() {
+  const [params, setParams] = useSearchParams();
+  const targetId = params.get("target") ?? "";
   const [group, setGroup] = useState("");
   const [actor, setActor] = useState("");
+  const [text, setText] = useState(params.get("q") ?? "");
+  const [term, setTerm] = useState(text.trim());
+  useEffect(() => { const h = window.setTimeout(() => setTerm(text.trim()), 300); return () => clearTimeout(h); }, [text]);
+  const looked = useLastLooked("changes");
   const q = useInfiniteQuery({
-    queryKey: ["activity", group, actor], initialPageParam: "", placeholderData: keepPreviousData, // keeps the list (and the "Who" menu) on screen while a filter loads
-    queryFn: ({ pageParam }) => api<Page>(`/api/admin/activity?group=${group}&actor=${encodeURIComponent(actor)}&before=${encodeURIComponent(pageParam)}`),
+    queryKey: ["activity", group, actor, term, targetId], initialPageParam: "", placeholderData: keepPreviousData, // keeps the list (and the "Who" menu) on screen while a filter loads
+    queryFn: ({ pageParam }) => api<Page>(`/api/admin/activity?group=${group}&actor=${encodeURIComponent(actor)}&q=${encodeURIComponent(term)}&target=${encodeURIComponent(targetId)}&before=${encodeURIComponent(pageParam)}`),
     getNextPageParam: (p) => p.next ?? undefined,
   });
   const [note, setNote] = useState("");
   const rows = q.data?.pages.flatMap((p) => p.entries) ?? [];
   const people = q.data?.pages[0]?.people ?? [];
-  const filtered = !!group || !!actor;
+  const filtered = !!group || !!actor || !!term || !!targetId;
+  const clearAll = () => { setGroup(""); setActor(""); setText(""); setTerm(""); setParams((p) => { const n = new URLSearchParams(p); n.delete("target"); n.delete("q"); return n; }, { replace: true }); };
   const more = async () => { const before = rows.length; const r = await q.fetchNextPage(); const after = r.data?.pages.flatMap((p) => p.entries).length ?? before; setNote(`Loaded ${after - before} older ${after - before === 1 ? "entry" : "entries"}.`); };
   const target = (e: Entry) => {
     if (!e.target) return null;
     const label = ["book", "bundle", "request"].includes(e.targetType ?? "") ? `“${e.target}”` : e.target;
-    const to = e.action === "book.delete" || e.action === "bundle.delete" || !e.targetId ? null
-      : e.targetType === "book" ? `/book/${e.targetId}` : e.targetType === "bundle" ? `/bundle/${e.targetId}` : null;
+    const gone = e.action === "book.delete" || e.action === "bundle.delete" || e.action === "category.delete" || !e.targetId;
+    const to = gone ? null
+      : e.targetType === "book" ? `/book/${e.targetId}` : e.targetType === "bundle" ? `/bundle/${e.targetId}`
+      : e.targetType === "category" ? `/books?category=${encodeURIComponent(e.targetId!)}`
+      : e.targetType === "user" && ["user.create", "user.update", "user.reset_password"].includes(e.action) ? `/admin/users?find=${encodeURIComponent(e.target)}` : null;
     return to ? <Link to={to} className="font-medium text-link hover:underline">{label}</Link> : <strong className="font-medium">{label}</strong>;
   };
   return (
     <>
       <div className="flex flex-wrap gap-2">
+        <input className="input !w-auto min-w-0 flex-1 !py-1.5 text-sm sm:max-w-xs" type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search names and details" aria-label="Search the activity" />
         <select className="input !w-auto !py-1.5 text-sm" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Kind of change">
           {GROUPS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
@@ -100,16 +121,22 @@ function Changes() {
           {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </div>
+      {targetId && (
+        <p className="flex items-center gap-2 text-sm"><span className="text-muted">Showing the history of</span>
+          <button className="tap inline-flex max-w-full items-center gap-1.5 rounded-full border border-accent bg-accent/10 px-3 py-1 text-accent" onClick={() => setParams((p) => { const n = new URLSearchParams(p); n.delete("target"); return n; }, { replace: true })} aria-label="Show all activity again"><span className="truncate" dir="auto">{rows[0]?.target ?? "one item"}</span><span aria-hidden>✕</span></button>
+        </p>
+      )}
+      <p role="status" className="text-sm text-muted">{filtered && !q.isLoading && rows.length > 0 ? `${rows.length}${q.hasNextPage ? "+" : ""} ${rows.length === 1 && !q.hasNextPage ? "entry" : "entries"} match.` : ""}</p>
       {q.isLoading ? <RowsSkeleton cover={false} /> : q.isError && !q.data ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load the activity. Check your connection. <button className="ml-2 underline" onClick={() => void q.refetch()}>Try again</button></p>
         : rows.length === 0 ? (
           <div className="card px-6 py-12 text-center text-muted">
-            {filtered ? <>Nothing matches these filters.<div className="mt-3"><button className="btn-ghost" onClick={() => { setGroup(""); setActor(""); }}>Clear the filters</button></div></> : "Nothing recorded yet. Changes made from now on will show up here."}
+            {filtered ? <>Nothing matches these filters.<div className="mt-3"><button className="btn-ghost" onClick={clearAll}>Clear the filters</button></div></> : "Nothing recorded yet. Changes made from now on will show up here."}
           </div>
         ) : (
           <div className={q.isPlaceholderData ? "opacity-60" : ""} aria-busy={q.isPlaceholderData}>
             <Grouped label="Changes" rows={rows} render={(e) => (
               <p>
-                <strong>{e.actor}</strong> {VERB[e.action] ?? e.action}{NOUN[e.targetType ?? ""] ? ` ${NOUN[e.targetType!]}` : ""} {target(e)}
+                {e.at > looked && looked > 0 && <NewTag />}<strong>{e.actor}</strong> {VERB[e.action] ?? e.action}{NOUN[e.targetType ?? ""] ? ` ${NOUN[e.targetType!]}` : ""} {target(e)}
                 {e.detail && <span className="text-muted"> · {e.detail}</span>}
               </p>
             )} />
@@ -120,25 +147,49 @@ function Changes() {
   );
 }
 
+/** Neighbouring entries that are the same person, kind, device and place on the same day become one line with a count. */
+function collapse(rows: SignIn[]): (SignIn & { times: number; first: number })[] {
+  const out: (SignIn & { times: number; first: number })[] = [];
+  for (const r of rows) {
+    const last = out[out.length - 1];
+    if (last && last.email === r.email && last.kind === r.kind && deviceLabel(last.userAgent) === deviceLabel(r.userAgent) && placeLabel(last.country, last.city) === placeLabel(r.country, r.city) && dayHeading(last.first) === dayHeading(r.at)) { last.times++; last.first = r.at; }
+    else out.push({ ...r, times: 1, first: r.at });
+  }
+  return out;
+}
+
 function SignIns() {
+  const [failedOnly, setFailedOnly] = useState(false);
+  const looked = useLastLooked("signins");
   const q = useInfiniteQuery({
-    queryKey: ["signins"], initialPageParam: "",
-    queryFn: ({ pageParam }) => api<SignInPage>(`/api/admin/signins?before=${encodeURIComponent(pageParam)}`),
+    queryKey: ["signins", failedOnly], initialPageParam: "", placeholderData: keepPreviousData,
+    queryFn: ({ pageParam }) => api<SignInPage>(`/api/admin/signins?kind=${failedOnly ? "failed" : ""}&before=${encodeURIComponent(pageParam)}`),
     getNextPageParam: (p) => p.next ?? undefined,
   });
   const [note, setNote] = useState("");
-  const rows = q.data?.pages.flatMap((p) => p.entries) ?? [];
-  const more = async () => { const before = rows.length; const r = await q.fetchNextPage(); const after = r.data?.pages.flatMap((p) => p.entries).length ?? before; setNote(`Loaded ${after - before} older ${after - before === 1 ? "entry" : "entries"}.`); };
+  const raw = q.data?.pages.flatMap((p) => p.entries) ?? [];
+  const rows = collapse(raw);
+  const failed24 = q.data?.pages[0]?.failed24 ?? 0;
+  const more = async () => { const before = raw.length; const r = await q.fetchNextPage(); const after = r.data?.pages.flatMap((p) => p.entries).length ?? before; setNote(`Loaded ${after - before} older ${after - before === 1 ? "entry" : "entries"}.`); };
   return (
     <>
+      <div className="flex flex-wrap items-center gap-3">
+        <button aria-pressed={failedOnly} onClick={() => setFailedOnly(!failedOnly)} className={`tap rounded-full border px-3 py-1 text-sm ${failedOnly ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`}>Only wrong-password attempts</button>
+        <p role="status" className={failed24 > 0 ? "text-sm font-medium text-amber-700 dark:text-amber-400" : "text-sm text-muted"}>{q.data ? (failed24 > 0 ? `${failed24} wrong-password attempt${failed24 === 1 ? "" : "s"} in the last 24 hours.` : "No wrong-password attempts in the last 24 hours.") : ""}</p>
+      </div>
       {q.isLoading ? <RowsSkeleton cover={false} /> : q.isError && !q.data ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load sign-ins. Check your connection. <button className="ml-2 underline" onClick={() => void q.refetch()}>Try again</button></p>
-        : rows.length === 0 ? <div className="card px-6 py-12 text-center text-muted">No sign-ins recorded yet.</div>
-        : <Grouped label="Sign-ins" rows={rows} render={(s) => (
-            <p>
-              <strong>{s.who}</strong> {s.kind === "signin" ? "signed in" : <span className="text-red-700 dark:text-red-400">had a wrong-password attempt</span>}
-              <span className="text-muted"> · {deviceLabel(s.userAgent)} · {placeLabel(s.country, s.city)}</span>
-            </p>
-          )} />}
+        : rows.length === 0 ? <div className="card px-6 py-12 text-center text-muted">{failedOnly ? "No wrong-password attempts recorded." : "No sign-ins recorded yet."}</div>
+        : (
+          <div className={q.isPlaceholderData ? "opacity-60" : ""} aria-busy={q.isPlaceholderData}>
+            <Grouped label="Sign-ins" rows={rows} render={(s) => (
+              <p>
+                {s.at > looked && looked > 0 && <NewTag />}<strong>{s.who}</strong> {s.kind === "signin" ? "signed in" : <span className="text-red-700 dark:text-red-400">had a wrong-password attempt</span>}
+                {s.times > 1 && <strong className="text-ink"> {s.times} times <span className="font-normal text-muted">(first at {clock(s.first)})</span></strong>}
+                <span className="text-muted"> · {deviceLabel(s.userAgent)} · {placeLabel(s.country, s.city)}</span>
+              </p>
+            )} />
+          </div>
+        )}
       <Older has={!!q.hasNextPage} busy={q.isFetchingNextPage} onMore={() => void more()} note={note} />
     </>
   );
