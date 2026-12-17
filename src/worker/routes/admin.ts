@@ -15,7 +15,9 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 admin.get("/users", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT id, email, name, role, premium, can_upload, disabled, must_change_password, created_at,
-            (SELECT COUNT(*) FROM books WHERE uploaded_by = users.id AND status = 'ready') AS uploads
+            (SELECT COUNT(*) FROM books WHERE uploaded_by = users.id AND status = 'ready') AS uploads,
+            -- the latest sign-in activity or reading progress (signed-out devices leave no trace, so this can be empty)
+            NULLIF(MAX(COALESCE((SELECT MAX(last_seen_at) FROM sessions WHERE user_id = users.id), 0), COALESCE((SELECT MAX(updated_at) FROM progress WHERE user_id = users.id), 0)), 0) AS last_active
        FROM users ORDER BY created_at`,
   ).all();
   return c.json({

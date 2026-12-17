@@ -6,8 +6,22 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { Link } from "react-router-dom";
 import Invites from "../components/Invites";
+import { ago } from "../lib/device";
 
-interface Row { id: string; email: string; name: string | null; role: "admin" | "member"; premium: boolean; can_upload: boolean; uploads: number; disabled: boolean; must_change_password: boolean; }
+interface Row { id: string; email: string; name: string | null; role: "admin" | "member"; premium: boolean; can_upload: boolean; uploads: number; disabled: boolean; must_change_password: boolean; created_at: number; last_active: number | null; }
+
+const joined = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const DORMANT_DAYS = 30;
+const dormant = (u: Row) => !u.disabled && (u.last_active === null || Date.now() / 1000 - u.last_active > DORMANT_DAYS * 86400);
+const VIEWS: { id: string; label: string; test: (u: Row) => boolean }[] = [
+  { id: "all", label: "Everyone", test: () => true },
+  { id: "admin", label: "Admins", test: (u) => u.role === "admin" },
+  { id: "temp", label: "Temporary password", test: (u) => !u.disabled && u.must_change_password },
+  { id: "noupload", label: "Can’t upload", test: (u) => u.role === "member" && !u.can_upload },
+  { id: "dormant", label: "Not active for a month", test: dormant },
+  { id: "disabled", label: "Disabled", test: (u) => u.disabled },
+];
+const lastActive = (u: Row) => (u.last_active ? ago(u.last_active) : "no recent activity");
 
 const genPassword = () => {
   const a = crypto.getRandomValues(new Uint8Array(12));
@@ -28,6 +42,7 @@ export default function Users() {
   const [inviting, setInviting] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const [view, setView] = useState("all");
   const [error, setError] = useState("");
   const reload = () => qc.invalidateQueries({ queryKey: ["users"] });
   const clear = () => { setOk(""); setError(""); };
@@ -87,7 +102,10 @@ export default function Users() {
   const manage = (u: Row) => (
     <button className="btn-ghost !py-2 text-sm sm:!py-1" aria-expanded={openId === u.id} aria-controls={`manage-${u.id}`} aria-label={`Manage ${u.email}`} onClick={() => setOpenId(openId === u.id ? null : u.id)}>Manage <span aria-hidden>{openId === u.id ? "▴" : "▾"}</span></button>
   );
-  const list = (users.data?.users ?? []).filter((u) => !filter.trim() || `${u.email} ${u.name ?? ""}`.toLowerCase().includes(filter.trim().toLowerCase()));
+  const all = users.data?.users ?? [];
+  const test = VIEWS.find((v) => v.id === view)!.test;
+  const list = all.filter((u) => test(u) && (!filter.trim() || `${u.email} ${u.name ?? ""}`.toLowerCase().includes(filter.trim().toLowerCase())));
+  const filtered = view !== "all" || !!filter.trim();
   const label = "block text-sm";
 
   return (
@@ -110,7 +128,7 @@ export default function Users() {
               <option value="admin">Admin</option>
             </select></label>
           <label className={label}><span className="text-muted">Temporary password (they change it at first sign-in)</span>
-            <input className="input mt-1 font-mono" value={form.tempPassword} onChange={(e) => setForm({ ...form, tempPassword: e.target.value })} minLength={10} required /></label>
+            <span className="mt-1 flex gap-2"><input className="input font-mono" value={form.tempPassword} onChange={(e) => setForm({ ...form, tempPassword: e.target.value })} minLength={10} required /><button type="button" className="btn-ghost shrink-0 text-sm" onClick={() => setForm({ ...form, tempPassword: genPassword() })}>Make another</button></span></label>
           <button className="btn sm:col-span-2" disabled={create.isPending}>Create user</button>
         </form>
       )}
@@ -129,6 +147,25 @@ export default function Users() {
       )}
       <p role="status" className={ok ? "rounded-lg bg-green-500/10 p-3 text-sm text-green-800 dark:text-green-300" : "sr-only"}>{ok}</p>
       {error && <p ref={errorRef} tabIndex={-1} role="alert" className="rounded-lg bg-red-500/10 p-3 text-sm text-red-800 outline-none dark:text-red-300">{error}</p>}
+      {all.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Show">
+          {VIEWS.filter((v) => v.id === "all" || v.id === view || all.some(v.test)).map((v) => (
+            <button key={v.id} aria-pressed={view === v.id} onClick={() => setView(v.id)}
+              className={`tap rounded-full border px-3 py-1 text-sm ${view === v.id ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`}>{v.label} <span className="tabular-nums opacity-75">{all.filter(v.test).length}</span></button>
+          ))}
+        </div>
+      )}
+      <details className="text-sm text-muted">
+        <summary className="tap cursor-pointer py-1 text-link hover:underline">What do these words mean?</summary>
+        <ul className="mt-1 list-disc space-y-1 pl-5">
+          <li><strong className="text-ink">Admin</strong>: can manage everyone and everything, and counts as premium.</li>
+          <li><strong className="text-ink">Premium</strong>: can see books marked premium and share premium-only lists. Everyone else sees only public books and what is shared with them.</li>
+          <li><strong className="text-ink">Can’t upload</strong>: reads and organises, but can’t add books.</li>
+          <li><strong className="text-ink">Temp password</strong>: still has the password you gave them. They must choose their own at the next sign-in.</li>
+          <li><strong className="text-ink">Last active</strong>: the latest sign-in activity or reading. Someone who has signed out of every device shows “no recent activity”.</li>
+        </ul>
+      </details>
+      <p role="status" className={filtered ? "text-sm text-muted" : "sr-only"}>{filtered && users.data ? `Showing ${list.length} of ${all.length} people.` : ""}</p>
       {(users.data?.users.length ?? 0) > 6 && <input className="input sm:max-w-xs" type="search" placeholder="Find a user" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Find a user" />}
       {users.isLoading && <RowsSkeleton cover={false} />}
       {users.isError && !users.data && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load the users. Check your connection. <button className="ml-2 underline" onClick={() => void users.refetch()}>Try again</button></p>}
@@ -150,6 +187,7 @@ export default function Users() {
               <span>·</span>
               <span>{uploadsInfo(u)}</span>
             </div>
+            <div className="mt-1 text-xs text-muted">Last active: {lastActive(u)} · Joined {joined(u.created_at)}</div>
             <div className="mt-3">{manage(u)}</div>
             {openId === u.id && <div className="mt-3 border-t border-line pt-3">{actions(u)}</div>}
           </div>
@@ -159,18 +197,19 @@ export default function Users() {
       {/* larger screens: table */}
       <div className="hidden overflow-x-auto rounded-2xl border border-line sm:block">
         <table className="w-full text-left text-sm">
-          <thead className="bg-surface text-muted"><tr><th className="p-3">User</th><th>Role</th><th>Uploads</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+          <thead className="bg-surface text-muted"><tr><th scope="col" className="p-3">User</th><th scope="col">Role</th><th scope="col">Uploads</th><th scope="col">Last active</th><th scope="col">Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {list.map((u) => (
               <Fragment key={u.id}>
                 <tr className={`border-t border-line ${openId === u.id ? "bg-sunken/50" : ""}`}>
-                  <td className="p-3">{u.email}{u.name && <span className="text-muted"> · {u.name}</span>}{u.id === me?.id && <span className="text-muted"> (you)</span>}</td>
+                  <td className="p-3"><div className="font-medium">{u.name || u.email}{u.id === me?.id && <span className="font-normal text-muted"> (you)</span>}</div>{u.name && <div className="text-muted">{u.email}</div>}<div className="text-xs text-muted">Joined {joined(u.created_at)}</div></td>
                   <td className="pr-4">{u.role}{premiumBadge(u)}</td>
                   <td className="pr-4">{uploadsInfo(u)}</td>
+                  <td className="pr-4 text-muted">{lastActive(u)}</td>
                   <td>{statusInfo(u)}</td>
                   <td className="whitespace-nowrap p-3 text-right">{manage(u)}</td>
                 </tr>
-                {openId === u.id && <tr className="bg-sunken/50"><td colSpan={5} className="px-3 pb-3">{actions(u)}</td></tr>}
+                {openId === u.id && <tr className="bg-sunken/50"><td colSpan={6} className="px-3 pb-3">{actions(u)}</td></tr>}
               </Fragment>
             ))}
           </tbody>
