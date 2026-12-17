@@ -59,6 +59,24 @@ categories.patch("/:id", requireAdmin, async (c) => {
   return c.json({ ok: true });
 });
 
+/** Fold one category into another: every book in "from" joins "into" (if it isn't already), then "from" is deleted. */
+categories.post("/:id/merge", requireAdmin, async (c) => {
+  const from = c.req.param("id");
+  const b = await c.req.json<{ into?: unknown }>().catch(() => ({}) as any);
+  const into = typeof b.into === "string" ? b.into : "";
+  if (!into || into === from) return c.json({ error: "Pick a different category to merge into" }, 400);
+  const [a, z] = await Promise.all([labelOf(c, "categories", from), labelOf(c, "categories", into)]);
+  if (!a || !z) return c.json({ error: "Not found" }, 404);
+  const total = (await c.env.DB.prepare("SELECT COUNT(*) AS n FROM book_categories WHERE category_id = ?").bind(from).first<{ n: number }>())?.n ?? 0;
+  const moved = (await c.env.DB.prepare("SELECT COUNT(*) AS n FROM book_categories WHERE category_id = ? AND book_id NOT IN (SELECT book_id FROM book_categories WHERE category_id = ?)").bind(from, into).first<{ n: number }>())?.n ?? 0;
+  await c.env.DB.batch([
+    c.env.DB.prepare("INSERT OR IGNORE INTO book_categories (book_id, category_id) SELECT book_id, ? FROM book_categories WHERE category_id = ?").bind(into, from),
+    c.env.DB.prepare("DELETE FROM categories WHERE id = ?").bind(from), // the old links cascade away
+  ]);
+  void logActivity(c, "category.merge", { type: "category", id: into, label: z }, `merged “${a}” into it (${total} book${total === 1 ? "" : "s"})`);
+  return c.json({ ok: true, total, moved });
+});
+
 categories.delete("/:id", requireAdmin, async (c) => {
   const name = await labelOf(c, "categories", c.req.param("id"));
   await c.env.DB.prepare("DELETE FROM categories WHERE id = ?").bind(c.req.param("id")).run(); // book links cascade

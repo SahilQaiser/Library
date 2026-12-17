@@ -1,18 +1,24 @@
 import { useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { confirmThen, askPrompt } from "../lib/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Category } from "../lib/api";
 import { RowsSkeleton } from "../components/Skeleton";
 
 const focusSoon = (id: string) => window.setTimeout(() => document.getElementById(id)?.focus(), 50);
+const MANY = 8; // from this many categories on, the list gets a filter box
 const books = (n: number) => `${n.toLocaleString()} book${n === 1 ? "" : "s"}`;
 
 export default function Categories() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["categories"], queryFn: () => api<{ categories: Category[] }>("/api/categories") });
+  const q = useQuery({ queryKey: ["categories"], queryFn: () => api<{ categories: Category[]; uncategorized: number }>("/api/categories") });
   const [name, setName] = useState("");
   const [ok, setOk] = useState("");
   const [error, setError] = useState("");
+  const [filter, setFilter] = useState("");
+  const [sort, setSort] = useState<"name" | "most" | "fewest">("name");
+  const [merging, setMerging] = useState<string | null>(null); // the category whose "merge into" row is open
+  const [target, setTarget] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const done = () => { qc.invalidateQueries({ queryKey: ["categories"] }); qc.invalidateQueries({ queryKey: ["books"] }); qc.invalidateQueries({ queryKey: ["book"] }); qc.invalidateQueries({ queryKey: ["health"] }); };
   const start = () => { setOk(""); setError(""); };
@@ -37,9 +43,27 @@ export default function Categories() {
     onError: fail,
   });
 
+  const merge = useMutation({
+    mutationFn: (v: { id: string; into: string; from: string; to: string }) => api<{ total: number; moved: number }>(`/api/categories/${v.id}/merge`, { method: "POST", json: { into: v.into } }),
+    onMutate: start,
+    onSuccess: (r, v) => { setOk(`Merged “${v.from}” into “${v.to}”. ${books(r.total)} ${r.total === 1 ? "is" : "are"} now in “${v.to}”.`); setMerging(null); setTarget(""); done(); focusSoon("cat-msg"); },
+    onError: fail,
+  });
+  const clearEmpty = useMutation({
+    mutationFn: async (items: Category[]) => { let gone = 0; for (const c of items) { try { await api(`/api/categories/${c.id}`, { method: "DELETE" }); gone++; } catch { /* counted below */ } } return { gone, asked: items.length }; },
+    onMutate: start,
+    onSuccess: (r) => { if (r.gone < r.asked) { setError(`Deleted ${r.gone}, but ${r.asked - r.gone} couldn’t be deleted.`); focusSoon("cat-err"); } else { setOk(`Deleted ${r.gone} empty categor${r.gone === 1 ? "y" : "ies"}.`); focusSoon("cat-msg"); } done(); },
+    onError: fail,
+  });
+
   const submit = (e: FormEvent) => { e.preventDefault(); if (name.trim()) add.mutate(name); };
-  const list = q.data?.categories ?? [];
-  const busy = add.isPending || rename.isPending || del.isPending;
+  const all = q.data?.categories ?? [];
+  const empty = all.filter((c) => (c.count ?? 0) === 0);
+  const list = all
+    .filter((c) => !filter.trim() || c.name.toLowerCase().includes(filter.trim().toLowerCase()))
+    .sort((a, b) => sort === "most" ? (b.count ?? 0) - (a.count ?? 0) || a.name.localeCompare(b.name) : sort === "fewest" ? (a.count ?? 0) - (b.count ?? 0) || a.name.localeCompare(b.name) : a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  const busy = add.isPending || rename.isPending || del.isPending || merge.isPending || clearEmpty.isPending;
+  const none = q.data?.uncategorized ?? 0;
 
   return (
     <div className="mx-auto max-w-xl space-y-6">
@@ -50,25 +74,74 @@ export default function Categories() {
           <input ref={input} className="input" value={name} maxLength={50} placeholder="New category, e.g. Science Fiction" aria-label="New category name" aria-describedby="cat-hint" onChange={(e) => setName(e.target.value)} />
           <button className="btn shrink-0" disabled={add.isPending || !name.trim()}>{add.isPending ? "Adding…" : "Add"}</button>
         </div>
-        <p id="cat-hint" className="text-xs text-muted">Up to 50 characters. Each name can be used once. {q.data ? `${list.length} of 200 used.` : ""}</p>
+        <p id="cat-hint" className="text-xs text-muted">Up to 50 characters. Each name can be used once. {q.data ? `${all.length} of 200 used.` : ""}</p>
       </form>
       <p id="cat-msg" tabIndex={-1} role="status" className={ok ? "rounded-lg bg-green-500/10 p-3 text-sm text-green-800 outline-none dark:text-green-300" : "sr-only"}>{ok}</p>
       {error && <p id="cat-err" tabIndex={-1} role="alert" className="rounded-lg bg-red-500/10 p-3 text-sm text-red-800 outline-none dark:text-red-300">{error}</p>}
       {q.isLoading && <RowsSkeleton cover={false} />}
       {q.isError && !q.data && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load categories. Check your connection. <button className="ml-2 underline" onClick={() => void q.refetch()}>Try again</button></p>}
       {q.data && (
+        <div className="space-y-2 text-sm">
+          <p className="text-muted">
+            {all.length} categor{all.length === 1 ? "y" : "ies"}.{" "}
+            {none > 0 ? <>{books(none)} {none === 1 ? "is" : "are"} in none: <Link to="/books?category=none" className="text-link hover:underline">see {none === 1 ? "it" : "them"}</Link>, or <Link to="/admin/health" className="text-link hover:underline">fix them in bulk on Library health</Link>.</> : "Every book is in at least one."}
+          </p>
+          {empty.length > 0 && (
+            <p className="flex flex-wrap items-center gap-2 text-muted">
+              {empty.length} {empty.length === 1 ? "category is" : "categories are"} empty.
+              <button className="btn-ghost !py-1 text-sm" disabled={busy}
+                onClick={() => confirmThen(`Delete ${empty.length === 1 ? "this empty category" : `these ${empty.length} empty categories`}?\n\n${empty.map((c) => `• ${c.name}`).join("\n")}\n\nNo books are in ${empty.length === 1 ? "it" : "them"}.`, () => clearEmpty.mutate(empty), { confirmLabel: "Delete empty ones", danger: true })}>{clearEmpty.isPending ? "Deleting…" : `Delete ${empty.length === 1 ? "it" : "all empty"}`}</button>
+            </p>
+          )}
+          {all.length >= MANY && (
+            <div className="flex flex-wrap items-center gap-2">
+              <input className="input !w-auto min-w-0 flex-1 sm:max-w-xs" type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find a category" aria-label="Find a category" />
+              <label className="flex items-center gap-2 text-muted">Order
+                <select className="input !w-auto !py-1.5" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
+                  <option value="name">A to Z</option><option value="most">Most books</option><option value="fewest">Fewest books</option>
+                </select>
+              </label>
+              <span role="status" className="text-muted">{filter.trim() ? `${list.length} of ${all.length}` : ""}</span>
+            </div>
+          )}
+        </div>
+      )}
+      {q.data && (
         <ul className="divide-y divide-line rounded-lg border border-line bg-surface" aria-label="Categories">
           {list.map((c) => (
-            <li key={c.id} className="flex items-center justify-between gap-3 px-3 py-1.5 text-sm">
-              <span className="min-w-0 truncate">{c.name} <span className="text-muted">({c.count})<span className="sr-only"> {c.count === 1 ? "book" : "books"}</span></span></span>
-              <span className="flex shrink-0 gap-1">
-                <button id={`cat-rename-${c.id}`} className="tap rounded px-2 text-link hover:underline" disabled={busy} aria-label={`Rename ${c.name}`}
-                  onClick={async () => { const n = await askPrompt(`Rename “${c.name}” to:`, c.name); if (n?.trim() && n.trim() !== c.name) rename.mutate({ id: c.id, from: c.name, name: n }); }}>Rename</button>
-                <button className="tap rounded px-2 text-red-700 hover:underline dark:text-red-400" disabled={busy} aria-label={`Delete ${c.name}`}
-                  onClick={() => confirmThen(
-                    (c.count ?? 0) > 0 ? `Delete “${c.name}”? ${books(c.count ?? 0)} will lose this category. The books themselves are kept.` : `Delete “${c.name}”? No books are in it.`,
-                    () => del.mutate({ id: c.id, name: c.name }), { confirmLabel: "Delete category", danger: true })}>Delete</button>
-              </span>
+            <li key={c.id} className="px-3 py-1.5 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <span className="min-w-0 truncate">
+                  {c.name}{" "}
+                  {(c.count ?? 0) > 0
+                    ? <Link to={`/books?category=${encodeURIComponent(c.id)}`} className="text-link hover:underline" aria-label={`${books(c.count ?? 0)} in ${c.name}`}>({c.count})</Link>
+                    : <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-400">empty</span>}
+                  {c.count === 1 && <span className="ml-1 text-xs text-muted">only one book</span>}
+                </span>
+                <span className="flex shrink-0 flex-wrap justify-end gap-1">
+                  <button id={`cat-rename-${c.id}`} className="tap rounded px-2 text-link hover:underline" disabled={busy} aria-label={`Rename ${c.name}`}
+                    onClick={async () => { const n = await askPrompt(`Rename “${c.name}” to:`, c.name); if (n?.trim() && n.trim() !== c.name) rename.mutate({ id: c.id, from: c.name, name: n }); }}>Rename</button>
+                  {all.length > 1 && <button className="tap rounded px-2 text-link hover:underline" disabled={busy} aria-expanded={merging === c.id} aria-label={`Merge ${c.name} into another category`}
+                    onClick={() => { setMerging(merging === c.id ? null : c.id); setTarget(""); focusSoon(`cat-merge-${c.id}`); }}>Merge</button>}
+                  <button className="tap rounded px-2 text-red-700 hover:underline dark:text-red-400" disabled={busy} aria-label={`Delete ${c.name}`}
+                    onClick={() => confirmThen(
+                      (c.count ?? 0) > 0 ? `Delete “${c.name}”? ${books(c.count ?? 0)} will lose this category. The books themselves are kept.` : `Delete “${c.name}”? No books are in it.`,
+                      () => del.mutate({ id: c.id, name: c.name }), { confirmLabel: "Delete category", danger: true })}>Delete</button>
+                </span>
+              </div>
+              {merging === c.id && (
+                <div className="mt-1 flex flex-wrap items-center gap-2 rounded-md bg-sunken p-2">
+                  <label className="flex min-w-0 flex-1 items-center gap-2"><span className="shrink-0">Merge into</span>
+                    <select id={`cat-merge-${c.id}`} className="input !py-1.5" value={target} onChange={(e) => setTarget(e.target.value)}>
+                      <option value="">Choose a category…</option>
+                      {all.filter((o) => o.id !== c.id).map((o) => <option key={o.id} value={o.id}>{o.name} ({o.count ?? 0})</option>)}
+                    </select>
+                  </label>
+                  <button className="btn !py-1.5" disabled={!target || busy}
+                    onClick={() => { const to = all.find((o) => o.id === target); if (to) confirmThen(`Merge “${c.name}” into “${to.name}”?\n\nEvery book in “${c.name}” (${books(c.count ?? 0)}) is put in “${to.name}”, and “${c.name}” is deleted. This can’t be undone.`, () => merge.mutate({ id: c.id, into: to.id, from: c.name, to: to.name }), { confirmLabel: "Merge", danger: true }); }}>{merge.isPending ? "Merging…" : "Merge"}</button>
+                  <button className="btn-ghost !py-1.5" onClick={() => { setMerging(null); focusSoon(`cat-rename-${c.id}`); }}>Cancel</button>
+                </div>
+              )}
             </li>
           ))}
           {!list.length && <li className="px-3 py-4 text-sm text-muted">No categories yet. Add one above.</li>}
