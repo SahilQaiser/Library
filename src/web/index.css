@@ -9,8 +9,9 @@
   --c-ink: #382110;
   --c-muted: #6f6254;
   --c-line: #ddd6c8;
-  --c-accent: #3f9a67;
-  --c-accent-hover: #34805a;
+  --c-accent: #2f7a52;
+  --c-accent-hover: #286a46;
+  --c-on-accent: #ffffff; /* text on an accent fill: white 5.2:1 */
   --c-link: #00635d;
   color-scheme: light;
 }
@@ -21,8 +22,9 @@
   --c-ink: #ece2d0;
   --c-muted: #a59a88;
   --c-line: #3b352b;
-  --c-accent: #3f9a67;
-  --c-accent-hover: #4aae77;
+  --c-accent: #5cc08a;
+  --c-accent-hover: #6fcf9a;
+  --c-on-accent: #0f1f16; /* dark text on the lighter dark-mode green: 7.6:1 */
   --c-link: #5cc2b8;
   color-scheme: dark;
 }
@@ -34,8 +36,9 @@
   --c-ink: #3b2d1c;
   --c-muted: #6a5a42;
   --c-line: #d4c4a0;
-  --c-accent: #3f8a5d;
-  --c-accent-hover: #34744d;
+  --c-accent: #2f7a52;
+  --c-accent-hover: #286a46;
+  --c-on-accent: #ffffff;
   --c-link: #0b5a55;
   color-scheme: light;
 }
@@ -48,6 +51,7 @@
   --color-line: var(--c-line);
   --color-accent: var(--c-accent);
   --color-accent-hover: var(--c-accent-hover);
+  --color-on-accent: var(--c-on-accent);
   --color-link: var(--c-link);
   --font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
 }
@@ -57,7 +61,7 @@ body { background: var(--c-page); color: var(--c-ink); -webkit-tap-highlight-col
 a { color: inherit; }
 
 .input { @apply w-full rounded-md border border-line bg-surface px-3 py-2 text-ink outline-none placeholder:text-muted focus:border-link; }
-.btn { @apply inline-flex items-center justify-center rounded-md bg-accent px-4 py-2 font-medium text-white transition hover:bg-accent-hover disabled:opacity-50; }
+.btn { @apply inline-flex items-center justify-center rounded-md bg-accent px-4 py-2 font-medium text-on-accent transition hover:bg-accent-hover disabled:opacity-50; }
 .btn-ghost { @apply inline-flex items-center justify-center rounded-md border border-line bg-surface px-3 py-2 text-ink transition hover:bg-sunken disabled:opacity-50; }
 .card { @apply rounded-lg border border-line bg-surface; }
 .link { @apply text-link hover:underline; }

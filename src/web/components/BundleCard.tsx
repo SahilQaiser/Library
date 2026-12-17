@@ -38,8 +38,8 @@ export function BundleCard({ entry, shown }: { entry: BundleEntry; shown?: numbe
     <div className="group">
       <div className="relative">
         <Link to={bundleHref(entry.ref)} className="block" tabIndex={-1} aria-hidden><CoverStack covers={entry.covers} /></Link>
-        <span className="pointer-events-none absolute bottom-1.5 right-1.5 z-20 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-white">{volumes(entry.count, shown)}</span>
-        {badge(entry) && <span className="pointer-events-none absolute right-1.5 top-1.5 z-20 rounded bg-black/65 px-1.5 py-0.5 text-[11px]">{badge(entry)}</span>}
+        <span className="pointer-events-none absolute bottom-1.5 right-1.5 z-20 rounded bg-black/80 px-1.5 py-0.5 text-xs font-medium uppercase tracking-wide text-white">{volumes(entry.count, shown)}</span>
+        {badge(entry) && <span className="pointer-events-none absolute right-1.5 top-1.5 z-20 rounded bg-black/80 px-1.5 py-0.5 text-xs">{badge(entry)}</span>}
         <div className="absolute bottom-1.5 left-1.5 z-30"><ListPicker bundleRef={entry.ref} title={entry.title} compact /></div>
       </div>
       <Link to={bundleHref(entry.ref)} className="block">
@@ -48,12 +48,12 @@ export function BundleCard({ entry, shown }: { entry: BundleEntry; shown?: numbe
       {(entry.finished > 0 || entry.started > 0) && (
         <div className="mt-1.5 flex items-center gap-2">
           <div className="h-1 flex-1 overflow-hidden rounded bg-line"><div className="h-1 bg-accent" style={{ width: `${pct}%` }} /></div>
-          <span className="text-[11px] tabular-nums text-muted">{entry.finished}/{entry.count}</span>
+          <span className="text-xs tabular-nums text-muted">{entry.finished}/{entry.count}</span>
         </div>
       )}
       </Link>
       {entry.nextBookId && entry.started + entry.finished > 0 && entry.finished < entry.count && (
-        <Link to={`/read/${entry.nextBookId}?bundle=${encodeURIComponent(entry.ref)}`} className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover sm:py-1">
+        <Link to={`/read/${entry.nextBookId}?bundle=${encodeURIComponent(entry.ref)}`} className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-on-accent hover:bg-accent-hover sm:py-1">
           Continue{entry.nextLabel ? ` · ${entry.nextLabel}` : ""}
         </Link>
       )}

@@ -46,7 +46,7 @@ function SideSection({ id, title, hint, fold, toggle, action, children }: {
         <button className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-sunken" aria-expanded={!closed} aria-label={`${closed ? "Show" : "Hide"} ${title}`} onClick={() => toggle(id)}>
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden className={`shrink-0 text-muted transition-transform ${closed ? "-rotate-90" : ""}`}><path d="M2 4l4 4 4-4" /></svg>
           <span className="font-serif text-xs font-bold uppercase tracking-wider text-muted">{title}</span>
-          {closed && hint && <span className="min-w-0 truncate text-[11px] text-ink">· {hint}</span>}
+          {closed && hint && <span className="min-w-0 truncate text-xs text-ink">· {hint}</span>}
         </button>
         {action}
       </div>
@@ -294,7 +294,7 @@ export default function Library() {
   const side = (active: boolean) =>
     `flex w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-sm ${active ? "bg-sunken font-semibold text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`;
   const chip = (active: boolean) =>
-    `shrink-0 rounded-full border px-4 py-2 text-sm sm:px-3 sm:py-1 ${active ? "border-accent bg-accent text-white" : "border-line bg-surface text-ink hover:bg-sunken"}`;
+    `shrink-0 rounded-full border px-4 py-2 text-sm sm:px-3 sm:py-1 ${active ? "border-accent bg-accent text-on-accent" : "border-line bg-surface text-ink hover:bg-sunken"}`;
   const newList = async () => { const n = await askPrompt("Name for the new list"); if (n?.trim()) create.mutate(n); };
 
   return (
@@ -367,7 +367,7 @@ export default function Library() {
             <SideSection id="shared" title="Shared lists" hint={shelf.kind === "list" && !wantMode && current && !current.mine ? current.name : ""} fold={fold} toggle={toggleFold}>
               {publicLists.data.lists.map((l) => (
                 <button key={l.id} className={side(shelf.kind === "list" && shelf.id === l.id)} onClick={() => go({ list: l.id })} title={`by ${l.owner}`}>
-                  <span className="min-w-0 text-left"><span className="block truncate">{l.name}</span><span className="block truncate text-[11px] font-normal text-muted">{l.withMe ? "👥 " : ""}by {l.owner}</span></span>
+                  <span className="min-w-0 text-left"><span className="block truncate">{l.name}</span><span className="block truncate text-xs font-normal text-muted">{l.withMe ? "👥 " : ""}by {l.owner}</span></span>
                   <span className="ml-2 text-xs text-muted">{l.count}</span>
                 </button>
               ))}
@@ -404,7 +404,7 @@ export default function Library() {
               <div className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 pb-1 sm:-mx-0 sm:px-0">
                 {fresh.data.books.map((b) => (
                   <Link key={b.id} to={`/book/${b.id}`} className="block w-24 shrink-0 sm:w-28" title={b.title}>
-                    <div className="relative"><Cover book={b} /><span className="absolute left-1.5 top-1.5 rounded bg-accent px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">New</span></div>
+                    <div className="relative"><Cover book={b} /><span className="absolute left-1.5 top-1.5 rounded bg-accent px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-on-accent">New</span></div>
                     <div className="mt-1.5 line-clamp-2 text-xs font-medium leading-snug" dir="auto">{b.title}</div>
                   </Link>
                 ))}
@@ -519,7 +519,7 @@ export default function Library() {
               {pageList(page, pages).map((n, i) => n === 0
                 ? <span key={`gap${i}`} className="px-1 text-muted" aria-hidden>…</span>
                 : <button key={n} aria-current={n === page ? "page" : undefined} aria-label={`Page ${n}`} onClick={() => goPage(n)}
-                    className={`min-w-9 rounded-md border px-2.5 py-1.5 tabular-nums ${n === page ? "border-accent bg-accent text-white" : "border-line bg-surface hover:bg-sunken"}`}>{n}</button>)}
+                    className={`min-w-9 rounded-md border px-2.5 py-1.5 tabular-nums ${n === page ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`}>{n}</button>)}
               <button className="btn-ghost !py-1.5" disabled={page >= pages} onClick={() => goPage(page + 1)}>Next →</button>
               <p className="w-full text-center text-xs text-muted">Showing {(page - 1) * PAGE + 1}–{Math.min(page * PAGE, items.length)} of {items.length}</p>
             </nav>

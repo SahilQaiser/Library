@@ -31,7 +31,7 @@ export default function Notes() {
   });
   const entries = jlist.data?.pages.flatMap((p) => p.entries) ?? [];
   const items = list.data?.pages.flatMap((p) => p.highlights) ?? [];
-  const chip = (on: boolean) => `rounded-full border px-3 py-1 text-sm ${on ? "border-accent bg-accent text-white" : "border-line bg-surface hover:bg-sunken"}`;
+  const chip = (on: boolean) => `rounded-full border px-3 py-1 text-sm ${on ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`;
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">

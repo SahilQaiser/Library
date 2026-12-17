@@ -35,7 +35,7 @@ export default function Achievements() {
               </div>
               <div className="mt-3 flex gap-1.5" aria-label={`${a.earned} of ${a.tiers.length} levels earned`}>
                 {a.tiers.map((t, i) => (
-                  <span key={t} className={`flex-1 rounded-full py-0.5 text-center text-[11px] font-semibold tabular-nums ${i < a.earned ? "bg-accent text-white" : "bg-sunken text-muted"}`} title={a.hint(t)}>{t.toLocaleString()}</span>
+                  <span key={t} className={`flex-1 rounded-full py-0.5 text-center text-xs font-semibold tabular-nums ${i < a.earned ? "bg-accent text-on-accent" : "bg-sunken text-muted"}`} title={a.hint(t)}>{t.toLocaleString()}</span>
                 ))}
               </div>
               <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(f * 100)} aria-label={a.title}>

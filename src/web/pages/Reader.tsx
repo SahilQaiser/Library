@@ -731,7 +731,7 @@ export default function Reader() {
       )}
 
       {/* always-visible slim footer */}
-      <div className="absolute inset-x-0 bottom-0 flex h-[26px] items-center justify-between gap-3 px-4 text-[11px] opacity-60"
+      <div className="absolute inset-x-0 bottom-0 flex h-[26px] items-center justify-between gap-3 px-4 text-xs opacity-75"
            style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
         <span className="min-w-0 truncate">{info.chapter ?? title}</span>
         <span className="shrink-0">{Math.round(percent * 100)}%</span>
@@ -788,7 +788,7 @@ export default function Reader() {
 
       {nextVol && percent >= 0.97 && state === "ready" && (
         <button onClick={() => nav(`/read/${nextVol.id}?bundle=${encodeURIComponent(nextVol.ref)}`)}
-          className="absolute right-4 z-30 max-w-[calc(100%-2rem)] rounded-full bg-accent px-4 py-2 text-sm font-medium text-white shadow-lg hover:bg-accent-hover"
+          className="absolute right-4 z-30 max-w-[calc(100%-2rem)] rounded-full bg-accent px-4 py-2 text-sm font-medium text-on-accent shadow-lg hover:bg-accent-hover"
           style={{ bottom: ui ? 116 : 44 }}>
           <span className="block truncate">Next: {nextVol.label ?? "next volume"}{nextVol.title ? ` — ${nextVol.title}` : ""} →</span>
         </button>

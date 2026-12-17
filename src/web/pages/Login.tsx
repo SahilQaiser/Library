@@ -36,7 +36,7 @@ export default function Login() {
   return (
     <div className="flex min-h-full flex-col items-center justify-center gap-6 p-4">
       <div className="text-center">
-        <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-xl bg-accent text-3xl text-white shadow-lg">📖</div>
+        <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-xl bg-accent text-3xl text-on-accent shadow-lg">📖</div>
         <h1 className="font-serif text-3xl font-bold">Library</h1>
         <p className="mt-1 text-muted">Your private bookshelf, on every device.</p>
       </div>

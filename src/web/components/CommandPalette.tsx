@@ -88,12 +88,12 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
           <input autoFocus className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted" dir="auto" placeholder="Search books, lists, highlights, journal, pages…" value={text}
             onChange={(e) => setText(e.target.value)} onKeyDown={onKey} role="combobox" aria-expanded aria-controls="palette-results" aria-activedescendant={results[at] ? `pal-${results[at]!.key}` : undefined} aria-label="Search" />
           {busy && <span className="text-xs text-muted">…</span>}
-          <kbd className="hidden rounded border border-line px-1.5 py-0.5 text-[11px] text-muted sm:inline">Esc</kbd>
+          <kbd className="hidden rounded border border-line px-1.5 py-0.5 text-xs text-muted sm:inline">Esc</kbd>
         </div>
         <ul id="palette-results" ref={listRef} role="listbox" className="min-h-0 flex-1 overflow-y-auto py-1">
           {results.map((r, i) => (
             <li key={r.key} role="presentation">
-              {(i === 0 || results[i - 1]!.group !== r.group) && <div className="px-4 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-muted">{r.group}</div>}
+              {(i === 0 || results[i - 1]!.group !== r.group) && <div className="px-4 pb-1 pt-3 text-xs font-bold uppercase tracking-wider text-muted">{r.group}</div>}
               <button id={`pal-${r.key}`} role="option" aria-selected={i === at} className={`flex w-full flex-col px-4 py-2 text-left ${i === at ? "bg-sunken" : ""}`} onMouseEnter={() => setAt(i)} onClick={() => go(r)}>
                 <span className="truncate text-sm font-medium" dir="auto">{r.label}</span>
                 {r.sub && <span className="truncate text-xs text-muted" dir="auto">{r.sub}</span>}
@@ -103,7 +103,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
           {term && !busy && !found.isError && !found.data?.books.length && !notes.data?.highlights.length && !journal.data?.entries.length && results.length <= 1 && <li className="px-4 py-3 text-sm text-muted">No matches yet. Press Enter to search all books.</li>}
           {found.isError && <li role="alert" className="px-4 py-3 text-sm text-muted">Couldn’t search just now. Check your connection.</li>}
         </ul>
-        <div className="hidden items-center gap-4 border-t border-line px-4 py-2 text-[11px] text-muted sm:flex"><span>↑↓ to move</span><span>Enter to open</span><span>Esc to close</span></div>
+        <div className="hidden items-center gap-4 border-t border-line px-4 py-2 text-xs text-muted sm:flex"><span>↑↓ to move</span><span>Enter to open</span><span>Esc to close</span></div>
       </div>
     </div>
   );

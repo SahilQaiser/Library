@@ -57,7 +57,7 @@ const THEME_OPTIONS: { id: AppTheme; label: string; d: string }[] = [
   { id: "read", label: "Read mode (warm sepia)", d: "M2 5h6a4 4 0 014 4v11a3 3 0 00-3-3H2zM22 5h-6a4 4 0 00-4 4v11a3 3 0 013-3h7z" },
 ];
 const item = "block w-full px-5 py-3.5 text-left text-base hover:bg-sunken active:bg-sunken sm:px-4 sm:py-2 sm:text-sm";
-const heading = "px-5 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-muted sm:hidden";
+const heading = "px-5 pb-1 pt-3 text-xs font-bold uppercase tracking-wider text-muted sm:hidden";
 
 export default function Layout() {
   const { user, logout } = useAuth();
@@ -118,11 +118,11 @@ export default function Layout() {
           <div className="relative hidden min-w-0 flex-1 sm:block sm:max-w-md sm:flex-none sm:basis-96">
             <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted">⌕</span>
             <input className="input !rounded-full !py-2 !pl-9 text-sm sm:!py-1.5 sm:!pl-8 sm:!pr-14" type="search" placeholder="Search title, author, series" value={q} onChange={(e) => search(e.target.value)} aria-label="Search books" />
-            <button type="button" className="absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-line px-1.5 py-0.5 text-[11px] text-muted hover:bg-sunken sm:block" onClick={() => setPalette(true)} title="Quick search across books, lists, highlights, journal and pages" aria-label="Open quick search"><kbd className="font-sans">{isMac ? "⌘" : "Ctrl"} K</kbd></button>
+            <button type="button" className="absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-line px-1.5 py-0.5 text-xs text-muted hover:bg-sunken sm:block" onClick={() => setPalette(true)} title="Quick search across books, lists, highlights, journal and pages" aria-label="Open quick search"><kbd className="font-sans">{isMac ? "⌘" : "Ctrl"} K</kbd></button>
           </div>
           <div className="ml-auto flex items-center gap-1">
             {user?.role === "admin" && (
-              <div className="hidden sm:block"><Menu label={<>Admin{toApprove > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white" title="Uploads waiting for approval">{toApprove}</span>} <span className="text-[10px]">▾</span></>}>
+              <div className="hidden sm:block"><Menu label={<>Admin{toApprove > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-xs font-semibold text-on-accent" title="Uploads waiting for approval">{toApprove}</span>} <span className="text-xs">▾</span></>}>
                 {(close) => (
                   <>
                     <Link to="/upload" className={item} onClick={close}><Ic d="M12 21V9m0 0l-4 4m4-4l4 4M4 3h16" />Upload books</Link>
@@ -200,8 +200,8 @@ export default function Layout() {
       <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-8 sm:px-4 sm:py-6"><Outlet /></main>
       <footer className="mt-10 border-t border-line bg-sunken/60 px-5 py-6 text-center sm:px-4">
         <p className="text-xs text-muted">Can’t find a book you’re looking for?</p>
-        <Link to="/requests" className="mt-2 inline-flex rounded-full border border-line bg-surface px-4 py-1.5 text-sm font-medium text-link hover:bg-sunken">Request a book{waiting > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white" title="Requests waiting for you">{waiting}</span>}</Link>
-        <p className="mt-4 text-[11px] text-muted" title={`Version ${__APP_VERSION__}${__APP_COMMIT__ ? `, commit ${__APP_COMMIT__}` : ""}${versionQ.data?.id ? `, deploy ${versionQ.data.id}` : ""}${versionQ.data?.at ? `, deployed ${new Date(versionQ.data.at).toLocaleString()}` : ""}`}>
+        <Link to="/requests" className="mt-2 inline-flex rounded-full border border-line bg-surface px-4 py-1.5 text-sm font-medium text-link hover:bg-sunken">Request a book{waiting > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-xs font-semibold text-on-accent" title="Requests waiting for you">{waiting}</span>}</Link>
+        <p className="mt-4 text-xs text-muted" title={`Version ${__APP_VERSION__}${__APP_COMMIT__ ? `, commit ${__APP_COMMIT__}` : ""}${versionQ.data?.id ? `, deploy ${versionQ.data.id}` : ""}${versionQ.data?.at ? `, deployed ${new Date(versionQ.data.at).toLocaleString()}` : ""}`}>
           {__APP_VERSION__ === "dev" ? "dev build" : `v${__APP_VERSION__}`}{__APP_COMMIT__ && <> · {__APP_COMMIT__}</>}{versionQ.data?.id && <> · deploy {versionQ.data.id.slice(0, 8)}</>}
         </p>
       </footer>
@@ -211,14 +211,14 @@ export default function Layout() {
           { label: "Home", on: pathname === "/" && !me, d: "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10", go: top("/") , to: "/" },
           { label: "Books", on: (pathname === "/books" || pathname.startsWith("/book/") || pathname.startsWith("/bundle/")) && !me, d: "M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5zM4 19.5V21h16", go: top("/books"), to: "/books" },
         ] as const).map((t) => (
-          <Link key={t.label} to={t.to} onClick={t.go} aria-current={t.on ? "page" : undefined} className={`flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-[11px] ${t.on ? "font-semibold text-accent" : "text-muted"}`}>
+          <Link key={t.label} to={t.to} onClick={t.go} aria-current={t.on ? "page" : undefined} className={`flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-xs ${t.on ? "font-semibold text-accent" : "text-muted"}`}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={t.d} /></svg>{t.label}
           </Link>
         ))}
-        <button className="flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-[11px] text-muted" onClick={() => { setMe(false); setPalette(true); }} aria-label="Search books, lists, highlights, journal and pages">
+        <button className="flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-xs text-muted" onClick={() => { setMe(false); setPalette(true); }} aria-label="Search books, lists, highlights, journal and pages">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>Search
         </button>
-        <button className={`relative flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-[11px] ${me ? "font-semibold text-accent" : "text-muted"}`} onClick={() => setMe(!me)} aria-expanded={me} aria-label="Account and reading menu">
+        <button className={`relative flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-xs ${me ? "font-semibold text-accent" : "text-muted"}`} onClick={() => setMe(!me)} aria-expanded={me} aria-label="Account and reading menu">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M12 11a4 4 0 100-8 4 4 0 000 8z" /></svg>Me
           {toApprove > 0 && <span className="absolute right-[28%] top-1.5 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-[var(--c-page,white)]" aria-label={`${toApprove} uploads waiting for approval`} />}
         </button>

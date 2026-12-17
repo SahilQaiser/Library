@@ -112,7 +112,7 @@ function SignIns() {
 
 export default function Activity() {
   const [tab, setTab] = useState<"changes" | "signins">("changes");
-  const t = (on: boolean) => `rounded-full border px-4 py-1.5 text-sm ${on ? "border-accent bg-accent text-white" : "border-line bg-surface hover:bg-sunken"}`;
+  const t = (on: boolean) => `rounded-full border px-4 py-1.5 text-sm ${on ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`;
   return (
     <div className="max-w-3xl space-y-5">
       <div>

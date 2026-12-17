@@ -69,7 +69,7 @@ export default function MetadataLookup({ title, authors, onPick }: { title: stri
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{c.title}</div>
                 <div className="truncate text-xs text-muted">{[c.authors.join(", "), c.series && `${c.series}${c.seriesIndex != null ? ` #${c.seriesIndex}` : ""}`, c.publisher, c.year].filter(Boolean).join(" · ") || "No further details"}</div>
-                <div className="text-[11px] text-muted/80">{SOURCE_NAME[c.source]}{c.description ? " · has description" : ""}</div>
+                <div className="text-xs text-muted/80">{SOURCE_NAME[c.source]}{c.description ? " · has description" : ""}</div>
               </div>
               <button type="button" className="btn-ghost !px-3 !py-1" disabled={busy !== null} onClick={() => void pick(c)}>{busy === rowId(c) ? "Loading…" : "Use"}</button>
             </li>

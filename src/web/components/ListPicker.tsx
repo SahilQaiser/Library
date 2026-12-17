@@ -85,7 +85,7 @@ export default function ListPicker({ bookId, bundleRef, title, compact = false }
   return (
     <div className={compact ? "" : "relative"}>
       {compact ? (
-        <button ref={btn} className="flex h-10 w-10 items-center justify-center rounded-full bg-black/65 text-xl leading-none text-white shadow hover:bg-sky-600 sm:h-8 sm:w-8 sm:text-lg"
+        <button ref={btn} className="flex h-10 w-10 items-center justify-center rounded-full bg-black/80 text-xl leading-none text-white shadow hover:bg-sky-600 sm:h-8 sm:w-8 sm:text-lg"
           aria-label="Add to list" title="Add to list" onClick={openCompact}>＋</button>
       ) : (
         <button className="btn-ghost" onClick={toggleFull} aria-expanded={open}>

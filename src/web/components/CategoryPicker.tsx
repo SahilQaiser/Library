@@ -12,7 +12,7 @@ export default function CategoryPicker({ value, onChange }: { value: string[]; o
       <legend className="text-muted">Categories</legend>
       <div className="flex flex-wrap gap-1.5">
         {all.map((c) => (
-          <label key={c.id} className={`cursor-pointer rounded-full border px-3 py-1 text-xs focus-within:ring-2 focus-within:ring-link/40 ${value.includes(c.id) ? "border-accent bg-accent text-white" : "border-line bg-surface hover:bg-sunken"}`}>
+          <label key={c.id} className={`cursor-pointer rounded-full border px-3 py-1 text-xs focus-within:ring-2 focus-within:ring-link/40 ${value.includes(c.id) ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`}>
             <input type="checkbox" className="sr-only" checked={value.includes(c.id)} onChange={() => toggle(c.id)} />
             {c.name}
           </label>

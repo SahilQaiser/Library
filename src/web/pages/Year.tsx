@@ -107,7 +107,7 @@ export default function Year() {
                 </div>
               ))}
             </div>
-            <div className="mt-1 flex gap-2 text-[11px] text-muted">{MONTHS.map((n) => <span key={n} className="min-w-0 flex-1 text-center">{n}</span>)}</div>
+            <div className="mt-1 flex gap-2 text-xs text-muted">{MONTHS.map((n) => <span key={n} className="min-w-0 flex-1 text-center">{n}</span>)}</div>
             {m.busiest && <p className="mt-3 text-sm text-muted">Busiest month: <strong className="text-ink">{m.busiest}</strong>{m.bestDay ? <> · best day {new Date(`${m.bestDay.day}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long" })} ({hours(m.bestDay.seconds)})</> : null}</p>}
           </section>
 

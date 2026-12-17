@@ -221,7 +221,7 @@ export default function Stats() {
                 </div>
               ))}
             </div>
-            <div className="mt-1 flex justify-between text-[11px] text-muted"><span>{m.bars[0]!.date.toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span><span>Today</span></div>
+            <div className="mt-1 flex justify-between text-xs text-muted"><span>{m.bars[0]!.date.toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span><span>Today</span></div>
             {/* the same numbers as text, for screen readers */}
             <ul className="sr-only">{m.bars.map((b, i) => <li key={i}>{b.date.toDateString()}: {fmt(b.v)}{metric !== "seconds" ? ` ${unit.unit}` : ""}</li>)}</ul>
           </section>

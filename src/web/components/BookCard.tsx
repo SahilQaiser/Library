@@ -10,15 +10,18 @@ export default function BookCard({ book, pick }: { book: Book; pick?: { on: bool
   return (
     <div className="group" onClickCapture={pick ? (e) => { e.preventDefault(); e.stopPropagation(); pick.toggle(); } : undefined}>
       <div className={`relative ${pick?.on ? "rounded-md ring-4 ring-accent" : ""}`}>
-        {pick && <span className={`absolute left-1.5 top-1.5 z-20 grid h-6 w-6 place-items-center rounded-full border-2 text-sm font-bold ${pick.on ? "border-accent bg-accent text-white" : "border-white bg-black/50 text-transparent"}`} aria-hidden>✓</span>}
+        {pick && <>
+          <input type="checkbox" className="peer absolute left-0 top-0 z-30 h-10 w-10 cursor-pointer opacity-0" checked={pick.on} readOnly aria-label={`Select ${book.title}`} />
+          <span className={`pointer-events-none absolute left-1.5 top-1.5 z-20 grid h-6 w-6 place-items-center rounded-full border-2 text-sm font-bold peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-solid peer-focus-visible:outline-link ${pick.on ? "border-accent bg-accent text-on-accent" : "border-white bg-black/60 text-transparent"}`} aria-hidden>✓</span>
+        </>}
         <Link to={`/book/${book.id}`} className="block" tabIndex={-1} aria-hidden>
           <Cover book={book} className="transition group-hover:-translate-y-0.5 group-hover:shadow-xl" />
           {book.visibility && book.visibility !== "public" && (
-            <span className="absolute right-1.5 top-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[11px]" title={book.visibility === "premium" ? "Premium members only" : "Restricted"}>{book.visibility === "premium" ? "⭐" : "🔒"}</span>
+            <span className="absolute right-1.5 top-1.5 rounded bg-black/80 px-1.5 py-0.5 text-xs" title={book.visibility === "premium" ? "Premium members only" : "Restricted"}>{book.visibility === "premium" ? "⭐" : "🔒"}</span>
           )}
-          {saved && <span className="absolute left-1.5 top-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[11px] text-white" title="Saved for offline reading">⤓</span>}
-          <span className="absolute bottom-1.5 right-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-white">{book.format}</span>
-          {book.approved === false && <span className="absolute right-1.5 top-1.5 rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-black" title="Only you and admins can see this until an admin approves it">Waiting for approval</span>}
+          {saved && <span className="absolute left-1.5 top-1.5 rounded bg-black/80 px-1.5 py-0.5 text-xs text-white" title="Saved for offline reading">⤓</span>}
+          <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 text-xs font-medium uppercase tracking-wide text-white">{book.format}</span>
+          {book.approved === false && <span className="absolute right-1.5 top-1.5 rounded bg-amber-500 px-1.5 py-0.5 text-xs font-bold text-black" title="Only you and admins can see this until an admin approves it">Waiting for approval</span>}
         </Link>
         <div className="absolute bottom-1.5 left-1.5 z-10"><ListPicker bookId={book.id} title={book.title} compact /></div>
       </div>
@@ -29,7 +32,7 @@ export default function BookCard({ book, pick }: { book: Book; pick?: { on: bool
         {pct !== null && (
           <div className="mt-1.5 flex items-center gap-2">
             <div className="h-1 flex-1 overflow-hidden rounded bg-line"><div className="h-1 bg-accent" style={{ width: `${pct}%` }} /></div>
-            <span className="text-[11px] tabular-nums text-muted">{pct}%</span>
+            <span className="text-xs tabular-nums text-muted">{pct}%</span>
           </div>
         )}
       </Link>

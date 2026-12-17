@@ -133,7 +133,7 @@ function VolumeMap({ volumes, q }: { volumes: Volume[]; q: string }) {
           const state = pct >= 98 ? "finished" : pct > 0 ? `${pct}% read` : "not started";
           return (
             <li key={s.n}>
-              <Link to={`/book/${v.id}${q}`} title={`Volume ${s.n}: ${v.title} (${state})`} className={`grid h-10 min-w-10 place-items-center rounded-md border px-2 text-sm font-semibold ${pct >= 98 ? "border-accent bg-accent text-white" : pct > 0 ? "border-accent bg-accent/15 text-ink" : "border-line bg-surface hover:bg-sunken"}`}>
+              <Link to={`/book/${v.id}${q}`} title={`Volume ${s.n}: ${v.title} (${state})`} className={`grid h-10 min-w-10 place-items-center rounded-md border px-2 text-sm font-semibold ${pct >= 98 ? "border-accent bg-accent text-on-accent" : pct > 0 ? "border-accent bg-accent/15 text-ink" : "border-line bg-surface hover:bg-sunken"}`}>
                 <span aria-hidden>{pct >= 98 ? "✓ " : ""}{s.n}</span><span className="sr-only">Volume {s.n}, {state}</span>
               </Link>
             </li>

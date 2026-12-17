@@ -38,7 +38,7 @@ function Streak() {
         {week.map((dt) => (
           <div key={keyOf(dt)} className="flex flex-col items-center gap-1">
             <span className={`h-4 w-4 rounded-full ${active(dt) ? "bg-accent" : "bg-sunken"}`} />
-            <span className="text-[10px] text-muted">{dt.toLocaleDateString(undefined, { weekday: "narrow" })}</span>
+            <span className="text-xs text-muted">{dt.toLocaleDateString(undefined, { weekday: "narrow" })}</span>
           </div>
         ))}
       </div>
@@ -253,11 +253,11 @@ export default function Home() {
     <div className="mx-auto max-w-3xl space-y-5">
       <h1 className="sr-only">Home</h1>
       <CurrentlyReading />
-      <Link to="/books" className="group flex items-center gap-4 rounded-xl bg-accent px-5 py-5 !text-white shadow-sm transition hover:brightness-110 sm:py-6">
+      <Link to="/books" className="group flex items-center gap-4 rounded-xl bg-accent px-5 py-5 !text-on-accent shadow-sm transition hover:brightness-110 sm:py-6">
         <svg className="h-9 w-9 shrink-0 opacity-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5zM4 19.5V21h16M9 7h7M9 11h5" /></svg>
         <span className="min-w-0 flex-1">
           <span className="block font-serif text-xl font-bold">All books</span>
-          <span className="block text-sm text-white/85">Browse, search and filter the whole library</span>
+          <span className="block text-sm text-on-accent/85">Browse, search and filter the whole library</span>
         </span>
         <span className="text-2xl transition group-hover:translate-x-1" aria-hidden>→</span>
       </Link>
