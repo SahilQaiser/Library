@@ -695,7 +695,7 @@ export default function Reader() {
 
   // ---------- render ----------
   const chromeStyle = { background: `${t.bg}f0`, color: t.fg, borderColor: `${t.fg}22` };
-  const btn = "rounded-md px-2.5 py-1.5 text-sm hover:bg-black/10 active:bg-black/20";
+  const btn = "tap rounded-md px-2.5 py-1.5 text-sm hover:bg-black/10 active:bg-black/20";
   const renderToc = (items: TocItem[], depth = 0): React.ReactNode =>
     items.map((i, k) => {
       const active = !!info.chapterHref && i.href === info.chapterHref;
@@ -875,7 +875,7 @@ export default function Reader() {
             <span aria-hidden>📍</span>
             <button className="min-w-0 flex-1 truncate text-left" onClick={goMarker}>My place · {Math.round(marker.percent * 100)}% · {new Date(marker.createdAt * 1000).toLocaleDateString()}</button>
             <button className="rounded bg-sky-600 px-3 py-1 text-white" onClick={goMarker}>Go</button>
-            <button className="rounded px-2 py-1 opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Remove my place marker" onClick={() => { removeMarkerRef.current(); }}>✕</button>
+            <button className="tap rounded px-2 py-1 opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Remove my place marker" onClick={() => { removeMarkerRef.current(); }}>✕</button>
           </div>
         )}
         <div ref={tocList} className="min-h-0 flex-1 overflow-y-auto py-1">
@@ -917,7 +917,7 @@ export default function Reader() {
                   {h.note && <div className="mt-1 line-clamp-3 text-sm italic opacity-80">{h.note}</div>}
                 </button>
                 <button className="rounded px-2 py-1 text-sm opacity-60 hover:opacity-100" aria-label="Edit highlight" onClick={() => { setPanel(null); hl.setActiveId(h.id); }}>✎</button>
-                <button className="rounded px-2 py-1 text-sm opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Delete highlight" onClick={() => hl.remove.mutate(h.id)}>✕</button>
+                <button className="tap rounded px-2 py-1 text-sm opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Delete highlight" onClick={() => hl.remove.mutate(h.id)}>✕</button>
               </div>
             )) : <p className="p-4 text-sm opacity-60">No highlights yet. Select some text in the book to highlight it or add a note.</p>
           ) : marks.length ? marks.map((m) => (
@@ -929,7 +929,7 @@ export default function Reader() {
                 </div>
                 {m.excerpt && <div className="mt-1 line-clamp-2 text-sm leading-snug">{m.excerpt}</div>}
               </button>
-              <button className="rounded px-2 py-1 text-sm opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Delete bookmark" onClick={() => delMark.mutate([m.id])}>✕</button>
+              <button className="tap rounded px-2 py-1 text-sm opacity-60 hover:text-red-400 hover:opacity-100" aria-label="Delete bookmark" onClick={() => delMark.mutate([m.id])}>✕</button>
             </div>
           )) : <p className="p-4 text-sm opacity-60">No bookmarks yet. Tap ☆ in the top bar to bookmark the current page.</p>}
         </div>

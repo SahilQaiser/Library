@@ -16,7 +16,7 @@ export default function Sheet({ title, onClose, children, footer }: { title: str
         <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-line sm:hidden" aria-hidden />
         <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-3">
           <h2 className="font-serif text-lg font-bold">{title}</h2>
-          <button className="-mr-2 rounded-md px-2 py-1 text-lg text-muted hover:bg-sunken" onClick={onClose} aria-label="Close">✕</button>
+          <button className="tap -mr-2 rounded-md px-2 py-1 text-lg text-muted hover:bg-sunken" onClick={onClose} aria-label="Close">✕</button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">{children}</div>
         {footer && <div className="border-t border-line px-5 py-3" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>{footer}</div>}

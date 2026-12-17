@@ -573,7 +573,7 @@ export default function Library() {
                   {smartList.map((x) => (
                     <span key={x.id} className="inline-flex items-center">
                       <button className={`${chip(activeSmart?.id === x.id)} ${activeSmart?.id === x.id ? "!rounded-r-none" : ""}`} aria-pressed={activeSmart?.id === x.id} onClick={() => openSmart(x.filters)}>{x.name} ({x.count})</button>
-                      {activeSmart?.id === x.id && <button className="rounded-r-full border border-l-0 border-accent px-3 py-2 text-sm text-red-700 dark:text-red-400" aria-label={`Delete smart collection ${x.name}`} onClick={() => confirmThen(`Delete the smart collection “${x.name}”? The books themselves are kept.`, () => dropSmart.mutate(x.id))}>✕</button>}
+                      {activeSmart?.id === x.id && <button className="tap rounded-r-full border border-l-0 border-accent px-3 py-2 text-sm text-red-700 dark:text-red-400" aria-label={`Delete smart collection ${x.name}`} onClick={() => confirmThen(`Delete the smart collection “${x.name}”? The books themselves are kept.`, () => dropSmart.mutate(x.id))}>✕</button>}
                     </span>
                   ))}
                   {activeFilters > 0 && !activeSmart && <button className="rounded-full border border-dashed border-accent px-4 py-2 text-sm text-accent" onClick={askSaveSmart} disabled={saveSmart.isPending}>＋ Save these filters</button>}

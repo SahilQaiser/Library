@@ -220,7 +220,7 @@ function BundleEditor({ bundle, volumes, onClose }: { bundle: Detail["bundle"]; 
               </div>
               <button className="btn-ghost !px-3 !py-2 sm:!px-2 sm:!py-1" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">↑</button>
               <button className="btn-ghost !px-3 !py-2 sm:!px-2 sm:!py-1" disabled={i === items.length - 1} onClick={() => move(i, 1)} aria-label="Move down">↓</button>
-              <button className="btn-ghost !px-3 !py-2 sm:!px-2 sm:!py-1 !text-red-700 dark:!text-red-400" onClick={() => setItems((xs) => xs.filter((_, k) => k !== i))} aria-label="Remove from bundle">✕</button>
+              <button className="tap btn-ghost !px-3 !py-2 sm:!px-2 sm:!py-1 !text-red-700 dark:!text-red-400" onClick={() => setItems((xs) => xs.filter((_, k) => k !== i))} aria-label="Remove from bundle">✕</button>
             </div>
           ))}
         </div>

@@ -99,7 +99,7 @@ export default function ListPicker({ bookId, bundleRef, title, compact = false }
             {(compact || sheetMode) && (
               <div className="mb-2 flex items-start justify-between gap-2 px-1">
                 <div className="min-w-0"><div className="text-xs text-muted">Add to list</div><div className="truncate text-sm font-medium">{title}</div></div>
-                <button className="rounded px-3 py-1 text-lg text-muted hover:text-ink sm:px-2 sm:text-base" onClick={() => setOpen(false)} aria-label="Close">✕</button>
+                <button className="tap rounded px-3 py-1 text-lg text-muted hover:text-ink sm:px-2 sm:text-base" onClick={() => setOpen(false)} aria-label="Close">✕</button>
               </div>
             )}
             <div className={sheetMode ? "max-h-[40dvh] overflow-y-auto" : "max-h-60 overflow-y-auto"}>

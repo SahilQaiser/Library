@@ -102,3 +102,9 @@ a { color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* ---- touch targets: on a touchscreen, buttons and fields are at least 44px tall; icon buttons (.tap) also 44px wide ---- */
+@media (pointer: coarse) {
+  .btn, .btn-ghost, .input { min-height: 44px; }
+  .tap { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+}
