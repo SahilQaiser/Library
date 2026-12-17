@@ -220,8 +220,16 @@ export default function Stats() {
 
           <section className="card p-4">
             <h2 className="font-serif text-lg font-bold">Last 30 days</h2>
-            <div className="relative mt-4 flex h-40 items-end gap-[3px] border-b border-line" role="img"
-              aria-label={`${metric === "seconds" ? "Time read" : `${unit.label} read`} per day over the last 30 days. Most: ${fmt(Math.max(...m.bars.map((b) => b.v)))}.`}>
+            <div className="relative mt-4 flex h-40 items-end gap-[3px] border-b border-line" role="group" tabIndex={0}
+              aria-label={`${metric === "seconds" ? "Time read" : `${unit.label} read`} per day over the last 30 days. Most: ${fmt(Math.max(...m.bars.map((b) => b.v)))}. Use the left and right arrow keys to hear each day.`}
+              onFocus={(e) => { if (e.target === e.currentTarget && hover === null) setHover(m.bars.length - 1); }}
+              onBlur={(e) => { if (e.target === e.currentTarget) setHover(null); }}
+              onKeyDown={(e) => {
+                if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+                e.preventDefault();
+                const n = m.bars.length, at = hover ?? n - 1;
+                setHover(e.key === "Home" ? 0 : e.key === "End" ? n - 1 : Math.max(0, Math.min(n - 1, at + (e.key === "ArrowRight" ? 1 : -1))));
+              }}>
               {m.bars.map((b, i) => (
                 <div key={i} className="relative flex h-full min-w-0 flex-1 items-end" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onClick={() => setHover(hover === i ? null : i)}>
                   <div className={`w-full rounded-t-[3px] ${hover === i ? "bg-accent-hover" : "bg-accent"}`} style={{ height: `${b.v ? Math.max(3, (b.v / m.max) * 100) : 0}%` }} />
@@ -233,6 +241,7 @@ export default function Stats() {
                 </div>
               ))}
             </div>
+            {hover !== null && <p role="status" className="sr-only">{m.bars[hover]!.date.toDateString()}: {fmt(m.bars[hover]!.v)}{metric !== "seconds" ? ` ${unit.unit}` : ""}</p>}
             <div className="mt-1 flex justify-between text-xs text-muted"><span>{m.bars[0]!.date.toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span><span>Today</span></div>
             {/* the same numbers as text, for screen readers */}
             <ul className="sr-only">{m.bars.map((b, i) => <li key={i}>{b.date.toDateString()}: {fmt(b.v)}{metric !== "seconds" ? ` ${unit.unit}` : ""}</li>)}</ul>

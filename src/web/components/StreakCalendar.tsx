@@ -4,7 +4,14 @@ import { MIN_ACTIVE, addDays, keyOf } from "../lib/useStats";
 export type Metric = "seconds" | "pages" | "words" | "sentences";
 
 const WEEKS = 53;
-const LEVELS = ["bg-sunken", "bg-accent/25", "bg-accent/50", "bg-accent/75", "bg-accent"];
+// Solid colour steps from the page tint to the full accent, so each is easy to tell apart in light and dark. Empty days get a thin outline.
+const LEVELS = [
+  "bg-sunken ring-1 ring-inset ring-line",
+  "bg-[color-mix(in_srgb,var(--c-accent)_32%,var(--c-sunken))]",
+  "bg-[color-mix(in_srgb,var(--c-accent)_55%,var(--c-sunken))]",
+  "bg-[color-mix(in_srgb,var(--c-accent)_78%,var(--c-sunken))]",
+  "bg-accent",
+];
 
 /** A year of reading, one square per day, darker for more. Days in your current streak are outlined. */
 export default function StreakCalendar({ days, metric, fmt, unitName, best, className = "" }: { days: ({ day: string; seconds: number } & Partial<Record<Metric, number>>)[]; metric: Metric; fmt: (n: number) => string; unitName: string; best: number; className?: string }) {
@@ -35,26 +42,64 @@ export default function StreakCalendar({ days, metric, fmt, unitName, best, clas
   const picked = sel ? data.cols.flat().find((c) => c.k === sel) : undefined;
   const months = data.cols.map((c, i) => (i === 0 || c[0]!.dt.getMonth() !== data.cols[i - 1]![0]!.dt.getMonth() ? c[0]!.dt.toLocaleDateString(undefined, { month: "short" }) : ""));
 
+  // One tab stop for the whole calendar; the arrow keys move between days (Up/Down: a day, Left/Right: a week, Home/End: start/end of the week).
+  const [focusKey, setFocusKey] = useState(data.today);
+  const grid = useRef<HTMLDivElement>(null);
+  const days_ = useMemo(() => data.cols.flat().filter((c) => !c.future), [data]);
+  const move = (e: React.KeyboardEvent) => {
+    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    const at = days_.findIndex((c) => c.k === focusKey);
+    if (at < 0) return;
+    e.preventDefault();
+    const weekStart = at - (((days_[at]!.dt.getDay() + 6) % 7)); // index of that week's Monday (the first week may start before our data)
+    let to = at;
+    if (e.key === "ArrowUp") to = at - 1;
+    else if (e.key === "ArrowDown") to = at + 1;
+    else if (e.key === "ArrowLeft") to = at - 7;
+    else if (e.key === "ArrowRight") to = at + 7;
+    else if (e.key === "Home") to = Math.max(0, weekStart);
+    else to = Math.min(days_.length - 1, weekStart + 6);
+    to = Math.max(0, Math.min(days_.length - 1, to));
+    const k = days_[to]!.k;
+    setFocusKey(k);
+    window.setTimeout(() => grid.current?.querySelector<HTMLElement>(`[data-day="${k}"]`)?.focus(), 0);
+  };
+  // what each of the last three months added up to: an easier read than tapping small squares
+  const monthTotals = useMemo(() => {
+    const out: { label: string; v: number }[] = [];
+    const now = new Date();
+    for (let back = 0; back < 3; back++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - back, 1);
+      const prefix = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-`;
+      out.push({ label: d.toLocaleDateString(undefined, { month: "long" }), v: days.filter((x) => x.day.startsWith(prefix)).reduce((a, x) => a + (x[metric] ?? 0), 0) });
+    }
+    return out;
+  }, [days, metric]);
+
   return (
     <section className={`card p-4 ${className}`} aria-label="Reading calendar">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         <h2 className="font-serif text-lg font-bold">Reading calendar</h2>
         <p className="text-xs text-muted">{data.activeDays} {data.activeDays === 1 ? "day" : "days"} read in the last year · longest streak {best} {best === 1 ? "day" : "days"}</p>
       </div>
-      <div ref={scroller} className="no-scrollbar -mr-1 mt-3 overflow-x-auto py-1 pr-1">
+      <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+        {monthTotals.map((m) => <li key={m.label}><span className="text-muted">{m.label}: </span><strong className="tabular-nums">{fmt(m.v)}{metric !== "seconds" ? ` ${unitName}` : ""}</strong></li>)}
+      </ul>
+      <div ref={scroller} className="no-scrollbar -mr-1 mt-3 overflow-x-auto py-1 pr-1 [--gap:3px] [--sq:0.75rem] [@media(pointer:coarse)]:[--gap:4px] [@media(pointer:coarse)]:[--sq:1rem]">
         <div className="inline-flex gap-2">
-          <div className="grid shrink-0 grid-rows-[1rem_repeat(7,0.75rem)] gap-[3px] pr-1 text-[10px] leading-3 text-muted" aria-hidden>
-            <span />{["Mon", "", "Wed", "", "Fri", "", ""].map((l, i) => <span key={i}>{l}</span>)}
+          <div className="grid shrink-0 grid-rows-[1rem_repeat(7,var(--sq))] gap-[var(--gap)] pr-1 text-xs leading-none text-muted" aria-hidden>
+            <span />{["Mon", "", "Wed", "", "Fri", "", ""].map((l, i) => <span key={i} className="flex items-center">{l}</span>)}
           </div>
           <div>
-            <div className="flex gap-[3px] text-[10px] leading-4 text-muted" aria-hidden>{months.map((m, i) => <span key={i} className="w-3 shrink-0 overflow-visible whitespace-nowrap">{m}</span>)}</div>
-            <div className="mt-0 flex gap-[3px]" role="grid" aria-label="Days you read">
+            <div className="flex gap-[var(--gap)] text-xs leading-4 text-muted" aria-hidden>{months.map((m, i) => <span key={i} className="w-[var(--sq)] shrink-0 overflow-visible whitespace-nowrap">{m}</span>)}</div>
+            <div ref={grid} className="mt-0 flex gap-[var(--gap)]" role="group" aria-label="Days you read. Use the arrow keys to move between days." onKeyDown={move}>
               {data.cols.map((col, w) => (
-                <div key={w} className="grid grid-rows-7 gap-[3px]" role="row">
-                  {col.map((c) => c.future ? <span key={c.k} className="h-3 w-3" /> : (
-                    <button key={c.k} role="gridcell" className={`h-3 w-3 rounded-[3px] ${LEVELS[c.level]} ${c.streak ? "outline outline-1 outline-offset-1 outline-ink" : ""} ${sel === c.k ? "ring-2 ring-ink" : ""}`}
+                <div key={w} className="grid grid-rows-7 gap-[var(--gap)]">
+                  {col.map((c) => c.future ? <span key={c.k} className="h-[var(--sq)] w-[var(--sq)]" /> : (
+                    <button key={c.k} data-day={c.k} tabIndex={c.k === focusKey ? 0 : -1} className={`h-[var(--sq)] w-[var(--sq)] rounded-[3px] ${LEVELS[c.level]} ${c.streak ? "outline outline-1 outline-offset-1 outline-ink" : ""} ${sel === c.k ? "ring-2 ring-ink" : ""}`}
                       title={`${c.dt.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}: ${c.v ? `${fmt(c.v)}${metric !== "seconds" ? ` ${unitName}` : ""}` : "no reading"}`}
-                      aria-label={`${c.dt.toDateString()}: ${c.v ? `${fmt(c.v)}${metric !== "seconds" ? ` ${unitName}` : ""}` : "no reading"}`} onClick={() => setSel(sel === c.k ? null : c.k)} />
+                      aria-label={`${c.dt.toDateString()}: ${c.v ? `${fmt(c.v)}${metric !== "seconds" ? ` ${unitName}` : ""}` : "no reading"}${c.streak ? ", in your current streak" : ""}`}
+                      onFocus={() => setFocusKey(c.k)} onClick={() => { setFocusKey(c.k); setSel(sel === c.k ? null : c.k); }} />
                   ))}
                 </div>
               ))}
@@ -63,8 +108,11 @@ export default function StreakCalendar({ days, metric, fmt, unitName, best, clas
         </div>
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-        <span aria-live="polite">{picked ? <><strong className="text-ink">{picked.dt.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</strong>: {picked.v ? `${fmt(picked.v)}${metric !== "seconds" ? ` ${unitName}` : ""}` : "no reading"}</> : "Tap a day for the details. Outlined days are your current streak."}</span>
-        <span className="flex items-center gap-1" aria-hidden>Less {LEVELS.map((l) => <span key={l} className={`h-3 w-3 rounded-[3px] ${l}`} />)} More</span>
+        <span aria-live="polite">{picked ? <><strong className="text-ink">{picked.dt.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</strong>: {picked.v ? `${fmt(picked.v)}${metric !== "seconds" ? ` ${unitName}` : ""}` : "no reading"}</> : "Tap or choose a day for the details."}</span>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1" aria-hidden>
+          <span className="flex items-center gap-1">Less {LEVELS.map((l) => <span key={l} className={`h-3 w-3 rounded-[3px] ${l}`} />)} More</span>
+          <span className="flex items-center gap-1"><span className="h-3 w-3 rounded-[3px] bg-accent outline outline-1 outline-offset-1 outline-ink" /> Current streak</span>
+        </span>
       </div>
     </section>
   );
