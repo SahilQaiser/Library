@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { confirmThen } from "../lib/dialog";
 import { useState } from "react";
 import { api } from "../lib/api";
 import { ago, deviceLabel, placeLabel } from "../lib/device";
@@ -60,12 +61,12 @@ export default function Sessions() {
               <div className="mt-0.5 text-xs text-muted">Signed in {ago(s.createdAt)} · active {ago(s.lastSeenAt)}</div>
             </div>
             {!s.current && <button className="btn-ghost shrink-0 !py-2 text-sm sm:!py-1" disabled={one.isPending}
-              onClick={() => confirm(`Sign out ${s.name || deviceLabel(s.userAgent)}?`) && one.mutate(s.id)}>Sign out</button>}
+              onClick={() => confirmThen(`Sign out ${s.name || deviceLabel(s.userAgent)}?`, () => one.mutate(s.id), { confirmLabel: "Sign out", danger: true })}>Sign out</button>}
           </li>
         ))}
       </ul>
       {many && <button className="btn-ghost w-full !border-red-500/40 !text-red-700 dark:!text-red-400 sm:w-auto" disabled={others.isPending}
-        onClick={() => confirm("Sign out every other device? This one stays signed in.") && others.mutate()}>Sign out all other devices</button>}
+        onClick={() => confirmThen("Sign out every other device? This one stays signed in.", () => others.mutate(), { confirmLabel: "Sign out all", danger: true })}>Sign out all other devices</button>}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { confirmThen } from "../lib/dialog";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, putCover, type Book } from "../lib/api";
 import { toWebp } from "../lib/extract";
@@ -80,7 +81,7 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
               <input type="file" accept="image/*" className="sr-only" disabled={busy}
                      onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) { setCoverMsg(null); setCover.mutate(file); } }} />
             </label>
-            {book.hasCover && <button type="button" className="btn-ghost !py-1.5" disabled={busy} onClick={() => confirm("Remove this cover? The book will show a plain title card instead.") && dropCover.mutate()}>Remove</button>}
+            {book.hasCover && <button type="button" className="btn-ghost !py-1.5" disabled={busy} onClick={() => confirmThen("Remove this cover? The book will show a plain title card instead.", () => dropCover.mutate())}>Remove</button>}
           </div>
           <p className="text-xs text-muted">Any picture works. It’s shrunk on your device before it’s sent, and your original isn’t kept.</p>
           {coverMsg && <p role="status" className={`text-xs ${coverMsg.ok ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>{coverMsg.text}</p>}

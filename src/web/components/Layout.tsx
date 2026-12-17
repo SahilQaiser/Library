@@ -1,4 +1,5 @@
-import { useEffect, useState, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from "react";
+import { askPrompt, showAlert } from "../lib/dialog";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useTheme, type AppTheme } from "../lib/theme";
@@ -11,10 +12,21 @@ import SecurityAlerts from "./SecurityAlerts";
 import InstallPrompt from "./InstallPrompt";
 import CommandPalette from "./CommandPalette";
 import { useInstall } from "../lib/install";
+import { useFocusTrap } from "../lib/useFocusTrap";
 
 function Menu({ label, children, align = "right", control, hideOnPhone = false }: { label: ReactNode; hideOnPhone?: boolean; children: (close: () => void) => ReactNode; align?: "left" | "right"; control?: [boolean, Dispatch<SetStateAction<boolean>>] }) {
   const [own, setOwn] = useState(false);
   const [open, setOpen] = control ?? [own, setOwn]; // the phone tab bar can open the account menu too
+  const panel = useRef<HTMLDivElement>(null);
+  useFocusTrap(panel, open);
+  const arrows = (e: React.KeyboardEvent) => { // Up/Down/Home/End move between the menu items
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("a[href], button")).filter((el) => el.offsetParent !== null);
+    if (!items.length) return;
+    e.preventDefault();
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    items[e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : e.key === "ArrowDown" ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1)].focus();
+  };
   useEffect(() => {
     if (!open) return;
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
@@ -27,7 +39,7 @@ function Menu({ label, children, align = "right", control, hideOnPhone = false }
       {open && (
         <>
           <div className="fixed inset-0 z-[36] bg-black/40 sm:bg-transparent" onClick={() => setOpen(false)} />
-          <div className={`card fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto !rounded-b-none py-1 shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:top-full sm:mt-1 sm:max-h-none sm:min-w-48 sm:overflow-hidden sm:!rounded-b-lg ${align === "right" ? "sm:right-0" : "sm:left-0"}`} style={{ paddingBottom: "max(0.25rem, env(safe-area-inset-bottom))" }}>
+          <div ref={panel} onKeyDown={arrows} className={`card fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto !rounded-b-none py-1 shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:top-full sm:mt-1 sm:max-h-none sm:min-w-48 sm:overflow-hidden sm:!rounded-b-lg ${align === "right" ? "sm:right-0" : "sm:left-0"}`} style={{ paddingBottom: "max(0.25rem, env(safe-area-inset-bottom))" }}>
             <div className="mx-auto my-2 h-1 w-10 rounded-full bg-line sm:hidden" aria-hidden />
             {children(() => setOpen(false))}
           </div>
@@ -147,7 +159,7 @@ export default function Layout() {
                   <Link to="/stats" className={item} onClick={close}><Ic d="M4 20V10M10 20V4M16 20v-8M22 20H2" />Reading stats</Link>
                   <Link to="/achievements" className={item} onClick={close}><Ic d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0zM17 5h3v2a3 3 0 01-3 3M7 5H4v2a3 3 0 003 3" />Achievements</Link>
                   <Link to="/notes" className={item} onClick={close}><Ic d="M4 4h16v12H8l-4 4zM8 9h8M8 12h5" />Notes &amp; highlights</Link>
-                  <button className={item} onClick={() => { close(); const n = prompt(`Name your library (up to ${MAX_LIBRARY_NAME} characters). It shows next to the logo, only for you. Leave empty to go back to “Library”.`, libraryName); if (n !== null) setLibraryName(n); }}><Ic d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />{libraryName ? "Rename your library" : "Name your library"}</button>
+                  <button className={item} onClick={async () => { close(); const n = await askPrompt(`Name your library (up to ${MAX_LIBRARY_NAME} characters). It shows next to the logo, only for you. Leave empty to go back to “Library”.`, libraryName); if (n !== null) setLibraryName(n); }}><Ic d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />{libraryName ? "Rename your library" : "Name your library"}</button>
                   <Link to="/offline" className={item} onClick={top("/offline", close)}><Ic d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16" />Saved for offline</Link>
                   <Link to="/requests" className={`${item} sm:hidden`} onClick={top("/requests", close)}><Ic d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />Request a book{waiting > 0 ? ` (${waiting})` : ""}</Link>
                   {user?.canUpload && user.role !== "admin" && <Link to="/upload" className={item} onClick={close}><Ic d="M12 21V9m0 0l-4 4m4-4l4 4M4 3h16" />Upload books</Link>}
@@ -169,7 +181,7 @@ export default function Layout() {
                   {user && lockEnabled(user.id) && <button className={item} onClick={() => { close(); lockNow(); }}><Ic d="M5 11h14v10H5zM8 11V7a4 4 0 018 0v4" />Lock now</button>}
                   <Link to="/settings" className={item} onClick={close}><Ic d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4" />Settings (PIN lock)</Link>
                   <Link to="/sessions" className={item} onClick={close}><Ic d="M2 5h20v12H2zM8 21h8M12 17v4" />Devices &amp; sign-ins</Link>
-                  {install.available && <button className={item} onClick={() => { close(); if (install.canPrompt) void install.install(); else alert("In Safari, tap the Share button, then “Add to Home Screen”."); }}><Ic d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16" />Install app</button>}
+                  {install.available && <button className={item} onClick={() => { close(); if (install.canPrompt) void install.install(); else void showAlert("In Safari, tap the Share button, then “Add to Home Screen”."); }}><Ic d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16" />Install app</button>}
                   <Link to="/change-password" className={item} onClick={close}><Ic d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 11-7.8 7.8 5.5 5.5 0 017.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3" />Change password</Link>
                   <button className={`${item} border-t border-line text-red-700 dark:text-red-400`} onClick={async () => { close(); if (user) removeLock(user.id); await logout(); nav("/login"); }}><Ic d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" />Sign out</button>
                 </>

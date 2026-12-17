@@ -1,4 +1,5 @@
 import { Fragment, useState, type FormEvent } from "react";
+import { confirmThen } from "../lib/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -62,9 +63,9 @@ export default function Users() {
     <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
       {u.id !== me?.id && u.role === "member" && <button className={act} onClick={() => patch.mutate({ id: u.id, canUpload: !u.can_upload })}>{u.can_upload ? "Stop uploads" : "Allow uploads"}</button>}
       {u.id !== me?.id && u.role === "member" && <button className={act} onClick={() => patch.mutate({ id: u.id, premium: !u.premium })}>{u.premium ? "Remove premium" : "Make premium"}</button>}
-      {u.id !== me?.id && <button className={act} onClick={() => confirm(u.role === "admin" ? `Make ${u.email} a regular member?` : `Make ${u.email} an admin? Admins can manage everything.`) && patch.mutate({ id: u.id, role: u.role === "admin" ? "member" : "admin" })}>{u.role === "admin" ? "Make member" : "Make admin"}</button>}
-      <button className={act} onClick={() => confirm(u.id === me?.id ? "This is YOUR OWN account. Resetting it signs you out everywhere, and you will need the new temporary password to get back in. Continue?" : `Reset password for ${u.email}?`) && reset.mutate({ id: u.id, tempPassword: genPassword() })}>Reset password</button>
-      {u.id !== me?.id && <button className={`${act} ${u.disabled ? "" : "!border-red-500/40 !text-red-700 dark:!text-red-400"}`} onClick={() => (u.disabled || confirm(`Disable ${u.email}? They are signed out and can't sign in until you enable them again.`)) && patch.mutate({ id: u.id, disabled: !u.disabled })}>{u.disabled ? "Enable account" : "Disable account"}</button>}
+      {u.id !== me?.id && <button className={act} onClick={() => confirmThen(u.role === "admin" ? `Make ${u.email} a regular member?` : `Make ${u.email} an admin? Admins can manage everything.`, () => patch.mutate({ id: u.id, role: u.role === "admin" ? "member" : "admin" }), { confirmLabel: u.role === "admin" ? "Make member" : "Make admin", danger: false })}>{u.role === "admin" ? "Make member" : "Make admin"}</button>}
+      <button className={act} onClick={() => confirmThen(u.id === me?.id ? "This is YOUR OWN account. Resetting it signs you out everywhere, and you will need the new temporary password to get back in. Continue?" : `Reset password for ${u.email}?`, () => reset.mutate({ id: u.id, tempPassword: genPassword() }), { confirmLabel: "Reset password", danger: true })}>Reset password</button>
+      {u.id !== me?.id && <button className={`${act} ${u.disabled ? "" : "!border-red-500/40 !text-red-700 dark:!text-red-400"}`} onClick={() => { const go = () => patch.mutate({ id: u.id, disabled: !u.disabled }); if (u.disabled) go(); else confirmThen(`Disable ${u.email}? They are signed out and can't sign in until you enable them again.`, go); }}>{u.disabled ? "Enable account" : "Disable account"}</button>}
       {u.id === me?.id && <p className="col-span-2 text-xs text-muted sm:w-full">This is you. Role and access can’t be changed on your own account.</p>}
     </div>
   );

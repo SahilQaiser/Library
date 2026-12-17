@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { confirmThen } from "../lib/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 
@@ -59,7 +60,7 @@ export default function Journal({ bookId, percent }: { bookId: string; percent: 
                 <p dir="auto" className="mt-1 whitespace-pre-line leading-relaxed">{e.body}</p>
                 <div className="mt-2 flex gap-3 text-xs">
                   <button className="text-link hover:underline" onClick={() => { setEditing(e.id); setDraft(e.body); setErr(""); }}>Edit</button>
-                  <button className="text-red-700 hover:underline dark:text-red-400" disabled={remove.isPending} onClick={() => confirm("Delete this journal entry?") && remove.mutate(e.id)}>Delete</button>
+                  <button className="text-red-700 hover:underline dark:text-red-400" disabled={remove.isPending} onClick={() => confirmThen("Delete this journal entry?", () => remove.mutate(e.id))}>Delete</button>
                 </div>
               </>
             )}

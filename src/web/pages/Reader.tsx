@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { confirmThen } from "../lib/dialog";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { makeBook } from "../../../vendor/foliate-js/view.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -757,7 +758,7 @@ export default function Reader() {
         <button className={btn} onClick={() => setPanel(panel === "settings" ? null : "settings")} aria-label="Display settings">Aa</button>
         {user && <button className={btn} onClick={() => {
           if (lockEnabled(user.id)) lockNow();
-          else if (confirm("PIN lock isn’t set up on this device yet. Set it up now? You can come back to this page afterwards.")) nav("/settings");
+          else confirmThen("PIN lock isn’t set up on this device yet. Set it up now? You can come back to this page afterwards.", () => nav("/settings"), { confirmLabel: "Set up PIN", danger: false });
         }} aria-label="Lock the app" title="Lock the app. Enter your PIN to carry on reading from this page.">🔒</button>}
         {document.fullscreenEnabled && <button className={`${btn} hidden md:block`} onClick={toggleFullscreen} aria-label="Fullscreen">⛶</button>}
       </div>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { confirmThen } from "../lib/dialog";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -45,7 +46,7 @@ export default function Approvals() {
           <span className="text-muted">{picked.size} selected</span>
           <span className="ml-auto flex gap-2">
             <button className="btn !py-1.5" disabled={!picked.size || busy} onClick={() => approve.mutate(ids())}>Approve selected</button>
-            <button className="btn-ghost !py-1.5 text-red-700 dark:text-red-400" disabled={!picked.size || busy} onClick={() => confirm(`Remove ${picked.size} upload${picked.size === 1 ? "" : "s"} for good? The files are deleted.`) && reject.mutate(ids())}>Remove selected</button>
+            <button className="btn-ghost !py-1.5 text-red-700 dark:text-red-400" disabled={!picked.size || busy} onClick={() => confirmThen(`Remove ${picked.size} upload${picked.size === 1 ? "" : "s"} for good? The files are deleted.`, () => reject.mutate(ids()))}>Remove selected</button>
           </span>
         </div>
       )}
@@ -60,7 +61,7 @@ export default function Approvals() {
             </div>
             <div className="flex gap-2">
               <button className="btn !py-1.5" disabled={busy} onClick={() => approve.mutate([b.id])}>Approve</button>
-              <button className="btn-ghost !py-1.5 text-red-700 dark:text-red-400" disabled={busy} onClick={() => confirm(`Remove “${b.title}” for good? The file is deleted.`) && reject.mutate([b.id])}>Remove</button>
+              <button className="btn-ghost !py-1.5 text-red-700 dark:text-red-400" disabled={busy} onClick={() => confirmThen(`Remove “${b.title}” for good? The file is deleted.`, () => reject.mutate([b.id]))}>Remove</button>
             </div>
           </li>
         ))}

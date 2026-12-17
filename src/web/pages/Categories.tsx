@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { confirmThen, askPrompt } from "../lib/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Category } from "../lib/api";
 
@@ -31,8 +32,8 @@ export default function Categories() {
           <li key={c.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
             <span className="min-w-0 truncate">{c.name} <span className="text-muted">({c.count})</span></span>
             <span className="flex shrink-0 gap-4">
-              <button className="text-link hover:underline" onClick={() => { const n = prompt("Rename category", c.name); if (n?.trim() && n.trim() !== c.name) rename.mutate({ id: c.id, name: n }); }}>Rename</button>
-              <button className="text-red-700 hover:underline dark:text-red-400" onClick={() => confirm(`Delete “${c.name}”? Books keep everything else; they just lose this category.`) && del.mutate(c.id)}>Delete</button>
+              <button className="text-link hover:underline" onClick={async () => { const n = await askPrompt("Rename category", c.name); if (n?.trim() && n.trim() !== c.name) rename.mutate({ id: c.id, name: n }); }}>Rename</button>
+              <button className="text-red-700 hover:underline dark:text-red-400" onClick={() => confirmThen(`Delete “${c.name}”? Books keep everything else; they just lose this category.`, () => del.mutate(c.id))}>Delete</button>
             </span>
           </li>
         ))}

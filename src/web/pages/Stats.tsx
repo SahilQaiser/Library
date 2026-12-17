@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { confirmThen } from "../lib/dialog";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -243,7 +244,7 @@ export default function Stats() {
           )}
 
           <button className="text-sm text-red-700 hover:underline dark:text-red-400" disabled={clear.isPending}
-            onClick={() => confirm("Delete your reading time history? Your books and progress are kept.") && clear.mutate()}>Clear my reading stats</button>
+            onClick={() => confirmThen("Delete your reading time history? Your books and progress are kept.", () => clear.mutate())}>Clear my reading stats</button>
         </>
       )}
     </div>

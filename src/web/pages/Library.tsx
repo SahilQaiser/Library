@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { confirmThen, askPrompt } from "../lib/dialog";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book, type BundleEntry, type Category } from "../lib/api";
@@ -127,7 +128,7 @@ export default function Library() {
     onError: (e: any) => setError(e.message),
   });
   const openSmart = (f: Smart["filters"]) => go({ ...(f.category ? { category: f.category } : {}), ...(f.language ? { language: f.language } : {}), ...(f.rating ? { rating: String(f.rating) } : {}), ...(f.state ? { state: f.state } : {}) });
-  const askSaveSmart = () => { const n = prompt("Name for this smart collection (it keeps showing the books that match these filters)", title === "All books" ? "" : title.replace(" · ", ", ")); if (n?.trim()) saveSmart.mutate(n); };
+  const askSaveSmart = async () => { const n = await askPrompt("Name for this smart collection (it keeps showing the books that match these filters)", title === "All books" ? "" : title.replace(" · ", ", ")); if (n?.trim()) saveSmart.mutate(n); };
   const publicLists = useQuery({ queryKey: ["lists", "public"], queryFn: () => api<{ lists: PublicList[] }>("/api/lists/public") });
 
   const reading = useQuery({ queryKey: ["progress", "reading"], queryFn: () => api<{ books: Book[] }>("/api/progress") });
@@ -283,7 +284,7 @@ export default function Library() {
   });
   const stopSelecting = () => { setSelecting(false); setPicked(new Set()); setNote(""); };
   const newBundle = async () => {
-    const t = prompt("Title for the new bundle (e.g. the name of the whole work)");
+    const t = await askPrompt("Title for the new bundle (e.g. the name of the whole work)");
     if (!t?.trim()) return;
     try { const { id } = await api<{ id: string }>("/api/bundles", { method: "POST", json: { title: t } }); qc.invalidateQueries({ queryKey: ["bundles"] }); nav(`/bundle/${id}?edit=1`); }
     catch (e: any) { setError(e.message); }
@@ -294,7 +295,7 @@ export default function Library() {
     `flex w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-sm ${active ? "bg-sunken font-semibold text-ink" : "text-muted hover:bg-sunken hover:text-ink"}`;
   const chip = (active: boolean) =>
     `shrink-0 rounded-full border px-4 py-2 text-sm sm:px-3 sm:py-1 ${active ? "border-accent bg-accent text-white" : "border-line bg-surface text-ink hover:bg-sunken"}`;
-  const newList = () => { const n = prompt("Name for the new list"); if (n?.trim()) create.mutate(n); };
+  const newList = async () => { const n = await askPrompt("Name for the new list"); if (n?.trim()) create.mutate(n); };
 
   return (
     <div className="lg:grid lg:grid-cols-[13rem_1fr] lg:gap-10">
@@ -326,7 +327,7 @@ export default function Library() {
                     <span className="truncate">{x.name}</span><span className="ml-2 text-xs text-muted">{x.count}</span>
                   </button>
                   <button className="absolute right-1 top-1/2 hidden -translate-y-1/2 rounded bg-sunken px-1.5 text-xs text-muted hover:text-red-700 group-hover:block group-focus-within:block dark:hover:text-red-400" aria-label={`Delete smart collection ${x.name}`} title="Delete (the books are kept)"
-                    onClick={() => confirm(`Delete the smart collection “${x.name}”? The books themselves are kept.`) && dropSmart.mutate(x.id)}>✕</button>
+                    onClick={() => confirmThen(`Delete the smart collection “${x.name}”? The books themselves are kept.`, () => dropSmart.mutate(x.id))}>✕</button>
                 </div>
               ))}
               {smartList.length === 0 && <p className="px-3 text-sm text-muted">Pick some filters, then save the view to keep it here with a live count.</p>}
@@ -455,8 +456,8 @@ export default function Library() {
                 </select>
                 <button className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs hover:bg-sunken" onClick={() => setPeopleOpen(true)}
                   title="Pick the members who can open this list and add books to it">👥 Share with people{current.people ? ` (${current.people})` : ""}</button>
-                <button className="text-sm text-link hover:underline" onClick={() => { const n = prompt("Rename list", current.name); if (n?.trim() && n.trim() !== current.name) rename.mutate(n); }}>Rename</button>
-                <button className="text-sm text-red-700 hover:underline dark:text-red-400" onClick={() => confirm(`Delete the list “${current.name}”? The books themselves are kept.`) && remove.mutate()}>Delete list</button>
+                <button className="text-sm text-link hover:underline" onClick={async () => { const n = await askPrompt("Rename list", current.name); if (n?.trim() && n.trim() !== current.name) rename.mutate(n); }}>Rename</button>
+                <button className="text-sm text-red-700 hover:underline dark:text-red-400" onClick={() => confirmThen(`Delete the list “${current.name}”? The books themselves are kept.`, () => remove.mutate())}>Delete list</button>
               </>
             )}
             {current && !current.mine && (
@@ -568,7 +569,7 @@ export default function Library() {
                   {smartList.map((x) => (
                     <span key={x.id} className="inline-flex items-center">
                       <button className={`${chip(activeSmart?.id === x.id)} ${activeSmart?.id === x.id ? "!rounded-r-none" : ""}`} aria-pressed={activeSmart?.id === x.id} onClick={() => openSmart(x.filters)}>{x.name} ({x.count})</button>
-                      {activeSmart?.id === x.id && <button className="rounded-r-full border border-l-0 border-accent px-3 py-2 text-sm text-red-700 dark:text-red-400" aria-label={`Delete smart collection ${x.name}`} onClick={() => confirm(`Delete the smart collection “${x.name}”? The books themselves are kept.`) && dropSmart.mutate(x.id)}>✕</button>}
+                      {activeSmart?.id === x.id && <button className="rounded-r-full border border-l-0 border-accent px-3 py-2 text-sm text-red-700 dark:text-red-400" aria-label={`Delete smart collection ${x.name}`} onClick={() => confirmThen(`Delete the smart collection “${x.name}”? The books themselves are kept.`, () => dropSmart.mutate(x.id))}>✕</button>}
                     </span>
                   ))}
                   {activeFilters > 0 && !activeSmart && <button className="rounded-full border border-dashed border-accent px-4 py-2 text-sm text-accent" onClick={askSaveSmart} disabled={saveSmart.isPending}>＋ Save these filters</button>}
@@ -644,12 +645,12 @@ export default function Library() {
             <span className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto [&>select]:min-w-0 [&>select]:flex-1 sm:[&>select]:flex-none">
               {shelf.kind === "list" && (current?.mine || current?.canEdit) && (
                 <button className="btn-ghost !py-1.5 text-sm" disabled={!picked.size || dropFromList.isPending}
-                  onClick={() => { if (confirm(`Remove ${picked.size} book${picked.size === 1 ? "" : "s"} from “${current.name}”? The books themselves are kept.`)) dropFromList.mutate(); }}>− Remove from list</button>
+                  onClick={() => confirmThen(`Remove ${picked.size} book${picked.size === 1 ? "" : "s"} from “${current.name}”? The books themselves are kept.`, () => dropFromList.mutate())}>− Remove from list</button>
               )}
               <button className="btn-ghost !py-1.5 text-sm" disabled={!picked.size || markRead.isPending}
-                onClick={() => { if (confirm(`Mark ${picked.size} book${picked.size === 1 ? "" : "s"} as read? Anything you’d put on Want to Read comes off it.`)) markRead.mutate(); }}>✓ Mark as read</button>
+                onClick={() => confirmThen(`Mark ${picked.size} book${picked.size === 1 ? "" : "s"} as read? Anything you’d put on Want to Read comes off it.`, () => markRead.mutate(), { confirmLabel: "Mark as read", danger: false })}>✓ Mark as read</button>
               <button className="btn-ghost !py-1.5 text-sm" disabled={!picked.size || resetMany.isPending}
-                onClick={() => { if (confirm(`Reset your reading progress in ${picked.size} book${picked.size === 1 ? "" : "s"} to 0%? Bookmarks and highlights are kept.`)) resetMany.mutate(); }}>↺ Reset progress</button>
+                onClick={() => confirmThen(`Reset your reading progress in ${picked.size} book${picked.size === 1 ? "" : "s"} to 0%? Bookmarks and highlights are kept.`, () => resetMany.mutate())}>↺ Reset progress</button>
               {canBulk && (
                 <button className="btn-ghost !py-1.5 text-sm" disabled={!picked.size} onClick={() => setBulkEditing(true)}>✎ Edit details…</button>
               )}

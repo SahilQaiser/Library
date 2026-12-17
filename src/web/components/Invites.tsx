@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { confirmThen } from "../lib/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 
@@ -65,7 +66,7 @@ export default function Invites() {
               <span className={`text-xs ${i.status === "open" ? "text-green-700 dark:text-green-400" : "text-muted"}`}>
                 {i.status === "open" ? `open until ${when(i.expiresAt)}` : i.status === "used" ? `used ${when(i.usedAt!)}${i.usedBy ? ` by ${i.usedBy}` : ""}` : "expired"}
               </span>
-              {i.status === "open" && <button className="text-xs text-red-700 hover:underline dark:text-red-400" disabled={revoke.isPending} onClick={() => confirm("Cancel this invite link? It will stop working.") && revoke.mutate(i.id)}>Cancel</button>}
+              {i.status === "open" && <button className="text-xs text-red-700 hover:underline dark:text-red-400" disabled={revoke.isPending} onClick={() => confirmThen("Cancel this invite link? It will stop working.", () => revoke.mutate(i.id), { confirmLabel: "Cancel invite", danger: true })}>Cancel</button>}
             </li>
           ))}
         </ul>

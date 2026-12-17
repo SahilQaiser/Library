@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider } from "./lib/auth";
 import { ApiError } from "./lib/api";
 import App from "./App";
+import { DialogHost } from "./lib/dialog";
 import { replayProgress } from "./lib/offline";
 import { flushOutbox } from "./lib/outbox";
 import { flushReadingTime } from "./lib/readingTime";
@@ -21,6 +22,7 @@ createRoot(document.getElementById("root")!).render(
       <BrowserRouter>
         <AuthProvider>
           <App />
+          <DialogHost />
         </AuthProvider>
       </BrowserRouter>
     </QueryClientProvider>

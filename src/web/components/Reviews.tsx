@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { confirmThen } from "../lib/dialog";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
@@ -32,7 +33,7 @@ export default function Reviews({ bookId }: { bookId: string }) {
             </div>
             {r.review && <p dir="auto" className="mt-1 whitespace-pre-line leading-relaxed">{r.review}</p>}
             {user?.role === "admin" && r.userId && !r.mine && (
-              <button className="mt-1 text-xs text-red-700 hover:underline dark:text-red-400" disabled={hide.isPending} onClick={() => confirm(`Take down ${r.name}'s shared note? It stays private to them.`) && hide.mutate(r.userId!)}>Take down</button>
+              <button className="mt-1 text-xs text-red-700 hover:underline dark:text-red-400" disabled={hide.isPending} onClick={() => confirmThen(`Take down ${r.name}'s shared note? It stays private to them.`, () => hide.mutate(r.userId!), { confirmLabel: "Take down" })}>Take down</button>
             )}
           </li>
         ))}

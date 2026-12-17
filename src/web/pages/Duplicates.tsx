@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { confirmThen } from "../lib/dialog";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -35,10 +36,10 @@ function Group({ copies }: { copies: Copy[] }) {
     const lost = others.reduce((n, o) => n + o.readers, 0);
     const msg = `Keep this ${c.format.toUpperCase()} and delete the other ${others.length === 1 ? "copy" : `${others.length} copies`}?` +
       (lost ? `\n\n${lost} reading ${lost === 1 ? "history" : "histories"}, plus highlights, bookmarks and list entries on the deleted ${others.length === 1 ? "copy" : "copies"}, will be lost.` : "");
-    if (confirm(msg)) drop.mutate(others.map((o) => o.id));
+    confirmThen(msg, () => drop.mutate(others.map((o) => o.id)));
   };
   const remove = (c: Copy) => {
-    if (confirm(`Delete this ${c.format.toUpperCase()} copy of “${c.title}”?${c.readers ? `\n\n${c.readers} ${c.readers === 1 ? "person has" : "people have"} reading progress on it.` : ""}`)) drop.mutate([c.id]);
+    confirmThen(`Delete this ${c.format.toUpperCase()} copy of “${c.title}”?${c.readers ? `\n\n${c.readers} ${c.readers === 1 ? "person has" : "people have"} reading progress on it.` : ""}`, () => drop.mutate([c.id]));
   };
   return (
     <section className="card p-4 sm:p-5">

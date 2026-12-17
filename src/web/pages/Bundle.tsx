@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { confirmThen } from "../lib/dialog";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book } from "../lib/api";
@@ -243,13 +244,13 @@ function BundleEditor({ bundle, volumes, onClose }: { bundle: Detail["bundle"]; 
       <AccessPanel id={bundle.ref} kind="bundle" />
       <div className="max-w-prose text-sm">
         <button className="btn-ghost" disabled={applyVis.isPending || volumes.length === 0}
-          onClick={() => confirm("Give every volume in this bundle the same visibility (and shared-with people) as the bundle itself?") && applyVis.mutate()}>
+          onClick={() => confirmThen("Give every volume in this bundle the same visibility (and shared-with people) as the bundle itself?", () => applyVis.mutate(), { confirmLabel: "Apply to all", danger: false })}>
           Apply this visibility to all volumes
         </button>
         <p className="mt-1 text-xs text-muted">Volumes keep their own visibility otherwise, so a bundle can be open while one volume stays restricted. Save access first, then apply.</p>
       </div>
 
-      <button className="text-sm text-red-700 hover:underline dark:text-red-400" onClick={() => confirm(`Delete the bundle “${bundle.title}”? The books themselves are kept.`) && del.mutate()}>Delete this bundle…</button>
+      <button className="text-sm text-red-700 hover:underline dark:text-red-400" onClick={() => confirmThen(`Delete the bundle “${bundle.title}”? The books themselves are kept.`, () => del.mutate())}>Delete this bundle…</button>
     </section>
   );
 }

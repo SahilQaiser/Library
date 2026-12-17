@@ -88,3 +88,13 @@ a { color: inherit; }
 /* the floating "mark my place" pin in the reader: it bobs gently until you've used it, and shakes if dropped in the wrong place */
 @keyframes place-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
 @keyframes place-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(3px); } }
+
+/* ---- keyboard focus: one clear ring everywhere (unlayered, so it wins over Tailwind's outline-none) ---- */
+:focus-visible { outline: 2px solid var(--c-link); outline-offset: 2px; }
+[tabindex="-1"]:focus { outline: none; } /* containers we focus from code (dialogs, the reader page) */
+.input:focus-visible { outline-offset: 0; }
+
+/* ---- respect "reduce motion": no bobbing, shaking, sliding or smooth scrolling ---- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

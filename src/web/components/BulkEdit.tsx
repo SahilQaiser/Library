@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { confirmThen } from "../lib/dialog";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../lib/api";
 
@@ -40,7 +41,7 @@ export default function BulkEdit({ ids, isAdmin, onClose, onDone }: { ids: strin
     e.preventDefault();
     if (!changes.length) { setErr("Fill in at least one thing to change."); return; }
     setErr("");
-    if (confirm(`Change ${ids.length} book${ids.length === 1 ? "" : "s"}?\n\n• ${changes.join("\n• ")}`)) save.mutate();
+    confirmThen(`Change ${ids.length} book${ids.length === 1 ? "" : "s"}?\n\n• ${changes.join("\n• ")}`, () => save.mutate(), { confirmLabel: "Save changes", danger: false });
   };
   const field = "block space-y-1 text-sm";
 

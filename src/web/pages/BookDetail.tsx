@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { confirmThen } from "../lib/dialog";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book, type BundleLink } from "../lib/api";
@@ -116,7 +117,7 @@ export default function BookDetail() {
               )}
               {pct > 0 && (
                 <button className="text-muted" disabled={reset.isPending} aria-label="Reset progress" title="Reset progress"
-                  onClick={() => { if (confirm(`Reset your reading progress in "${b.title}" to 0%? Your bookmarks and highlights are kept.`)) reset.mutate(); }}>
+                  onClick={() => confirmThen(`Reset your reading progress in "${b.title}" to 0%? Your bookmarks and highlights are kept.`, () => reset.mutate())}>
                   {reset.isPending ? "Resetting…" : pct >= 98 ? "↺ Mark unread" : "↺ Reset"}
                 </button>
               )}
@@ -211,7 +212,7 @@ export default function BookDetail() {
 
           {b.canEdit && (
             <button className="mt-8 text-sm text-red-700 hover:underline dark:text-red-400" disabled={del.isPending}
-              onClick={() => confirm(`Delete “${b.title}” permanently? This removes the file for everyone.`) && del.mutate()}>Delete this book…</button>
+              onClick={() => confirmThen(`Delete “${b.title}” permanently? This removes the file for everyone.`, () => del.mutate())}>Delete this book…</button>
           )}
           </div>
         </div>

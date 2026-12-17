@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { confirmThen, askPrompt } from "../lib/dialog";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -87,9 +88,9 @@ export default function Requests() {
                 {view === "all" && isAdmin ? (
                   <div className="flex flex-wrap items-center gap-2 [&>button]:min-h-10 [&>button]:rounded-md [&>button]:border [&>button]:border-line [&>button]:px-3 [&>button]:text-sm">
                     {r.status !== "added" && <button className="text-link hover:underline" onClick={() => answer.mutate({ id: r.id, status: "added" })}>Mark as added</button>}
-                    {r.status !== "declined" && <button className="text-link hover:underline" onClick={() => { const n = prompt("Add a note for the requester (optional)", r.adminNote ?? ""); if (n !== null) answer.mutate({ id: r.id, status: "declined", adminNote: n }); }}>Can’t add</button>}
+                    {r.status !== "declined" && <button className="text-link hover:underline" onClick={async () => { const n = await askPrompt("Add a note for the requester (optional)", r.adminNote ?? ""); if (n !== null) answer.mutate({ id: r.id, status: "declined", adminNote: n }); }}>Can’t add</button>}
                     {r.status !== "open" && <button className="text-muted hover:underline" onClick={() => answer.mutate({ id: r.id, status: "open" })}>Reopen</button>}
-                    <button className="text-muted hover:underline" onClick={() => { if (confirm("Delete this request?")) withdraw.mutate(r.id); }}>Delete</button>
+                    <button className="text-muted hover:underline" onClick={() => confirmThen("Delete this request?", () => withdraw.mutate(r.id))}>Delete</button>
                   </div>
                 ) : r.status === "open" && (
                   <button className="min-h-10 rounded-md border border-line px-3 text-muted" onClick={() => withdraw.mutate(r.id)}>Withdraw</button>

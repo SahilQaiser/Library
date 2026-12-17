@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { askConfirm } from "../lib/dialog";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { checkPin, getConfig, removeLock, startWatching, unlock, useLocked } from "../lib/appLock";
@@ -47,7 +48,7 @@ export default function AppLock() {
     if (next.length === len) void submit(next);
   };
   const forgot = async () => {
-    if (!confirm("Sign out of this device? The PIN lock is removed and you sign in again with your password. Books saved for offline are removed too.")) return;
+    if (!(await askConfirm("Sign out of this device? The PIN lock is removed and you sign in again with your password. Books saved for offline are removed too.", { confirmLabel: "Sign out", danger: true }))) return;
     removeLock(user.id);
     await logout();
     nav("/login");
