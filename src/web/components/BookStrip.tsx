@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import type { Book } from "../lib/api";
 import Cover from "./Cover";
+import ScrollRow from "./ScrollRow";
 
 /** A sideways row of covers with a heading, for the Home page. Scrolls with touch, mouse wheel or keyboard; the scrollbar stays out of the way. */
 export default function BookStrip({ title, books, to, toLabel = "See all", badge, action }: { title: string; books: Book[]; to?: string; toLabel?: string; badge?: string; action?: React.ReactNode }) {
@@ -14,7 +15,7 @@ export default function BookStrip({ title, books, to, toLabel = "See all", badge
           {to && <Link to={to} className="text-link hover:underline">{toLabel}</Link>}
         </span>
       </div>
-      <div className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 pb-1 sm:mx-0 sm:px-0">
+      <ScrollRow>
         {books.map((b) => (
           <Link key={b.id} to={`/book/${b.id}`} className="block w-24 shrink-0 sm:w-28" title={b.title}>
             <div className="relative">
@@ -24,7 +25,7 @@ export default function BookStrip({ title, books, to, toLabel = "See all", badge
             <div className="mt-1.5 line-clamp-2 text-xs font-medium leading-snug" dir="auto">{b.title}</div>
           </Link>
         ))}
-      </div>
+      </ScrollRow>
     </section>
   );
 }

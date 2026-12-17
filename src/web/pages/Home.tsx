@@ -14,6 +14,7 @@ import { HL_COLORS, type Highlight } from "../lib/highlights";
 import { Ring } from "./Stats";
 import BookCard from "../components/BookCard";
 import BookStrip from "../components/BookStrip";
+import ScrollRow from "../components/ScrollRow";
 import Cover from "../components/Cover";
 import type { Book } from "../lib/api";
 
@@ -33,7 +34,7 @@ function Streak() {
   const mins = Math.floor((secs.get(keyOf(today)) ?? 0) / 60);
   return (
     <div className="card p-5">
-      <h2 className="text-sm font-semibold text-muted">Reading streak</h2>
+      <h2 className="text-sm font-bold text-ink">Reading streak</h2>
       <p className="mt-2 font-serif text-4xl font-bold">{cur} <span className="text-lg font-semibold text-muted">day{cur === 1 ? "" : "s"}</span></p>
       <p className="mt-1 text-sm text-muted">
         {cur === 0 ? "Read for a minute today to start one." : active(today) ? "You’ve read today. Nice." : "Read for a minute today to keep it going."}
@@ -42,7 +43,7 @@ function Streak() {
       <div className="mt-4 flex gap-2" role="img" aria-label={`Last 7 days: ${week.filter(active).length} days read`}>
         {week.map((dt) => (
           <div key={keyOf(dt)} className="flex flex-col items-center gap-1">
-            <span className={`h-4 w-4 rounded-full ${active(dt) ? "bg-accent" : "bg-sunken"}`} />
+            <span className={`h-4 w-4 rounded-full ${active(dt) ? "bg-accent" : "border-2 border-muted/50 bg-transparent"}`} />
             <span className="text-xs text-muted">{dt.toLocaleDateString(undefined, { weekday: "narrow" })}</span>
           </div>
         ))}
@@ -70,8 +71,8 @@ function GoalRing() {
   return (
     <div className="card p-5">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-muted">Your {year} goal</h2>
-        {!goal.isLoading && <Link to="/stats" className="text-sm text-link hover:underline">{g?.books || g?.dailyMinutes ? "Change" : "Set a goal"}</Link>}
+        <h2 className="text-sm font-bold text-ink">Your {year} goal</h2>
+        {!goal.isLoading && <Link to="/stats?goal=1" className="text-sm text-link hover:underline">{g?.books || g?.dailyMinutes ? "Change" : "Set a goal"}</Link>}
       </div>
       {(goal.isLoading || stats.isLoading) && <div className="mt-3"><BlockSkeleton className="h-16 !border-0" /></div>}
       {(goal.isError || stats.isError) && <p role="alert" className="mt-3 text-sm text-muted">Couldn’t load your goal. Check your connection.</p>}
@@ -149,7 +150,7 @@ function MonthlyChallenge() {
   const loading = stats.isLoading || (c.id === "book" && finishedQ.isLoading), failed = stats.isError || (c.id === "book" && finishedQ.isError);
   return (
     <div className="card p-5">
-      <h2 className="text-sm font-semibold text-muted">{now.toLocaleDateString(undefined, { month: "long" })} challenge</h2>
+      <h2 className="text-sm font-bold text-ink">{now.toLocaleDateString(undefined, { month: "long" })} challenge</h2>
       <p className="mt-2 font-serif text-xl font-bold">{c.title}</p>
       {loading && <div className="mt-3"><BlockSkeleton className="h-16 !border-0" /></div>}
       {failed && <p role="alert" className="mt-3 text-sm text-muted">Couldn’t load your progress. Check your connection.</p>}
@@ -178,13 +179,13 @@ function ChallengeHistory() {
   return (
     <div className="card p-5 sm:col-span-2">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-sm font-semibold text-muted">Past challenges</h2>
+        <h2 className="text-sm font-bold text-ink">Past challenges</h2>
         <span className="text-xs text-muted">{won} of {rows.length} completed</span>
       </div>
       <ul className="mt-3 divide-y divide-line">
         {rows.map((r) => (
           <li key={r.key} className="flex items-center gap-3 py-2 text-sm">
-            <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${r.done ? "bg-[var(--viz-good,#2f9e5b)] text-white" : "bg-sunken text-muted"}`} aria-hidden>{r.done ? "✓" : "–"}</span>
+            <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${r.done ? "bg-accent text-on-accent" : "bg-sunken text-muted"}`} aria-hidden>{r.done ? "✓" : "–"}</span>
             <span className="w-20 shrink-0 font-medium">{r.month}</span>
             <span className="min-w-0 flex-1 truncate text-muted">{r.title}</span>
             <span className="shrink-0 tabular-nums text-xs text-muted">{r.done ? "Completed" : r.text}</span>
@@ -224,9 +225,9 @@ function ReadingNow() {
             <h2 className="font-serif text-lg font-bold">Also reading</h2>
             <Link to="/books?status=reading" className="text-sm text-link hover:underline">See all</Link>
           </div>
-          <div className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:px-0">
+          <ScrollRow>
             {others.map((b) => <div key={b.id} className="w-32 shrink-0 sm:w-36"><BookCard book={b} /></div>)}
-          </div>
+          </ScrollRow>
         </section>
       )}
     </>
@@ -262,12 +263,12 @@ function AchievementsCard() {
   return (
     <Link to="/achievements" className="card block p-5 transition hover:bg-sunken sm:col-span-2">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-muted">Achievements</h2>
+        <h2 className="text-sm font-bold text-ink">Achievements</h2>
         <span className="text-sm text-link">View all →</span>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2">
         <p className="font-serif text-xl font-bold">{earned} <span className="text-base font-semibold text-muted">of {total} earned</span></p>
-        <div className="flex flex-wrap gap-1.5 text-xl" aria-hidden>{list.map((a) => <span key={a.id} className={a.earned ? "" : "opacity-25 grayscale"}>{a.icon}</span>)}</div>
+        <div className="flex flex-wrap gap-1.5 text-xl" aria-hidden>{list.map((a) => <span key={a.id} className={a.earned ? "rounded-full bg-sunken px-1 ring-2 ring-accent" : "opacity-25 grayscale"}>{a.icon}</span>)}</div>
       </div>
       {close && <p className="mt-2 text-xs text-muted">Next up: {close.hint(close.next!)} ({Math.floor(close.value).toLocaleString()} so far).</p>}
     </Link>
@@ -276,19 +277,21 @@ function AchievementsCard() {
 
 function Discover() {
   const q = useQuery({ queryKey: ["discover"], queryFn: () => api<{ books: Book[] }>("/api/books/discover"), staleTime: 5 * 60_000 });
+  const [shuffled, setShuffled] = useState(false);
   const books = q.data?.books ?? [];
   if (q.isSuccess && !books.length) return null; // nothing unread left: no strip
   return (
     <section aria-label="Discover something new">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h2 className="font-serif text-lg font-bold">Discover something new</h2>
-        <button className="text-sm text-link hover:underline disabled:opacity-50" disabled={q.isFetching} onClick={() => void q.refetch()}>{q.isFetching ? "Shuffling…" : "Shuffle"}</button>
+        <button className="text-sm text-link hover:underline disabled:opacity-50" disabled={q.isFetching} onClick={() => { setShuffled(true); void q.refetch(); }}>{q.isFetching ? "Shuffling…" : "Shuffle"}</button>
+        <span role="status" className="sr-only">{shuffled && !q.isFetching ? `Showing ${books.length} new suggestions` : ""}</span>
       </div>
       {q.isLoading && <CoverGridSkeleton count={5} className="grid grid-cols-3 gap-4 sm:grid-cols-5" />}
       {q.isError && <p role="alert" className="text-sm text-muted">Couldn’t load suggestions. Check your connection.</p>}
-      <div className="-mx-5 flex gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:px-0">
+      <ScrollRow>
         {books.map((b) => <div key={b.id} className="w-32 shrink-0 sm:w-36"><BookCard book={b} /></div>)}
-      </div>
+      </ScrollRow>
     </section>
   );
 }
@@ -302,7 +305,7 @@ function Welcome() {
       <p className="mt-1 max-w-prose text-sm text-muted">Your streak, goals and reading stats will appear here once you have read for a few minutes. Pick a book to begin.</p>
       <div className="mt-4 flex flex-wrap gap-2">
         <Link to="/books" className="btn">Browse books</Link>
-        <Link to="/stats" className="btn-ghost">Set a reading goal</Link>
+        <Link to="/stats?goal=1" className="btn-ghost">Set a reading goal</Link>
         <Link to="/requests" className="btn-ghost">Request a book</Link>
       </div>
     </section>

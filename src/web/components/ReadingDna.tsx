@@ -13,7 +13,7 @@ export default function ReadingDna({ wide = true }: { wide?: boolean }) {
   const books = q.data.books.filter((b) => b.seconds >= 300); // a few minutes in: counts as a book you've read
   const intro = (msg: string) => (
     <div className={`card p-5 ${span}`}>
-      <h2 className="text-sm font-semibold text-muted">Reading DNA</h2>
+      <h2 className="text-sm font-bold text-ink">Reading DNA</h2>
       <p className="mt-2 text-sm text-muted">{msg}</p>
     </div>
   );
@@ -39,7 +39,7 @@ export default function ReadingDna({ wide = true }: { wide?: boolean }) {
   ];
   return (
     <div className={`card p-5 ${span}`}>
-      <h2 className="text-sm font-semibold text-muted">Reading DNA</h2>
+      <h2 className="text-sm font-bold text-ink">Reading DNA</h2>
       <p className="mt-2 font-serif text-xl font-bold">{title}</p>
       <div className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
         {rows.map((r) => (

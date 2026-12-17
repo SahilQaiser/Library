@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { RowsSkeleton } from "../components/Skeleton";
 import { confirmThen } from "../lib/dialog";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { flushReadingTime } from "../lib/readingTime";
@@ -72,6 +72,15 @@ function GoalCard({ year, finished, todaySeconds, last7 }: { year: number; finis
   });
   const g = q.data;
   const open = () => { setBooks(g?.books ? String(g.books) : ""); setMins(g?.dailyMinutes ? String(g.dailyMinutes) : ""); setErr(""); setEditing(true); };
+  // "Set a goal" on the Home page lands here with the editor already open
+  const [params, setParams] = useSearchParams();
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!params.get("goal") || !q.data) return;
+    open();
+    setParams((p) => { const n = new URLSearchParams(p); n.delete("goal"); return n; }, { replace: true });
+    window.setTimeout(() => { card.current?.scrollIntoView({ block: "center" }); card.current?.querySelector("input")?.focus(); }, 50);
+  }, [params, q.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const num = (v: string) => (v.trim() === "" ? null : Number(v));
 
   const start = new Date(year, 0, 1).getTime(), end = new Date(year + 1, 0, 1).getTime();
@@ -85,7 +94,7 @@ function GoalCard({ year, finished, todaySeconds, last7 }: { year: number; finis
   const met = dailyGoal ? last7.filter((s) => s >= dailyGoal).length : 0;
 
   return (
-    <section className="card p-4" aria-label="Reading goal">
+    <section ref={card} className="card p-4" aria-label="Reading goal">
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-serif text-lg font-bold">Your {year} goal</h2>
         {!editing && !q.isLoading && <button className="text-sm text-link hover:underline" onClick={open}>{g?.books || g?.dailyMinutes ? "Change" : "Set a goal"}</button>}
