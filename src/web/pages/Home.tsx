@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { BlockSkeleton, RowsSkeleton, CoverGridSkeleton } from "../components/Skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { flushReadingTime } from "../lib/readingTime";
 import { MIN_ACTIVE, addDays, bestStreak, currentStreak, keyOf, useStats, type Stats } from "../lib/useStats";
 import { achievements, earnedTiers, totalTiers } from "../lib/achievements";
@@ -170,7 +171,8 @@ const HISTORY_MONTHS = 6;
 /** How the last few months' challenges went. Worked out from your reading each time, so nothing is stored. */
 function ChallengeHistory() {
   const { rows: all, hasReading } = useChallengeMonths(HISTORY_MONTHS);
-  if (!all || !hasReading) return null; // a side card: stay quiet rather than show half a history, or when there's nothing to look back on
+  if (!all) return <BlockSkeleton className="h-44" wrap="sm:col-span-2" />; // hold its place so the cards below don't jump
+  if (!hasReading) return null; // a side card: stay quiet rather than show half a history, or when there's nothing to look back on
   const rows = all.filter((r) => !r.current);
   const won = rows.filter((r) => r.done).length;
   return (
@@ -291,6 +293,53 @@ function Discover() {
   );
 }
 
+/** Welcome for a new account, until there is some reading to show. */
+function Welcome() {
+  const { user } = useAuth();
+  return (
+    <section aria-labelledby="welcome-h" className="card p-5 sm:col-span-2">
+      <h2 id="welcome-h" className="font-serif text-xl font-bold">Welcome{user?.name ? `, ${user.name}` : ""}</h2>
+      <p className="mt-1 max-w-prose text-sm text-muted">Your streak, goals and reading stats will appear here once you have read for a few minutes. Pick a book to begin.</p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Link to="/books" className="btn">Browse books</Link>
+        <Link to="/stats" className="btn-ghost">Set a reading goal</Link>
+        <Link to="/requests" className="btn-ghost">Request a book</Link>
+      </div>
+    </section>
+  );
+}
+
+/** The reading cards. They all rest on one stats request, so they appear together (no cards popping in and shoving the rest down), or give one calm message if it fails. */
+function ReadingStats() {
+  const stats = useStats();
+  if (stats.isLoading) return <div className="grid grid-cols-1 gap-5 sm:grid-cols-2"><BlockSkeleton className="h-40" /><BlockSkeleton className="h-40" /><BlockSkeleton className="h-52" wrap="sm:col-span-2" /></div>;
+  if (stats.isError || !stats.data) {
+    return (
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+        <div role="alert" className="card flex flex-wrap items-center justify-between gap-3 p-5 sm:col-span-2">
+          <p className="text-sm text-muted">Couldn’t load your reading stats. Check your connection.</p>
+          <button className="btn-ghost" onClick={() => void stats.refetch()}>Try again</button>
+        </div>
+        <HighlightOfTheDay />
+      </div>
+    );
+  }
+  const hasReading = stats.data.totalSeconds >= MIN_ACTIVE || stats.data.finished.total > 0;
+  if (!hasReading) return <div className="grid grid-cols-1 gap-5 sm:grid-cols-2"><Welcome /></div>;
+  return (
+    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+        <Streak />
+        <GoalRing />
+        <HomeCalendar />
+        <HighlightOfTheDay />
+        <MonthlyChallenge />
+        <ChallengeHistory />
+        <AchievementsCard />
+        <ReadingDna />
+    </div>
+  );
+}
+
 /** A small home page: your reading streak, reading goal, a highlight for the day, a monthly challenge, reading DNA and books to discover. */
 export default function Home() {
   return (
@@ -308,16 +357,7 @@ export default function Home() {
         </span>
         <span className="text-2xl transition group-hover:translate-x-1" aria-hidden>→</span>
       </Link>
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-        <Streak />
-        <GoalRing />
-        <HomeCalendar />
-        <HighlightOfTheDay />
-        <MonthlyChallenge />
-        <ChallengeHistory />
-        <AchievementsCard />
-        <ReadingDna />
-      </div>
+      <ReadingStats />
     </div>
   );
 }

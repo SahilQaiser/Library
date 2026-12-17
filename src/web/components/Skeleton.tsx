@@ -38,8 +38,8 @@ export function RowsSkeleton({ rows = 5, cover = false, card = true }: { rows?: 
 }
 
 /** One card-sized block (a stats tile, a panel). */
-export function BlockSkeleton({ className = "h-28" }: { className?: string }) {
-  return <Status><div className={`card ${bar} ${className}`} /></Status>;
+export function BlockSkeleton({ className = "h-28", wrap = "" }: { className?: string; wrap?: string }) {
+  return <Status className={wrap}><div className={`card ${bar} ${className}`} /></Status>;
 }
 
 /** A page of text: a heading and a few lines (a book page, a report). */

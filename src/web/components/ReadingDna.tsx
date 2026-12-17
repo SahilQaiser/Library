@@ -1,3 +1,4 @@
+import { BlockSkeleton } from "./Skeleton";
 import { MIN_ACTIVE, addDays, keyOf, useStats } from "../lib/useStats";
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
@@ -6,7 +7,7 @@ const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 export default function ReadingDna({ wide = true }: { wide?: boolean }) {
   const span = wide ? "sm:col-span-2" : ""; // wide: spans both columns of the Home grid
   const q = useStats();
-  if (q.isLoading) return <div className={`card p-5 text-muted ${span}`}>Loading…</div>;
+  if (q.isLoading) return <BlockSkeleton className="h-44" wrap={span} />;
   if (q.isError || !q.data) return <div className={`card p-5 text-sm text-muted ${span}`} role="alert">Couldn’t load your reading DNA. Check your connection.</div>;
   const active = q.data.days.filter((d) => d.seconds >= MIN_ACTIVE);
   const books = q.data.books.filter((b) => b.seconds >= 300); // a few minutes in: counts as a book you've read
