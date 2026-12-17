@@ -6,6 +6,7 @@ import { useState } from "react";
 import { api } from "../lib/api";
 import { ago, deviceLabel, placeLabel } from "../lib/device";
 
+interface Ev { kind: "signin" | "failed"; thisDevice: boolean; userAgent: string | null; country: string | null; city: string | null; at: number }
 interface Sess { id: string; current: boolean; name: string | null; userAgent: string | null; country: string | null; city: string | null; createdAt: number; lastSeenAt: number }
 
 const STALE_DAYS = 30; // a sign-in nobody has used for this long is worth a second look
@@ -20,6 +21,8 @@ const focusSoon = (id: string) => window.setTimeout(() => document.getElementByI
 export default function Sessions() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["sessions"], queryFn: () => api<{ sessions: Sess[] }>("/api/auth/sessions") });
+  const act = useQuery({ queryKey: ["activity"], queryFn: () => api<{ events: Ev[] }>("/api/auth/activity"), retry: false });
+  const [allEvents, setAllEvents] = useState(false);
   const [ok, setOk] = useState("");
   const [err, setErr] = useState("");
   const [renameErr, setRenameErr] = useState("");
@@ -71,7 +74,7 @@ export default function Sessions() {
       {err && <p id="sessions-msg-err" tabIndex={-1} role="alert" className="rounded-lg bg-red-500/10 p-3 text-sm text-red-800 outline-none dark:text-red-300">{err}</p>}
       {q.isLoading && <RowsSkeleton cover={false} />}
       {q.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load your devices. Check your connection. <button className="ml-2 underline" onClick={() => void q.refetch()}>Try again</button></p>}
-      <ul className="space-y-3">
+      <ul className="space-y-3" aria-label="Signed-in devices">
         {list.map((s) => (
           <li key={s.id} className="card flex flex-wrap items-start justify-between gap-3 p-4">
             <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-sunken text-muted" aria-hidden>
@@ -103,6 +106,37 @@ export default function Sessions() {
           </li>
         ))}
       </ul>
+      <section aria-labelledby="activity-h" className="pt-2">
+        <h2 id="activity-h" className="border-b border-line pb-2 font-serif text-lg font-bold">Recent security activity</h2>
+        <p className="mt-2 text-sm text-muted">Sign-ins and wrong-password attempts on your account, for the last 90 days.</p>
+        {act.isLoading && <p className="mt-3 text-sm text-muted">Loading…</p>}
+        {act.isError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">Couldn’t load this. <button className="ml-2 underline" onClick={() => void act.refetch()}>Try again</button></p>}
+        {act.data && act.data.events.length === 0 && <p className="card mt-3 px-4 py-6 text-center text-sm text-muted">Nothing to report. No sign-ins or wrong-password attempts are recorded.</p>}
+        {act.data && act.data.events.length > 0 && (() => {
+          const events = act.data.events;
+          const week = Date.now() / 1000 - 7 * 86400;
+          const failedWeek = events.filter((e) => e.kind === "failed" && e.at >= week).length;
+          const shown = allEvents ? events : events.slice(0, 6);
+          return (
+            <>
+              {failedWeek > 0 && <p className="mt-3 rounded-lg bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200"><strong>{failedWeek} wrong-password attempt{failedWeek === 1 ? "" : "s"}</strong> in the last 7 days. If that wasn’t you, <Link to="/change-password" className="underline">change your password</Link>.</p>}
+              <ul className="card mt-3 divide-y divide-line overflow-hidden">
+                {shown.map((e, i) => (
+                  <li key={i} className="flex items-start gap-3 px-4 py-3">
+                    <span aria-hidden className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${e.kind === "failed" ? "bg-amber-500/20 text-amber-800 dark:text-amber-300" : "bg-accent/15 text-accent"}`}>{e.kind === "failed" ? "!" : "✓"}</span>
+                    <div className="min-w-0 flex-1 text-sm">
+                      <div className="font-medium">{e.kind === "failed" ? "Wrong password attempt" : "Signed in"}{e.thisDevice && <span className="ml-2 rounded-full bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent">This device</span>}</div>
+                      <div className="text-muted">{deviceLabel(e.userAgent)} · {placeLabel(e.country, e.city)}</div>
+                    </div>
+                    <time className="shrink-0 text-xs text-muted" dateTime={new Date(e.at * 1000).toISOString()}>{ago(e.at)}</time>
+                  </li>
+                ))}
+              </ul>
+              {events.length > 6 && <button className="btn-ghost mt-3 w-full" aria-expanded={allEvents} onClick={() => setAllEvents(!allEvents)}>{allEvents ? "Show fewer" : `Show all ${events.length}`}</button>}
+            </>
+          );
+        })()}
+      </section>
     </div>
   );
 }

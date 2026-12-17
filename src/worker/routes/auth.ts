@@ -131,6 +131,16 @@ auth.post("/sessions/revoke-others", requireAuth, async (c) => {
   return c.json({ ok: true, signedOut: r.meta.changes ?? 0 });
 });
 
+/** The last 90 days of sign-ins and wrong-password attempts on my account (the log is cleaned after 90 days). */
+auth.get("/activity", requireAuth, async (c) => {
+  const { results } = await c.env.DB.prepare(
+    "SELECT kind, session_hash, user_agent, country, city, created_at FROM security_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 30",
+  ).bind(c.get("user").id).all<any>();
+  return c.json({
+    events: results.map((r) => ({ kind: r.kind, thisDevice: !!r.session_hash && r.session_hash === c.get("sessionHash"), userAgent: r.user_agent, country: r.country, city: r.city, at: r.created_at })),
+  });
+});
+
 /** Sign-ins on other devices, and wrong-password attempts, since this device last looked. */
 auth.get("/alerts", requireAuth, async (c) => {
   const s = await c.env.DB.prepare("SELECT created_at, alerts_seen_at FROM sessions WHERE token_hash = ?").bind(c.get("sessionHash")).first<{ created_at: number; alerts_seen_at: number }>();
