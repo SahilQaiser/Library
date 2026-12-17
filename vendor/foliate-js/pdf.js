@@ -195,6 +195,8 @@ export const makePDF = async (file, { split = false, rightFirst = false, trim = 
         range: transport,
         cMapUrl: pdfjsPath('cmaps/'),
         standardFontDataUrl: pdfjsPath('standard_fonts/'),
+        // the decoders for JPEG 2000, JBIG2 and ICC colour profiles: without them most scanned PDFs draw as blank white pages
+        wasmUrl: pdfjsPath('wasm/'),
         isEvalSupported: false,
     }).promise
 

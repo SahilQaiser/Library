@@ -29,6 +29,8 @@ export default defineConfig({
         // fonts + character maps: needed by PDFs that don't embed their fonts (and CJK text)
         { src: "vendor/foliate-js/vendor/pdfjs/cmaps/*", dest: "assets/vendor/pdfjs/cmaps", rename: { stripBase: true } },
         { src: "vendor/foliate-js/vendor/pdfjs/standard_fonts/*", dest: "assets/vendor/pdfjs/standard_fonts", rename: { stripBase: true } },
+        // image decoders (JPEG 2000, JBIG2, colour profiles) that scanned PDFs rely on
+        { src: "vendor/foliate-js/vendor/pdfjs/wasm/*", dest: "assets/vendor/pdfjs/wasm", rename: { stripBase: true } },
       ],
     }),
   ],
