@@ -8,17 +8,18 @@ export default function OfflineButton({ book }: { book: Book }) {
   const [busy, setBusy] = useState(false);
   const [pct, setPct] = useState(0);
   const [err, setErr] = useState("");
+  const [said, setSaid] = useState(""); // announced to screen readers
   if (!offlineSupported()) return null;
   const isSaved = saved.ids.has(book.id);
   const size = book.sizeBytes >= 1048576 ? `${(book.sizeBytes / 1048576).toFixed(book.sizeBytes < 10485760 ? 1 : 0)} MB` : `${Math.max(1, Math.round(book.sizeBytes / 1024))} KB`;
 
   async function save() {
     setBusy(true); setErr(""); setPct(0);
-    try { await saveBook(book, setPct); await saved.refresh(); }
+    try { await saveBook(book, setPct); await saved.refresh(); setSaid("Saved for offline reading"); }
     catch (e: any) { setErr(e.message || "Couldn't save the book"); }
     finally { setBusy(false); }
   }
-  async function remove() { await removeBook(book.id); await saved.refresh(); }
+  async function remove() { await removeBook(book.id); await saved.refresh(); setSaid("Removed from offline"); }
 
   return (
     <div>
@@ -33,6 +34,7 @@ export default function OfflineButton({ book }: { book: Book }) {
           <span className="relative">{busy ? `Saving… ${Math.round(pct * 100)}%` : `⤓ Save for offline · ${size}`}</span>
         </button>
       )}
+      <p role="status" className="sr-only">{said}</p>
       {err && <p role="alert" className="mt-1 text-sm text-red-700 dark:text-red-400">{err}</p>}
     </div>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePageTitle } from "../lib/pageTitle";
 import { StatusIcon } from "../components/StatusIcon";
 import { PageSkeleton } from "../components/Skeleton";
@@ -30,6 +30,10 @@ export default function BookDetail() {
   const [more, setMore] = useState(false);
   const [editing, setEditing] = useState(false);
   const [err, setErr] = useState("");
+  const [note, setNoteText] = useState(""); // a short confirmation, shown and announced, then cleared
+  const noteTimer = useRef<number | undefined>(undefined);
+  const say = (m: string) => { setNoteText(m); window.clearTimeout(noteTimer.current); noteTimer.current = window.setTimeout(() => setNoteText(""), 4000); };
+  useEffect(() => () => window.clearTimeout(noteTimer.current), []);
   // moving to another book (e.g. "Next volume") re-uses this screen: start it fresh
   useEffect(() => { setEditing(false); setMore(false); setErr(""); }, [id]);
   const [params] = useSearchParams();
@@ -44,19 +48,19 @@ export default function BookDetail() {
   const refreshLists = () => { qc.invalidateQueries({ queryKey: ["lists"] }); qc.invalidateQueries({ queryKey: ["listBooks"] }); };
 
   const toggleWant = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (_adding: boolean) => {
       if (want) return api(`/api/lists/${want.id}/books/${id}`, { method: want.has ? "DELETE" : "PUT" });
       const { id: listId } = await api<{ id: string }>("/api/lists", { method: "POST", json: { name: WANT } });
       return api(`/api/lists/${listId}/books/${id}`, { method: "PUT" });
     },
-    onSuccess: () => { setErr(""); refreshLists(); },
+    onSuccess: (_d, adding) => { setErr(""); refreshLists(); say(adding ? "Added to Want to Read" : "Removed from Want to Read"); },
     onError: (e: any) => setErr(e.message || "Couldn't update your list. Please try again."),
   });
   const reset = useMutation({
     mutationFn: () => api(`/api/progress/${id}`, { method: "DELETE" }),
     onSuccess: () => {
       forgetQueuedProgress(id!);
-      setErr("");
+      setErr(""); say("Progress reset");
       for (const k of ["progress", "bundles", "bundle", "books"]) qc.invalidateQueries({ queryKey: [k] });
     },
     onError: (e: any) => setErr(e.message || "Couldn't reset your progress. Please try again."),
@@ -64,19 +68,19 @@ export default function BookDetail() {
   const markRead = useMutation({
     mutationFn: () => api("/api/progress/mark-read", { method: "POST", json: { bookIds: [id] } }),
     onSuccess: () => {
-      setErr("");
+      setErr(""); say("Marked as read");
       for (const k of ["progress", "bundles", "bundle", "books", "lists", "listBooks", "stats"]) qc.invalidateQueries({ queryKey: [k] });
     },
     onError: (e: any) => setErr(e.message || "Couldn't mark it as read. Please try again."),
   });
   const approve = useMutation({
     mutationFn: () => api("/api/admin/approvals/approve", { method: "POST", json: { bookIds: [id] } }),
-    onSuccess: () => { for (const k of ["book", "books", "approvals", "approvals-count"]) qc.invalidateQueries({ queryKey: [k] }); },
+    onSuccess: () => { say("Approved"); for (const k of ["book", "books", "approvals", "approvals-count"]) qc.invalidateQueries({ queryKey: [k] }); },
     onError: (e: any) => setErr(e.message || "Couldn't approve it. Please try again."),
   });
   const recommend = useMutation({
     mutationFn: (on: boolean) => api(`/api/books/${id}/recommended`, { method: "PUT", json: { on } }),
-    onSuccess: () => { for (const k of ["book", "books"]) qc.invalidateQueries({ queryKey: [k] }); },
+    onSuccess: (_d, on) => { say(on ? "Recommended to everyone" : "No longer recommended"); for (const k of ["book", "books"]) qc.invalidateQueries({ queryKey: [k] }); },
     onError: (e: any) => setErr(e.message || "Couldn't change that. Please try again."),
   });
   const del = useMutation({
@@ -123,7 +127,7 @@ export default function BookDetail() {
             <Link to={`/read/${b.id}${rq}`} className="btn w-full !py-3 text-base sm:!py-2.5">{pct > 0 ? `Continue reading · ${pct}%` : "Read now"}</Link>
             <div className="grid grid-cols-2 gap-3 sm:block sm:space-y-3 [&_.btn-ghost]:w-full">
               <button className={`w-full rounded-md border px-3 py-3 font-medium transition sm:py-2 ${want?.has ? "border-accent bg-accent/10 text-accent" : "border-line bg-surface hover:bg-sunken"}`}
-                disabled={toggleWant.isPending} onClick={() => toggleWant.mutate()}>
+                aria-pressed={!!want?.has} disabled={toggleWant.isPending} onClick={() => toggleWant.mutate(!want?.has)}>
                 {want?.has ? "✓ Want to Read" : "Want to Read"}
               </button>
               <div className="[&>div]:w-full">
@@ -147,6 +151,7 @@ export default function BookDetail() {
               <a href={`https://www.goodreads.com/search?q=${encodeURIComponent([b.title, b.authors[0]].filter(Boolean).join(" "))}`} target="_blank" rel="noopener noreferrer" className="text-link">Goodreads<span className="sm:hidden">&nbsp;↗</span></a>
               <a href={`/files/${b.id}?download=1`} className="text-link">⤓ Download</a>
             </div>
+            <p role="status" className={note ? "text-sm text-muted" : "sr-only"}>{note}</p>
             {err && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{err}</p>}
           </div>
         </div>
@@ -174,7 +179,7 @@ export default function BookDetail() {
 
           {pct > 0 && (
             <div className="mt-4 flex max-w-sm items-center gap-3">
-              <div className="h-1.5 flex-1 overflow-hidden rounded bg-line"><div className="h-1.5 bg-accent" style={{ width: `${pct}%` }} /></div>
+              <div className="h-1.5 flex-1 overflow-hidden rounded bg-line" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Reading progress"><div className="h-1.5 bg-accent" style={{ width: `${pct}%` }} /></div>
               <span className="text-sm tabular-nums text-muted">{pct}% read</span>
             </div>
           )}
@@ -199,7 +204,7 @@ export default function BookDetail() {
           {desc && (
             <div className="mt-6 max-w-prose">
               <p className={`whitespace-pre-line leading-relaxed ${long && !more ? "line-clamp-6" : ""}`}>{desc}</p>
-              {long && <button className="mt-1 text-sm text-link hover:underline" onClick={() => setMore((v) => !v)}>{more ? "Show less" : "…more"}</button>}
+              {long && <button className="mt-1 text-sm text-link hover:underline" aria-expanded={more} onClick={() => setMore((v) => !v)}>{more ? "Show less" : "…more"}</button>}
             </div>
           )}
 
