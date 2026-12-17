@@ -233,6 +233,13 @@ export default function Library() {
     const stars = (i: Item) => (i.type === "book" ? i.book.myRating ?? 0 : 0);
     items = [...items].sort((a, b) => shelfSort === "added" ? added(b) - added(a) : shelfSort === "rating" ? stars(b) - stars(a) || name(a).localeCompare(name(b)) : name(a).localeCompare(name(b)));
   }
+  // Title A–Z: one order everywhere (leading "The/A/An" ignored), so "jump to letter" lands where the list really starts that letter
+  const titleSorted = shelf.kind === "all" ? sort === "title" : shelfSort === "title";
+  const titleOf = (i: Item) => sortName(i.type === "book" ? i.book.title : i.entry.title);
+  if (shelf.kind === "all" && sort === "title" && items) items = [...items].sort((a, b) => titleOf(a).localeCompare(titleOf(b)));
+  const letterOf = (i: Item) => { const c = titleOf(i).normalize("NFD").replace(/\p{M}/gu, "").charAt(0); return /\p{L}/u.test(c) ? c.toUpperCase() : "#"; };
+  const firstIndexOf = new Map<string, number>(); // letter -> where it first appears, in list order
+  if (titleSorted && items) items.forEach((i, n) => { const l = letterOf(i); if (!firstIndexOf.has(l)) firstIndexOf.set(l, n); });
   const loading = source.isLoading || (wantMode && lists.isLoading) || (shelf.kind === "all" && group && bundlesQ.isLoading);
   // a failed request is not an empty library: say so, and let the user retry
   const failedLoad = !loading && source.isError && !items?.length && !(shelf.kind === "list" && one.isError);
@@ -243,6 +250,7 @@ export default function Library() {
   const pages = Math.max(1, Math.ceil((items?.length ?? 0) / PAGE));
   const page = Math.min(Math.max(Math.floor(Number(params.get("page"))) || 1, 1), pages);
   const shown = items && items.length > PAGE ? items.slice((page - 1) * PAGE, page * PAGE) : items;
+  const lettersHere = new Set((shown ?? []).map(letterOf));
   const goPage = (n: number) => {
     const next = new URLSearchParams(params);
     if (n <= 1) next.delete("page"); else next.set("page", String(n));
@@ -518,6 +526,15 @@ export default function Library() {
 
           {shelf.kind === "all" && !q && (all.data?.books.length ?? 0) >= 1000 && <p className="mb-4 text-sm text-muted">Showing the first 1,000 books. Use search to find the others.</p>}
           {q && !loading && !!items?.length && <p className="mb-4 text-sm text-muted">Books matching “{q}”. <button type="button" className="text-link hover:underline" onClick={() => openSearchAll(q)}>Search notes, lists and pages too</button></p>}
+          {!loading && titleSorted && pages > 1 && firstIndexOf.size > 1 && (
+            <nav aria-label="Jump to letter" className="mb-5 flex flex-wrap gap-1">
+              {[...firstIndexOf].map(([letter, at]) => (
+                <button key={letter} type="button" aria-label={letter === "#" ? "Jump to numbers and symbols" : `Jump to ${letter}`} aria-current={lettersHere.has(letter) ? "true" : undefined}
+                  onClick={() => goPage(Math.floor(at / PAGE) + 1)}
+                  className={`tap min-w-9 rounded-md border px-2 py-1 text-sm ${lettersHere.has(letter) ? "border-accent bg-accent/10 font-semibold text-accent" : "border-line bg-surface text-muted hover:bg-sunken hover:text-ink"}`}>{letter}</button>
+              ))}
+            </nav>
+          )}
           {loading ? (view === "grid" ? <CoverGridSkeleton count={10} className={grid} /> : <RowsSkeleton rows={8} cover />)
             : items?.length ? (
               view === "grid"
