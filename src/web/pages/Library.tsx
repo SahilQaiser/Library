@@ -199,6 +199,7 @@ export default function Library() {
   const shelfName = shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : wantMode ? "Want to read" : shelf.kind === "all" ? "All books" : "";
   const categoryLabel = category === "none" ? "Uncategorized" : cats.data?.categories.find((c) => c.id === category)?.name ?? "Category";
   const hasFilters = !!cats.data?.categories.some((c) => c.count) || showLangs || !!all.data?.books.some((b) => b.myRating) || !!rating || true; // the reading-state filter is always available
+  const hasRatings = !!all.data?.books.some((b) => b.myRating); // false until you have rated something
   const activeFilters = (category ? 1 : 0) + (language ? 1 : 0) + (rating ? 1 : 0) + (state ? 1 : 0);
   const langLabel = language === "none" ? "No language set" : langs.data?.languages.find((l) => l.code === language)?.label ?? language ?? "";
   const title = shelf.kind === "all" ? (category === "none" ? "Uncategorized" : category ? (cats.data?.categories.find((c) => c.id === category)?.name ?? "All books") : "All books") + (language ? ` · ${langLabel}` : "") + (rating ? ` · ${rating}★ and up` : "") + (state ? ` · ${STATES.find((x) => x.id === state)!.label}` : "") : shelf.kind === "reading" ? "Currently reading" : shelf.kind === "read" ? "Read" : wantMode ? "Want to read" : (current?.name ?? "List");
@@ -367,12 +368,14 @@ export default function Library() {
               ))}
             </SideSection>
           )}
-          {(rating > 0 || !!all.data?.books.some((b) => b.myRating)) && (
-            <SideSection id="rating" title="My rating" hint={rating ? `${rating}★ and up` : ""} fold={fold} toggle={toggleFold}>
-              <button className={side(shelf.kind === "all" && !rating)} onClick={() => go(keep({}, "rating"))}>Any</button>
-              {[3, 4, 5].map((n) => <button key={n} className={side(shelf.kind === "all" && rating === n)} aria-pressed={rating === n} onClick={() => go(keep({ rating: String(n) }, "rating"))}>{n}★{n < 5 ? " and up" : ""}</button>)}
-            </SideSection>
-          )}
+          <SideSection id="rating" title="My rating" hint={rating ? `${rating}★ and up` : ""} fold={fold} toggle={toggleFold}>
+            {rating > 0 || hasRatings ? (
+              <>
+                <button className={side(shelf.kind === "all" && !rating)} onClick={() => go(keep({}, "rating"))}>Any</button>
+                {[3, 4, 5].map((n) => <button key={n} className={side(shelf.kind === "all" && rating === n)} aria-pressed={rating === n} onClick={() => go(keep({ rating: String(n) }, "rating"))}>{n}★{n < 5 ? " and up" : ""}</button>)}
+              </>
+            ) : <p className="px-3 text-sm text-muted">Give a book stars on its page and you can filter by them here.</p>}
+          </SideSection>
           <SideSection id="lists" title="My lists" hint={shelf.kind === "list" && !wantMode && current?.mine ? current.name : ""} fold={fold} toggle={toggleFold}
             action={<button className="px-2 text-sm text-link hover:underline" onClick={newList}>＋ Add</button>}>
             {lists.data?.lists.filter((l) => l.id !== wantList?.id).map((l) => (
@@ -659,10 +662,12 @@ export default function Library() {
             </div>
             <div>
               <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-muted">My rating</div>
-              <div className="flex flex-wrap gap-2">
-                <button className={chip(!rating)} onClick={() => go(keep({}, "rating"))}>Any</button>
-                {[3, 4, 5].map((n) => <button key={n} className={chip(rating === n)} aria-pressed={rating === n} onClick={() => go(keep({ rating: String(n) }, "rating"))}>{n}★{n < 5 ? " and up" : ""}</button>)}
-              </div>
+              {rating > 0 || hasRatings ? (
+                <div className="flex flex-wrap gap-2">
+                  <button className={chip(!rating)} onClick={() => go(keep({}, "rating"))}>Any</button>
+                  {[3, 4, 5].map((n) => <button key={n} className={chip(rating === n)} aria-pressed={rating === n} onClick={() => go(keep({ rating: String(n) }, "rating"))}>{n}★{n < 5 ? " and up" : ""}</button>)}
+                </div>
+              ) : <p className="text-sm text-muted">Give a book stars on its page and you can filter by them here.</p>}
             </div>
           </div>
         </Sheet>
