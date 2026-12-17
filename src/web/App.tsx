@@ -25,6 +25,7 @@ import Sessions from "./pages/Sessions";
 import Stats from "./pages/Stats";
 import Achievements from "./pages/Achievements";
 import AppLock from "./components/AppLock";
+import Me from "./pages/Me";
 import Categories from "./pages/Categories";
 import Activity from "./pages/Activity";
 
@@ -68,6 +69,7 @@ export default function App() {
             <Route path="/home" element={<Navigate to="/" replace />} />
             <Route path="/book/:id" element={<BookDetail />} />
             <Route path="/bundle/:ref" element={<Bundle />} />
+            <Route path="/me" element={<Me />} />
             <Route path="/offline" element={<Offline />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/sessions" element={<Sessions />} />

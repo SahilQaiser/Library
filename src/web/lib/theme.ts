@@ -24,6 +24,7 @@ export function useTheme() {
     // only a change made here is a choice: starting up in the system's theme must not overwrite what the account has
     if (first.current) { first.current = false; return; }
     setPref("theme", theme);
+    if (fromStore() === theme) window.dispatchEvent(new Event(PREFS_CHANGED)); // the other places showing the theme (menu, Settings) follow
   }, [theme]);
   // another device changed it
   useEffect(() => {

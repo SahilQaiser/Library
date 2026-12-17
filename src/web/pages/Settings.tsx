@@ -1,10 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { useAuth } from "../lib/auth";
+import { useTheme } from "../lib/theme";
+import { THEMES } from "../components/AccountItems";
 import { PIN_MAX, PIN_MIN, TIMEOUTS, checkPin, getConfig, lockNow, removeLock, setPin, setTimeoutMinutes, validPin } from "../lib/appLock";
 
 /** Per-device settings. For now: the PIN lock. */
 export default function Settings() {
   const { user } = useAuth();
+  const [theme, setTheme] = useTheme();
   const [, bump] = useState(0);
   const refresh = () => bump((n) => n + 1);
   const cfg = user ? getConfig(user.id) : null;
@@ -39,6 +42,20 @@ export default function Settings() {
   return (
     <div className="space-y-6">
       <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Settings</h1>
+      <section className="card max-w-xl space-y-3 p-5 sm:space-y-3">
+        <div>
+          <h2 className="font-serif text-lg font-bold">Appearance</h2>
+          <p className="mt-1 text-sm text-muted">Follows you to every device you sign in on. The reader keeps its own page themes.</p>
+        </div>
+        <div role="radiogroup" aria-label="Colour theme" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {THEMES.map((t) => (
+            <button key={t.id} type="button" role="radio" aria-checked={theme === t.id} onClick={() => setTheme(t.id)}
+              className={`flex items-center gap-2 rounded-md border px-3 py-2.5 text-left text-sm ${theme === t.id ? "border-accent bg-sunken font-semibold" : "border-line bg-surface hover:bg-sunken"}`}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={t.d} /></svg>{t.label}
+            </button>
+          ))}
+        </div>
+      </section>
       <section className="card max-w-xl space-y-5 p-5 sm:space-y-4">
         <div>
           <h2 className="font-serif text-lg font-bold">PIN lock</h2>
