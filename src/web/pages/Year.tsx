@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { RowsSkeleton } from "../components/Skeleton";
 import { Link } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import Cover from "../components/Cover";
+import { useLibraryName } from "../lib/libraryName";
 import { bestStreak } from "../lib/useStats"; // the same streak rule Home and Stats use
 
 interface Day { day: string; seconds: number; pages: number; words: number; sentences: number }
@@ -15,7 +16,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const hours = (s: number) => (s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(s >= 36000 ? 0 : 1)} h`);
 
 /** Draw the year as a picture you can save and share. */
-function poster(year: number, s: { finished: number; seconds: number; pages: number; streak: number; top: string | null; busiest: string | null }): Promise<Blob | null> {
+function poster(year: number, s: { finished: number; seconds: number; pages: number; streak: number; top: string | null; busiest: string | null; name: string }): Promise<Blob | null> {
   const W = 1080, H = 1350;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const x = c.getContext("2d")!;
@@ -32,12 +33,12 @@ function poster(year: number, s: { finished: number; seconds: number; pages: num
   big(hours(s.seconds).replace(" h", "").replace(" min", ""), s.seconds < 3600 ? "minutes read" : "hours read", W / 4, 860);
   big(s.pages.toLocaleString(), "pages turned", (3 * W) / 4, 860);
   x.font = "bold 44px Georgia, serif"; x.fillStyle = "#f4efe3";
-  x.fillText(`${s.streak}-day longest streak`, W / 2, 1040);
+  if (s.streak > 0) x.fillText(`${s.streak}-day longest streak`, W / 2, 1040);
   x.font = "32px Georgia, serif"; x.fillStyle = "#cfe3d8";
   const clip = (t: string) => (t.length > 44 ? t.slice(0, 43) + "…" : t);
   if (s.top) x.fillText(`Most read: ${clip(s.top)}`, W / 2, 1110);
   if (s.busiest) x.fillText(`Busiest month: ${s.busiest}`, W / 2, 1160);
-  x.font = "28px Georgia, serif"; x.globalAlpha = 0.6; x.fillText("Library", W / 2, 1290);
+  x.font = "28px Georgia, serif"; x.globalAlpha = 0.6; x.fillText(s.name || "Library", W / 2, 1290);
   return new Promise((res) => c.toBlob(res, "image/png"));
 }
 
@@ -49,6 +50,11 @@ export default function Year() {
   const other = year === now ? now - 1 : now; // the year the empty state suggests
   const [hover, setHover] = useState<number | null>(null);
   const [allBooks, setAllBooks] = useState(false);
+  const libraryName = useLibraryName();
+  const [picOpen, setPicOpen] = useState(false);
+  const [showTop, setShowTop] = useState(true);
+  const [pic, setPic] = useState<{ url: string; blob: Blob } | null>(null);
+  const [picMsg, setPicMsg] = useState<{ ok: boolean; text: string }>({ ok: true, text: "" });
   const m = useMemo(() => {
     const days = q.data?.days ?? [];
     const sum = (f: (d: Day) => number) => days.reduce((a, d) => a + f(d), 0);
@@ -60,7 +66,6 @@ export default function Year() {
     const bestDay = [...days].sort((a, b) => b.seconds - a.seconds)[0];
     return { seconds: sum((d) => d.seconds), pages: sum((d) => d.pages), words: sum((d) => d.words), activeDays: active.length, byMonth, maxMonth, busiest: maxMonth > 0 ? MONTHS[byMonth.indexOf(maxMonth)]! : null, streak: best, bestDay };
   }, [q.data]);
-  const [saving, setSaving] = useState(false);
   const shown = q.data && q.data.year === year ? q.data : null; // while another year loads we keep the old numbers on screen, dimmed
   const emptyNow = !!shown && m.seconds === 0 && shown.finished.length === 0;
   const oq = useQuery({ queryKey: ["year", other], queryFn: () => api<Data>(`/api/stats/year?year=${other}`), enabled: emptyNow });
@@ -74,14 +79,28 @@ export default function Year() {
   const stale = !!d && d.year !== year; // the other year is still loading
   const tile = (label: string, value: string, note?: string) => <div className="card p-4"><div className="text-xs font-medium uppercase tracking-wide text-muted">{label}</div><div className="mt-1 font-serif text-2xl font-bold tabular-nums">{value}</div>{note && <div className="mt-0.5 text-xs text-muted">{note}</div>}</div>;
 
-  const save = async () => {
-    setSaving(true);
-    try {
-      const blob = await poster(year, { finished: d!.finished.length, seconds: m.seconds, pages: m.pages, streak: m.streak, top: d!.books[0]?.title ?? null, busiest: m.busiest });
-      if (!blob) return;
-      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `my-${year}-in-reading.png`; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    } finally { setSaving(false); }
+  // The picture is drawn when the panel is open, and again when you change what it shows.
+  useEffect(() => {
+    if (!picOpen || !d || stale || empty) return;
+    let url = "", gone = false;
+    setPic(null);
+    poster(year, { finished: d.finished.length, seconds: m.seconds, pages: m.pages, streak: m.streak, top: showTop ? d.books[0]?.title ?? null : null, busiest: m.busiest, name: libraryName })
+      .then((blob) => { if (gone) return; if (!blob) { setPicMsg({ ok: false, text: "Couldn’t make the picture. Please try again." }); return; } url = URL.createObjectURL(blob); setPic({ url, blob }); })
+      .catch(() => { if (!gone) setPicMsg({ ok: false, text: "Couldn’t make the picture. Please try again." }); });
+    return () => { gone = true; if (url) URL.revokeObjectURL(url); };
+  }, [picOpen, d, stale, empty, year, m, showTop, libraryName]);
+  const fileName = `my-${year}-in-reading.png`;
+  const canShare = typeof navigator !== "undefined" && !!navigator.canShare && typeof File !== "undefined" && navigator.canShare({ files: [new File([], fileName, { type: "image/png" })] });
+  const download = () => {
+    if (!pic) return;
+    const a = document.createElement("a"); a.href = pic.url; a.download = fileName;
+    (document.body as any).append(a); a.click(); a.remove();
+    setPicMsg({ ok: true, text: "Saved to your downloads." });
+  };
+  const share = async () => {
+    if (!pic) return;
+    try { await navigator.share({ files: [new File([pic.blob], fileName, { type: "image/png" })], title: `My ${year} in reading` }); setPicMsg({ ok: true, text: "Shared." }); }
+    catch (e: any) { if (e?.name !== "AbortError") setPicMsg({ ok: false, text: "Couldn’t share. Try saving it instead." }); }
   };
 
   return (
@@ -183,7 +202,27 @@ export default function Year() {
               </ul>
             </section>
           )}
-          <button className="btn" disabled={saving || stale} onClick={() => void save()}>{saving ? "Making the picture…" : "Save as a picture"}</button>
+          {!picOpen ? (
+            <button className="btn" disabled={stale} onClick={() => { setPicOpen(true); setPicMsg({ ok: true, text: "" }); }}>Make a picture to share</button>
+          ) : (
+            <section className="card space-y-3 p-4" aria-label="Your year as a picture">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-serif text-lg font-bold">Your picture</h2>
+                <button className="btn-ghost !py-1.5" onClick={() => { setPicOpen(false); setPic(null); }}>Close</button>
+              </div>
+              <div className="mx-auto w-full max-w-xs">
+                {pic ? <img src={pic.url} alt={`Your ${year} in reading: ${d.finished.length} book${d.finished.length === 1 ? "" : "s"} finished, ${hours(m.seconds)} read.`} className="w-full rounded-md border border-line" />
+                  : <div className="aspect-[1080/1350] w-full animate-pulse rounded-md bg-sunken" aria-hidden />}
+              </div>
+              {d.books[0] && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[var(--c-accent)]" checked={showTop} onChange={(e) => setShowTop(e.target.checked)} />Show my most-read book on it</label>}
+              <div className="flex flex-wrap gap-2">
+                {canShare && <button className="btn" disabled={!pic} onClick={() => void share()}>Share</button>}
+                <button className={canShare ? "btn-ghost" : "btn"} disabled={!pic} onClick={download}>Save picture</button>
+              </div>
+              <p role="status" className={picMsg.text && picMsg.ok ? "text-sm text-muted" : "sr-only"}>{picMsg.ok ? picMsg.text : ""}</p>
+              {!picMsg.ok && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{picMsg.text}</p>}
+            </section>
+          )}
         </div>
       )}
     </div>
