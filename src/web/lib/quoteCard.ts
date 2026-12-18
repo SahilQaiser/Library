@@ -1,6 +1,10 @@
 /** Draws a quote as a shareable picture (done in the browser; nothing is sent anywhere). */
 export interface QuoteInfo { text: string; title: string; authors: string[]; where?: string; footer?: string }
-export interface CardStyle { id: string; name: string; bg: string | [string, string]; fg: string; accent: string; muted: string }
+export type FontId = "serif" | "sans" | "mono" | "hand";
+export interface CardStyle {
+  id: string; name: string; bg: string | [string, string]; fg: string; accent: string; muted: string;
+  font?: FontId; bold?: boolean; align?: "start" | "center"; border?: boolean; mark?: boolean;
+}
 
 export const CARD_STYLES: CardStyle[] = [
   { id: "paper", name: "Paper", bg: "#faf7f0", fg: "#1f1b16", accent: "#b45309", muted: "#6b6258" },
@@ -8,24 +12,39 @@ export const CARD_STYLES: CardStyle[] = [
   { id: "sepia", name: "Sepia", bg: "#efe0c3", fg: "#3b2a18", accent: "#8a4b14", muted: "#6f5a42" },
   { id: "dusk", name: "Dusk", bg: ["#3b2a6b", "#c2587a"], fg: "#ffffff", accent: "#ffd7a8", muted: "#f1d9e6" },
   { id: "forest", name: "Forest", bg: ["#0f3d36", "#2f7d5b"], fg: "#f4fff9", accent: "#bff0d4", muted: "#cde9dc" },
+  { id: "frame", name: "Frame", bg: "#fffdf8", fg: "#2a2420", accent: "#9a7b4f", muted: "#7a6f63", align: "center", border: true },
+  { id: "poster", name: "Poster", bg: "#ffd400", fg: "#111111", accent: "#111111", muted: "#3d3500", font: "sans", bold: true, mark: false },
+  { id: "minimal", name: "Minimal", bg: "#ffffff", fg: "#111111", accent: "#111111", muted: "#6b6b6b", font: "sans", mark: false },
+  { id: "type", name: "Typewriter", bg: "#0b0f0c", fg: "#8dffa8", accent: "#8dffa8", muted: "#58b36f", font: "mono", mark: false },
+  { id: "rose", name: "Rose", bg: ["#fde1ea", "#f7b6cb"], fg: "#4a1d2f", accent: "#b03a6a", muted: "#7d4660", align: "center" },
+  { id: "ocean", name: "Ocean", bg: ["#0f2027", "#2c5364"], fg: "#f1fbff", accent: "#7fd6f5", muted: "#a6c9d6" },
+];
+
+export const FONTS: { id: FontId; name: string; css: string }[] = [
+  { id: "serif", name: "Serif", css: `Georgia, "Times New Roman", serif` },
+  { id: "sans", name: "Sans", css: `"Helvetica Neue", Arial, system-ui, sans-serif` },
+  { id: "mono", name: "Typewriter", css: `"Courier New", Courier, monospace` },
+  { id: "hand", name: "Handwritten", css: `"Segoe Script", "Bradley Hand", "Comic Sans MS", cursive` },
 ];
 
 export const CARD_W = 1080;
-/** How big the saved picture is: the layout is drawn the same and scaled, so a smaller one is a smaller file. */
-export interface CardSize { id: "small" | "medium" | "full"; name: string; scale: number }
-export const CARD_SIZES: CardSize[] = [
-  { id: "small", name: "Small", scale: 0.45 },
-  { id: "medium", name: "Medium", scale: 2 / 3 },
-  { id: "full", name: "Full", scale: 1 },
-];
+/** Saved pictures are 720 pixels wide: sharp on a phone and a small file. The layout is drawn at 1080 and scaled. */
+export const MEDIUM = 2 / 3;
 /** "post": a 4:5 picture for chats and feeds. "story": full-screen 9:16 for Snapchat, Instagram and WhatsApp stories, with room left clear where those apps draw their own buttons. */
 export interface CardShape { id: "post" | "story"; name: string; h: number; safeTop: number; safeBottom: number }
 export const CARD_SHAPES: CardShape[] = [
   { id: "post", name: "Post (4:5)", h: 1350, safeTop: 0, safeBottom: 0 },
   { id: "story", name: "Story (full screen)", h: 1920, safeTop: 220, safeBottom: 300 },
 ];
-const SERIF = `Georgia, "Times New Roman", serif`;
+
+/** What a person can change on top of a design. Anything left out follows the design. */
+export interface Tweaks {
+  font?: FontId; sizeMul?: number; align?: "start" | "center"; bg?: string; fg?: string;
+  photo?: ImageBitmap | null; dim?: number; // a photo from their own device behind the quote, darkened by `dim` (0..1)
+}
+
 const rtlText = (s: string) => /[֐-ࣿיִ-﷿ﹰ-﻿]/.test(s);
+const hex6 = (c: string) => /^#[0-9a-f]{6}$/i.test(c);
 
 /** Break text into lines no wider than `max`; a word wider than a whole line is split by letter. */
 function wrap(ctx: CanvasRenderingContext2D, text: string, max: number): string[] {
@@ -44,7 +63,7 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, max: number): string[
   return lines;
 }
 
-export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: CardShape = CARD_SHAPES[0]!, scale = 1): Promise<Blob | null> {
+export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: CardShape = CARD_SHAPES[0]!, scale = 1, tw: Tweaks = {}): Promise<Blob | null> {
   try { await (document as any).fonts?.ready; } catch { /* draw with what is there */ }
   const canvas = document.createElement("canvas");
   const CARD_H = shape.h;
@@ -53,28 +72,53 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
   if (!ctx) return null;
   ctx.scale(scale, scale);
   const rtl = rtlText(info.text);
+  const photo = tw.photo ?? null;
+  const family = FONTS.find((f) => f.id === (tw.font ?? style.font ?? "serif"))!.css;
+  const center = (tw.align ?? style.align ?? "start") === "center";
+  // colours: the design's, then the person's own; over a photo the text is white unless they chose otherwise
+  const fg = tw.fg ?? (photo ? "#ffffff" : style.fg);
+  const accent = photo ? fg : tw.fg ?? style.accent;
+  const muted = tw.fg ? (hex6(tw.fg) ? `${tw.fg}b8` : tw.fg) : photo ? "#ffffffcc" : style.muted;
+  const pad = 96, max = CARD_W - pad * 2;
+  const x = center ? CARD_W / 2 : rtl ? CARD_W - pad : pad;
   ctx.direction = rtl ? "rtl" : "ltr";
-  ctx.textAlign = rtl ? "right" : "left";
-  const pad = 96, x = rtl ? CARD_W - pad : pad, max = CARD_W - pad * 2;
+  ctx.textAlign = center ? "center" : rtl ? "right" : "left";
+  ctx.textBaseline = "alphabetic";
 
-  if (Array.isArray(style.bg)) { const g = ctx.createLinearGradient(0, 0, CARD_W, CARD_H); g.addColorStop(0, style.bg[0]); g.addColorStop(1, style.bg[1]); ctx.fillStyle = g; }
-  else ctx.fillStyle = style.bg;
-  ctx.fillRect(0, 0, CARD_W, CARD_H);
+  // background: a photo (covering the card, then darkened), a flat colour or a gradient
+  if (photo) {
+    const k = Math.max(CARD_W / photo.width, CARD_H / photo.height);
+    const w = photo.width * k, h = photo.height * k;
+    ctx.drawImage(photo, (CARD_W - w) / 2, (CARD_H - h) / 2, w, h);
+    ctx.fillStyle = `rgba(0,0,0,${Math.min(0.85, Math.max(0.1, tw.dim ?? 0.5))})`; ctx.fillRect(0, 0, CARD_W, CARD_H);
+  } else {
+    const bg = tw.bg ?? style.bg;
+    if (Array.isArray(bg)) { const g = ctx.createLinearGradient(0, 0, CARD_W, CARD_H); g.addColorStop(0, bg[0]); g.addColorStop(1, bg[1]); ctx.fillStyle = g; }
+    else ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, CARD_W, CARD_H);
+  }
+  if (style.border) { // a thin frame, kept inside the area the story apps leave clear
+    ctx.strokeStyle = accent; ctx.lineWidth = 4;
+    ctx.strokeRect(30, 30 + shape.safeTop * 0.5, CARD_W - 60, CARD_H - 60 - shape.safeTop * 0.5 - shape.safeBottom * 0.4);
+  }
 
   // the big opening mark
-  ctx.fillStyle = style.accent; ctx.font = `bold 220px ${SERIF}`; ctx.textBaseline = "alphabetic";
-  ctx.fillText("“", x, 300 + shape.safeTop);
+  const showMark = style.mark !== false;
+  if (showMark) { ctx.fillStyle = accent; ctx.font = `bold 220px ${FONTS[0]!.css}`; ctx.fillText("“", x, 300 + shape.safeTop); }
 
   // the quote: the biggest size that fits, shrinking for long passages
   const srcTop = CARD_H - 290 - shape.safeBottom; // where the source block starts
-  const top = 340 + shape.safeTop, bottom = srcTop - 50, maxH = bottom - top;
-  let size = 68, lines: string[] = [], lh = 0;
+  const top = (showMark ? 340 : 220) + shape.safeTop, bottom = srcTop - 50, maxH = bottom - top;
+  const weight = style.bold ? "bold " : "";
+  const mul = tw.sizeMul ?? 1;
+  const biggest = Math.round(68 * mul);
+  let size = biggest, lines: string[] = [], lh = 0;
   for (; size >= 30; size -= 2) {
-    ctx.font = `${size}px ${SERIF}`; lh = Math.round(size * 1.38);
+    ctx.font = `${weight}${size}px ${family}`; lh = Math.round(size * 1.38);
     lines = wrap(ctx, info.text, max);
     if (lines.length * lh <= maxH) break;
   }
-  if (size < 30) { size = 30; ctx.font = `30px ${SERIF}`; lh = 41; }
+  if (size < 30) { size = 30; ctx.font = `${weight}30px ${family}`; lh = 41; }
   const fit = Math.floor(maxH / lh);
   if (lines.length > fit) { // far too long even at the smallest size: cut with an ellipsis
     lines = lines.slice(0, fit);
@@ -82,34 +126,30 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
     while (last.length > 1 && ctx.measureText(last + "…").width > max) last = last.slice(0, -1);
     lines[fit - 1] = last.trimEnd() + "…";
   }
-  ctx.fillStyle = style.fg;
-  const used = lines.length * lh;
-  let y = top + Math.max(0, (maxH - used) / 2) + size; // short quotes sit in the middle of the space
+  ctx.fillStyle = fg;
+  let y = top + Math.max(0, (maxH - lines.length * lh) / 2) + size; // short quotes sit in the middle of the space
   for (const l of lines) { ctx.fillText(l, x, y); y += lh; }
 
   // the source: book, author, where in the book
-  ctx.fillStyle = style.accent; ctx.fillRect(rtl ? CARD_W - pad - 90 : pad, srcTop, 90, 6);
-  ctx.fillStyle = style.fg; ctx.font = `bold 44px ${SERIF}`;
+  ctx.fillStyle = accent; ctx.fillRect(center ? (CARD_W - 90) / 2 : rtl ? CARD_W - pad - 90 : pad, srcTop, 90, 6);
   const shorten = (s: string, font: string) => { ctx.font = font; let t = s; while (t.length > 1 && ctx.measureText(t).width > max) t = t.slice(0, -1); return t === s ? s : t.trimEnd() + "…"; };
-  ctx.fillText(shorten(info.title, `bold 44px ${SERIF}`), x, srcTop + 70);
-  ctx.fillStyle = style.muted;
+  ctx.fillStyle = fg;
+  ctx.fillText(shorten(info.title, `bold 44px ${family}`), x, srcTop + 70);
+  ctx.fillStyle = muted;
   let by = srcTop + 70;
   const authors = info.authors.join(", ");
-  if (authors) { by += 54; ctx.fillText(shorten(authors, `36px ${SERIF}`), x, by); }
-  if (info.where) { by += 50; ctx.fillText(shorten(info.where, `30px ${SERIF}`), x, by); }
+  if (authors) { by += 54; ctx.fillText(shorten(authors, `36px ${family}`), x, by); }
+  if (info.where) { by += 50; ctx.fillText(shorten(info.where, `30px ${family}`), x, by); }
 
   // a small mark at the bottom: the library's icon and the name its owner gave it
   if (info.footer) {
     const icon = await new Promise<HTMLImageElement | null>((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = "/icon-192.png"; });
-    const fy = srcTop + 250, s = 44, gap = 16;
-    ctx.font = `28px ${SERIF}`; ctx.fillStyle = style.muted;
-    const name = shorten(info.footer, `28px ${SERIF}`);
-    const tw = ctx.measureText(name).width, total = (icon ? s + gap : 0) + tw;
-    let left = rtl ? CARD_W - pad - total : pad;
-    ctx.save(); ctx.globalAlpha = 0.9;
-    if (icon) { ctx.beginPath(); ctx.roundRect(left, fy - s + 8, s, s, 10); ctx.clip(); ctx.drawImage(icon, left, fy - s + 8, s, s); left += s + gap; }
-    ctx.restore();
-    ctx.direction = "ltr"; ctx.textAlign = "left"; ctx.font = `28px ${SERIF}`; ctx.fillStyle = style.muted;
+    const fy = srcTop + 238, s = 44, gap = 16;
+    const name = shorten(info.footer, `28px ${family}`);
+    const w = ctx.measureText(name).width, total = (icon ? s + gap : 0) + w;
+    let left = center ? (CARD_W - total) / 2 : rtl ? CARD_W - pad - total : pad;
+    if (icon) { ctx.save(); ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.roundRect(left, fy - s + 8, s, s, 10); ctx.clip(); ctx.drawImage(icon, left, fy - s + 8, s, s); ctx.restore(); left += s + gap; }
+    ctx.direction = "ltr"; ctx.textAlign = "left"; ctx.font = `28px ${family}`; ctx.fillStyle = muted;
     ctx.fillText(name, left, fy);
   }
   return new Promise((res) => canvas.toBlob(res, "image/png"));
