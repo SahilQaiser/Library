@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { BlockSkeleton, RowsSkeleton, CoverGridSkeleton } from "../components/Skeleton";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { MIN_ACTIVE, addDays, bestStreak, currentStreak, keyOf, useStats } from "../lib/useStats";
@@ -256,6 +256,30 @@ function ReadingStats() {
   );
 }
 
+/** What an admin decided about the books you uploaded, until you have read it. */
+function UploadNews() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["notices"], staleTime: 5 * 60_000, retry: false, refetchOnWindowFocus: false, queryFn: () => api<{ notices: { id: string; kind: string; title: string; body: string | null; link: string | null }[] }>("/api/notices") });
+  const seen = useMutation({ mutationFn: () => api("/api/notices/seen", { method: "POST" }), onSuccess: () => qc.setQueryData(["notices"], { notices: [] }) });
+  const list = q.data?.notices ?? [];
+  if (!list.length) return null;
+  return (
+    <section aria-label="About your uploads" className="card space-y-2 p-4">
+      <h2 className="text-xs font-bold uppercase tracking-wider text-muted">About your uploads</h2>
+      <ul className="space-y-1.5 text-sm">
+        {list.map((n) => (
+          <li key={n.id}>
+            {n.kind === "upload_approved"
+              ? <><strong dir="auto">“{n.title}”</strong> was approved and is now in the library. {n.link && <Link to={n.link} className="text-link hover:underline" onClick={() => seen.mutate()}>Open it</Link>}</>
+              : <><strong dir="auto">“{n.title}”</strong> wasn’t added.{n.body ? <span className="text-muted"> {n.body}</span> : null}</>}
+          </li>
+        ))}
+      </ul>
+      <button className="text-sm text-muted hover:underline" disabled={seen.isPending} onClick={() => seen.mutate()}>Got it</button>
+    </section>
+  );
+}
+
 /** Answers to the books you asked for, until you have looked at them. */
 function RequestNews() {
   const seenAt = () => { try { return Number(localStorage.getItem("requests.seen") || 0); } catch { return 0; } };
@@ -322,6 +346,7 @@ export default function Home() {
       <h1 className="sr-only">Home</h1>
       <ReadingNow />
       <RequestNews />
+      <UploadNews />
       <NewBooks />
       <RecommendedBooks />
       <Discover />

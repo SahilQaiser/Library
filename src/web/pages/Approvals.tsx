@@ -9,6 +9,7 @@ import Cover from "../components/Cover";
 
 interface Row { id: string; title: string; authors: string[]; format: string; sizeBytes: number; addedAt: number; language: string | null; uploader: string; uploaderId: string | null; hasCover: boolean; coverV: number; visibility: "public" | "premium" | "private"; description: string | null; similar: { id: string; title: string; waiting: boolean }[] }
 
+const REASONS = ["We couldn’t verify where it came from.", "It is already in the library.", "It doesn’t fit what this library collects.", "The file is damaged or incomplete."];
 const WHO: Record<Row["visibility"], string> = { public: "Everyone", premium: "Premium members", private: "Only the uploader and admins" };
 const daysWaiting = (t: number) => Math.max(0, Math.floor((Date.now() / 1000 - t) / 86400));
 const waited = (t: number) => { const d = daysWaiting(t); return d < 1 ? "Added today" : d === 1 ? "Waiting 1 day" : `Waiting ${d} days`; };
@@ -20,6 +21,8 @@ export default function Approvals() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["approvals"], queryFn: () => api<{ books: Row[] }>("/api/admin/approvals") });
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [declineFor, setDeclineFor] = useState<string[] | null>(null); // the uploads about to be declined, while you choose a reason
+  const [reason, setReason] = useState("");
   const [looking, setLooking] = useState<Set<string>>(new Set()); // rows whose description is open
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const done = () => { setPicked(new Set()); for (const k of ["approvals", "approvals-count", "books", "bundles", "categories"]) qc.invalidateQueries({ queryKey: [k] }); };
@@ -30,22 +33,21 @@ export default function Approvals() {
     onSuccess: (r) => { say(true, `Approved ${r.approved} book${r.approved === 1 ? "" : "s"}. Everyone who may see them now can.`); done(); },
     onError: (e: Error) => say(false, e.message),
   });
-  // One by one, so one failure doesn't hide what did work: we count both, and the list is refreshed either way.
+  // Declining removes the upload and tells the person who made it (with your reason, if you give one). In batches of 100.
   const reject = useMutation({
-    mutationFn: async (ids: string[]) => {
-      let removed = 0; const failed: string[] = []; let why = "";
-      for (const id of ids) {
-        try { await api(`/api/books/${id}`, { method: "DELETE" }); removed++; }
-        catch (e: any) { failed.push(id); why = e?.message ?? ""; }
-      }
-      return { removed, failed: failed.length, why };
+    mutationFn: async (v: { ids: string[]; reason: string }) => {
+      let declined = 0;
+      for (let i = 0; i < v.ids.length; i += 100) declined += (await api<{ declined: number }>("/api/admin/approvals/decline", { method: "POST", json: { bookIds: v.ids.slice(i, i + 100), reason: v.reason } })).declined;
+      return { declined, asked: v.ids.length };
     },
     onMutate: () => setMsg(null),
     onSuccess: (r) => {
-      if (!r.failed) say(true, `Removed ${r.removed} upload${r.removed === 1 ? "" : "s"}.`);
-      else say(false, `${r.removed ? `Removed ${r.removed}, but ` : ""}${r.failed} upload${r.failed === 1 ? "" : "s"} couldn’t be removed${r.why ? `: ${r.why}` : ""}. The list shows what is left.`);
+      setDeclineFor(null); setReason("");
+      if (r.declined === r.asked) say(true, `Declined ${r.declined} upload${r.declined === 1 ? "" : "s"}. The people who uploaded ${r.declined === 1 ? "it" : "them"} will be told.`);
+      else say(false, `Declined ${r.declined} of ${r.asked}. The rest were already answered. The list shows what is left.`);
       done();
     },
+    onError: (e: Error) => { say(false, e.message); done(); },
   });
   const books = q.data?.books ?? [];
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -57,23 +59,34 @@ export default function Approvals() {
   const busy = approve.isPending || reject.isPending;
   const ids = (single?: string) => (single ? [single] : [...picked]);
   const titleOf = (id: string) => books.find((b) => b.id === id)?.title ?? "";
-  const confirmRemove = (list: string[]) => {
-    const names = list.length <= 3 ? list.map((i) => `“${titleOf(i)}”`).join(", ") : `${list.length} uploads`;
-    confirmThen(`Remove ${names} for good? The file${list.length === 1 ? " is" : "s are"} deleted and this can’t be undone.`, () => reject.mutate(list), { confirmLabel: "Remove", danger: true });
-  };
-
+  const startDecline = (list: string[]) => { setReason(""); setDeclineFor(list); focusSoon("decline-panel"); };
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <div>
         <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Waiting for approval</h1>
-        <p className="mt-1 text-sm text-muted">Books added by people who aren’t admins. Until you approve one, only you and the person who uploaded it can see it. Open a book to check it first.</p>
+        <p className="mt-1 text-sm text-muted">Books added by people who aren’t admins. Until you approve one, only you and the person who uploaded it can see it. Open a book to check it first. The person who uploaded it is told whether it was approved or declined.</p>
       </div>
       <p id="approvals-msg" tabIndex={-1} role="status" className={msg?.ok ? "rounded-lg bg-green-500/10 p-3 text-sm text-green-800 outline-none dark:text-green-300" : "sr-only"}>{msg?.ok ? msg.text : ""}</p>
       {msg && !msg.ok && <p id="approvals-err" tabIndex={-1} role="alert" className="rounded-lg bg-red-500/10 p-3 text-sm text-red-800 outline-none dark:text-red-300">{msg.text}</p>}
       {q.isLoading && <RowsSkeleton cover={false} />}
       {q.isError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load the list. Check your connection. <button className="ml-2 underline" onClick={() => void q.refetch()}>Try again</button></p>}
       {!q.isLoading && !q.isError && books.length === 0 && <div className="card px-6 py-12 text-center text-muted">Nothing is waiting. New uploads from members will show up here.</div>}
-      {books.length >= LIMIT && <p className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">This page shows the {LIMIT} oldest uploads that are waiting. There may be more: approve or remove some and the rest will appear.</p>}
+      {books.length >= LIMIT && <p className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">This page shows the {LIMIT} oldest uploads that are waiting. There may be more: approve or decline some and the rest will appear.</p>}
+      {declineFor && (
+        <section id="decline-panel" tabIndex={-1} aria-labelledby="decline-h" className="card space-y-3 border-red-500/40 p-4 outline-none">
+          <h2 id="decline-h" className="font-serif text-lg font-bold">Decline {declineFor.length === 1 ? `“${titleOf(declineFor[0]!)}”` : `${declineFor.length} uploads`}?</h2>
+          <p className="text-sm text-muted">{declineFor.length === 1 ? "The upload is removed and its file deleted." : "The uploads are removed and their files deleted."} This can’t be undone. {declineFor.length === 1 ? "The person who uploaded it" : "Each uploader"} is told, with the reason below if you give one.</p>
+          {declineFor.length > 1 && declineFor.length <= 4 && <ul className="list-disc pl-5 text-sm">{declineFor.map((i) => <li key={i} dir="auto">{titleOf(i)}</li>)}</ul>}
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Common reasons">
+            {REASONS.map((t) => <button key={t} type="button" aria-pressed={reason === t} className={`tap rounded-full border px-3 py-1 text-left text-sm ${reason === t ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`} onClick={() => setReason(t)}>{t}</button>)}
+          </div>
+          <textarea className="input" rows={2} value={reason} maxLength={300} aria-label="Reason shown to the uploader (optional)" placeholder="Or write your own (optional)" onChange={(e) => setReason(e.target.value)} />
+          <div className="flex flex-wrap gap-2">
+            <button className="btn !bg-red-700 !border-red-700 text-white" disabled={busy} onClick={() => reject.mutate({ ids: declineFor, reason })}>{reject.isPending ? "Declining…" : `Decline ${declineFor.length === 1 ? "this upload" : `${declineFor.length} uploads`}`}</button>
+            <button className="btn-ghost" onClick={() => setDeclineFor(null)}>Keep them waiting</button>
+          </div>
+        </section>
+      )}
       {books.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <button className="tap rounded px-1 text-link hover:underline" onClick={() => setPicked(new Set(books.map((b) => b.id)))}>Select all {books.length}</button>
@@ -112,7 +125,7 @@ export default function Approvals() {
             </div>
             <div className="flex gap-2">
               <button className="btn !py-1.5" disabled={busy} aria-label={`Approve ${b.title}`} onClick={() => approve.mutate([b.id])}>Approve</button>
-              <button className="btn-ghost !py-1.5 text-red-700 dark:text-red-400" disabled={busy} aria-label={`Remove ${b.title}`} onClick={() => confirmRemove([b.id])}>Remove</button>
+              <button className="btn-ghost !py-1.5 text-red-700 dark:text-red-400" disabled={busy} aria-label={`Decline ${b.title}`} onClick={() => startDecline([b.id])}>Decline…</button>
             </div>
           </li>
         ))}
@@ -121,7 +134,7 @@ export default function Approvals() {
         <div className="sticky bottom-[calc(3.75rem+env(safe-area-inset-bottom)+0.5rem)] z-30 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface/95 p-3 shadow-xl backdrop-blur sm:bottom-3" role="group" aria-label="Actions for the selected uploads">
           <span aria-hidden className="mr-auto text-sm font-medium">{picked.size} selected</span>
           <button className="btn !py-1.5" disabled={busy} onClick={() => approve.mutate(ids())}>{approve.isPending ? "Approving…" : "Approve selected"}</button>
-          <button className="btn-ghost !py-1.5 text-red-700 dark:text-red-400" disabled={busy} onClick={() => confirmRemove(ids())}>{reject.isPending ? "Removing…" : "Remove selected"}</button>
+          <button className="btn-ghost !py-1.5 text-red-700 dark:text-red-400" disabled={busy} onClick={() => startDecline(ids())}>{reject.isPending ? "Declining…" : "Decline selected…"}</button>
         </div>
       )}
     </div>

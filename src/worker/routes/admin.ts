@@ -152,6 +152,28 @@ admin.get("/approvals", async (c) => {
   })) });
 });
 
+/** Turn uploads down: each is removed, and the person who uploaded it is told why (the reason is optional). */
+admin.post("/approvals/decline", async (c) => {
+  const b = await c.req.json<{ bookIds?: unknown; reason?: unknown }>().catch(() => ({}) as any);
+  const ids: string[] = Array.isArray(b.bookIds) ? [...new Set<string>(b.bookIds.map(String))].slice(0, 100) : [];
+  if (!ids.length) return c.json({ error: "Choose some books" }, 400);
+  const reason = String(b.reason ?? "").replace(/\s+/g, " ").trim().slice(0, 300) || null;
+  const me = c.get("user");
+  let declined = 0;
+  for (const id of ids) {
+    const row = await c.env.DB.prepare("SELECT r2_key, cover_key, uploaded_by, title FROM books WHERE id = ? AND status = 'ready' AND approved = 0").bind(id).first<{ r2_key: string; cover_key: string | null; uploaded_by: string | null; title: string }>();
+    if (!row) continue; // already answered by someone else
+    await c.env.DB.prepare("DELETE FROM books WHERE id = ?").bind(id).run(); // row first, like any delete: a stray file is better than a book with no file
+    try { await c.env.BUCKET.delete([row.r2_key, ...(row.cover_key ? [row.cover_key] : [])]); } catch (e) { console.error("R2 delete failed", e); }
+    if (row.uploaded_by && row.uploaded_by !== me.id) {
+      await c.env.DB.prepare("INSERT INTO notices (id, user_id, kind, title, body, link, created_at) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(), row.uploaded_by, "upload_declined", row.title.slice(0, 200), reason, null, now()).run();
+    }
+    declined++;
+    void logActivity(c, "book.delete", { type: "book", id: null, label: row.title }, reason ? `declined: ${reason}` : "declined");
+  }
+  return c.json({ declined });
+});
+
 admin.get("/approvals/count", async (c) => {
   const r = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM books WHERE status = 'ready' AND approved = 0").first<{ n: number }>();
   return c.json({ count: r?.n ?? 0 });
@@ -163,10 +185,17 @@ admin.post("/approvals/approve", async (c) => {
   const ids: string[] = Array.isArray(b.bookIds) ? [...new Set<string>(b.bookIds.map(String))].slice(0, 200) : [];
   if (!ids.length) return c.json({ error: "Choose some books" }, 400);
   let approved = 0;
+  const me = c.get("user");
   for (let i = 0; i < ids.length; i += 50) {
     const part = ids.slice(i, i + 50);
-    const r = await c.env.DB.prepare(`UPDATE books SET approved = 1, updated_at = ? WHERE status = 'ready' AND approved = 0 AND id IN (${part.map(() => "?").join(",")})`).bind(now(), ...part).run();
+    const mark = part.map(() => "?").join(",");
+    // who to tell: the people whose uploads these are (not an admin approving their own)
+    const { results: who } = await c.env.DB.prepare(`SELECT id, title, uploaded_by FROM books WHERE status = 'ready' AND approved = 0 AND id IN (${mark})`).bind(...part).all<{ id: string; title: string; uploaded_by: string | null }>();
+    const r = await c.env.DB.prepare(`UPDATE books SET approved = 1, updated_at = ? WHERE status = 'ready' AND approved = 0 AND id IN (${mark})`).bind(now(), ...part).run();
     approved += r.meta.changes ?? 0;
+    const tell = who.filter((w) => w.uploaded_by && w.uploaded_by !== me.id);
+    if (tell.length) await c.env.DB.batch(tell.map((w) => c.env.DB.prepare("INSERT INTO notices (id, user_id, kind, title, body, link, created_at) VALUES (?,?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(), w.uploaded_by, "upload_approved", w.title.slice(0, 200), null, `/book/${w.id}`, now())));
   }
   if (approved) void logActivity(c, "book.approve", { type: "books", id: null, label: `${approved} book${approved === 1 ? "" : "s"}` });
   return c.json({ approved });
