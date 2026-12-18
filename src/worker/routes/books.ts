@@ -73,7 +73,8 @@ export async function bookFilter(db: D1Database, user: AppEnv["Variables"]["user
   const uploader = get("uploader");
   if (uploader) { where.push("uploaded_by = ?"); args.push(uploader); }
   const me = user.id;
-  if (get("recommended") === "1") where.push("recommended = 1");
+  // a recommendation with no named audience is for everyone; with one, only for those people
+  if (get("recommended") === "1") { where.push("recommended = 1 AND (NOT EXISTS (SELECT 1 FROM book_recommend_for rf WHERE rf.book_id = books.id) OR EXISTS (SELECT 1 FROM book_recommend_for rf WHERE rf.book_id = books.id AND rf.user_id = ?))"); args.push(me); }
   const minStars = Math.floor(Number(get("rating")));
   if (minStars >= 1 && minStars <= 5) { where.push("id IN (SELECT book_id FROM ratings WHERE user_id = ? AND stars >= ?)"); args.push(me, minStars); }
   const state = get("state"); // my own progress: unread = never opened, reading = under 98%, finished = 98% or more
@@ -372,14 +373,35 @@ books.put("/:id/categories", async (c) => {
   return c.json({ ok: true });
 });
 
-/** Admins pick books to show on everyone's main page ("Recommended"). */
+/** Who a book is recommended to: on or off, and (if narrowed) which people. An empty list means everyone. */
+books.get("/:id/recommended", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  const row = await c.env.DB.prepare("SELECT recommended FROM books WHERE id = ? AND status = 'ready'").bind(id).first<{ recommended: number }>();
+  if (!row) return c.json({ error: "Not found" }, 404);
+  const { results } = await c.env.DB.prepare("SELECT user_id FROM book_recommend_for WHERE book_id = ?").bind(id).all<{ user_id: string }>();
+  return c.json({ on: !!row.recommended, userIds: results.map((r) => r.user_id) });
+});
+
+/** Admins pick books to show in the "Recommended" row: to everyone, or only to chosen people. */
 books.put("/:id/recommended", requireAdmin, async (c) => {
-  const b = await c.req.json<{ on?: unknown }>().catch(() => ({}) as any);
+  const b = await c.req.json<{ on?: unknown; userIds?: unknown }>().catch(() => ({}) as any);
   if (typeof b.on !== "boolean") return c.json({ error: "on must be true or false" }, 400);
   const id = c.req.param("id");
-  const res = await c.env.DB.prepare("UPDATE books SET recommended = ?, updated_at = ? WHERE id = ? AND status = 'ready'").bind(b.on ? 1 : 0, now(), id).run();
-  if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
-  void logActivity(c, "book.recommend", { type: "book", id, label: await labelOf(c, "books", id) }, b.on ? "recommended it" : "stopped recommending it");
+  const chosen: string[] = b.on && Array.isArray(b.userIds) ? [...new Set<string>(b.userIds.map(String))].slice(0, 200) : [];
+  const exists = await c.env.DB.prepare("SELECT 1 FROM books WHERE id = ? AND status = 'ready'").bind(id).first();
+  if (!exists) return c.json({ error: "Not found" }, 404);
+  // People who can be chosen: they exist and are not disabled. Checked first, so a bad list can't quietly turn "some people" into "everyone".
+  const valid = chosen.length
+    ? (await c.env.DB.prepare(`SELECT id, COALESCE(NULLIF(name, ''), email) AS n FROM users WHERE disabled = 0 AND id IN (${chosen.map(() => "?").join(",")})`).bind(...chosen).all<{ id: string; n: string }>()).results
+    : [];
+  if (chosen.length && !valid.length) return c.json({ error: "None of those people can be chosen" }, 400);
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE books SET recommended = ?, updated_at = ? WHERE id = ?").bind(b.on ? 1 : 0, now(), id),
+    c.env.DB.prepare("DELETE FROM book_recommend_for WHERE book_id = ?").bind(id),
+    ...valid.map((u) => c.env.DB.prepare("INSERT OR IGNORE INTO book_recommend_for (book_id, user_id) VALUES (?, ?)").bind(id, u.id)),
+  ]);
+  const detail = !b.on ? "stopped recommending it" : valid.length ? `recommended it to ${valid.map((u) => u.n).join(", ")}` : "recommended it to everyone";
+  void logActivity(c, "book.recommend", { type: "book", id, label: await labelOf(c, "books", id) }, detail.slice(0, 280));
   return c.json({ ok: true });
 });
 

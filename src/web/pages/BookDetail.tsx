@@ -3,6 +3,7 @@ import { usePageTitle } from "../lib/pageTitle";
 import { StatusIcon } from "../components/StatusIcon";
 import { PageSkeleton } from "../components/Skeleton";
 import { confirmThen } from "../lib/dialog";
+import RecommendPanel from "../components/RecommendPanel";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, type Book, type BundleLink } from "../lib/api";
@@ -103,11 +104,6 @@ export default function BookDetail() {
     mutationFn: () => api("/api/admin/approvals/approve", { method: "POST", json: { bookIds: [id] } }),
     onSuccess: () => { say("Approved"); for (const k of ["book", "books", "approvals", "approvals-count"]) qc.invalidateQueries({ queryKey: [k] }); },
     onError: (e: any) => setErr(e.message || "Couldn't approve it. Please try again."),
-  });
-  const recommend = useMutation({
-    mutationFn: (on: boolean) => api(`/api/books/${id}/recommended`, { method: "PUT", json: { on } }),
-    onSuccess: (_d, on) => { say(on ? "Recommended to everyone" : "No longer recommended"); for (const k of ["book", "books"]) qc.invalidateQueries({ queryKey: [k] }); },
-    onError: (e: any) => setErr(e.message || "Couldn't change that. Please try again."),
   });
   const del = useMutation({
     mutationFn: () => api(`/api/books/${id}`, { method: "DELETE" }),
@@ -255,14 +251,7 @@ export default function BookDetail() {
               <summary className="cursor-pointer select-none px-4 py-3 font-medium">Manage this book</summary>
               <div className="space-y-6 border-t border-line p-4">
           {user?.role === "admin" && <p className="text-sm"><Link to={`/admin/activity?target=${encodeURIComponent(b.id)}`} className="text-link hover:underline">See this book’s history</Link><span className="text-muted"> · who uploaded, edited or approved it</span></p>}
-          {user?.role === "admin" && (
-            <div>
-              <button className="btn-ghost" disabled={recommend.isPending} onClick={() => recommend.mutate(!b.recommended)}>
-                {b.recommended ? "★ Recommended to everyone · remove" : "☆ Recommend to everyone"}
-              </button>
-              <p className="mt-1 text-xs text-muted">Recommended books are shown in a row at the top of everyone’s main page.</p>
-            </div>
-          )}
+          {user?.role === "admin" && <RecommendPanel bookId={b.id} visibility={b.visibility} />}
 
           {b.canEdit && (
             <div className="space-y-6">
