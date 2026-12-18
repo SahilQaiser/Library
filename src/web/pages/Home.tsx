@@ -13,6 +13,7 @@ import BookCard from "../components/BookCard";
 import BookStrip from "../components/BookStrip";
 import ScrollRow from "../components/ScrollRow";
 import Cover from "../components/Cover";
+import QuoteShare from "../components/QuoteShare";
 import type { Book } from "../lib/api";
 import { langCode, langName } from "../lib/language";
 
@@ -90,7 +91,7 @@ function GoalRing() {
     <div className="card p-5">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-sm font-bold text-ink">Your {year} goal</h2>
-        {!goal.isLoading && <Link to="/stats?goal=1" className="text-sm text-link hover:underline">{g?.books || g?.dailyMinutes ? "Change" : "Set a goal"}</Link>}
+        {!goal.isLoading && <Link to="/stats?goal=1" className="tap text-sm text-link hover:underline">{g?.books || g?.dailyMinutes ? "Change" : "Set a goal"}</Link>}
       </div>
       {(goal.isLoading || stats.isLoading) && <div className="mt-3"><BlockSkeleton className="h-16 !border-0" /></div>}
       {(goal.isError || stats.isError) && <p role="alert" className="mt-3 text-sm text-muted">Couldn’t load your goal. Check your connection.</p>}
@@ -109,9 +110,10 @@ function HighlightOfTheDay() {
   const day = keyOf(new Date());
   const q = useQuery({ queryKey: ["highlight-daily", day], queryFn: () => api<Daily>(`/api/highlights/daily?day=${day}`) });
   const h = q.data?.highlight;
+  const [share, setShare] = useState(false);
   return (
     <div className="card overflow-hidden">
-      <h2 className="px-5 pt-5 text-sm font-semibold text-muted">Highlight of the day</h2>
+      <h2 className="px-5 pt-5 text-sm font-bold text-ink">Highlight of the day</h2>
       {q.isLoading && <div className="p-4"><RowsSkeleton rows={3} card={false} /></div>}
       {q.isError && <p role="alert" className="p-5 text-sm text-muted">Couldn’t load a highlight. Check your connection.</p>}
       {q.data && !h && <p className="p-5 text-sm text-muted">Highlights you make while reading will show up here, one a day. Select some text in a book to start.</p>}
@@ -121,10 +123,12 @@ function HighlightOfTheDay() {
             <p dir="auto" className="line-clamp-6 font-serif leading-snug">“{h.text}”</p>
             {h.note && <p dir="auto" className="mt-2 whitespace-pre-line text-sm italic text-muted">{h.note}</p>}
           </Link>
-          <p className="px-5 pb-5 pt-3 text-xs text-muted">
+          <p className="px-5 pb-2 pt-3 text-xs text-muted">
             <Link to={`/book/${h.bookId}`} dir="auto" className="font-medium hover:underline">{h.bookTitle}</Link>
             {h.bookAuthors.length > 0 && <> · {h.bookAuthors.join(", ")}</>} · <Link to="/notes" className="link">All notes</Link>
           </p>
+          <div className="px-5 pb-4"><button className="btn-ghost !py-1.5 text-sm" onClick={() => setShare(true)}>Share as picture</button></div>
+          {share && h.text && <QuoteShare quote={{ text: h.text, title: h.bookTitle, authors: h.bookAuthors }} onClose={() => setShare(false)} />}
         </>
       )}
     </div>
@@ -145,7 +149,7 @@ function ReadingNow() {
   return (
     <>
       <section aria-label="Continue reading" className="card flex gap-4 p-4 sm:gap-5 sm:p-5">
-        <Link to={`/book/${last.id}`} className="block w-20 shrink-0 sm:w-24" tabIndex={-1} aria-hidden><Cover book={last} /></Link>
+        <Link to={`/read/${last.id}`} className="block w-20 shrink-0 sm:w-24" tabIndex={-1} aria-hidden><Cover book={last} /></Link>
         <div className="flex min-w-0 flex-1 flex-col">
           <h2 className="text-xs font-bold uppercase tracking-wider text-muted">Continue reading</h2>
           <Link to={`/book/${last.id}`} dir="auto" className="mt-1 line-clamp-2 font-serif text-lg font-bold leading-snug hover:text-link sm:text-xl">{last.title}</Link>
@@ -161,10 +165,10 @@ function ReadingNow() {
         <section aria-label="Also reading">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 className="font-serif text-lg font-bold">Also reading</h2>
-            <Link to="/books?status=reading" className="text-sm text-link hover:underline">See all</Link>
+            <Link to="/books?status=reading" className="tap text-sm text-link hover:underline">See all</Link>
           </div>
           <ScrollRow>
-            {others.map((b) => <div key={b.id} className="w-32 shrink-0 sm:w-36"><BookCard book={b} /></div>)}
+            {others.map((b) => <div key={b.id} className="w-32 shrink-0 sm:w-36"><BookCard book={b} quiet /></div>)}
           </ScrollRow>
         </section>
       )}
@@ -214,7 +218,7 @@ function NewBooks() {
     return () => clearTimeout(h);
   }, [q.data]);
   if (hidden || !q.data?.books.length) return null;
-  return <BookStrip title={`New since your last visit (${q.data.count})`} books={q.data.books} to="/books" badge="New" action={<button className="text-muted hover:underline" onClick={() => { markSeen(); setHidden(true); }}>Dismiss</button>} toLabel="See all" />;
+  return <BookStrip title={`New since your last visit (${q.data.count})`} books={q.data.books} to="/books" badge="New" action={<button className="tap text-muted hover:underline" onClick={() => { markSeen(); setHidden(true); }}>Dismiss</button>} toLabel="See all" />;
 }
 
 function RecommendedBooks() {
@@ -256,13 +260,13 @@ function Discover() {
     <section aria-label="Discover something new">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h2 className="font-serif text-lg font-bold">Discover something new</h2>
-        <button className="text-sm text-link hover:underline disabled:opacity-50" disabled={q.isFetching} onClick={() => { setShuffled(true); void q.refetch(); }}>{q.isFetching ? "Shuffling…" : "Shuffle"}</button>
+        <button className="tap text-sm text-link hover:underline disabled:opacity-50" disabled={q.isFetching} onClick={() => { setShuffled(true); void q.refetch(); }}>{q.isFetching ? "Shuffling…" : "Shuffle"}</button>
         <span role="status" className="sr-only">{shuffled && !q.isFetching ? `Showing ${books.length} new suggestions` : ""}</span>
       </div>
       {q.isLoading && <CoverGridSkeleton count={5} className="grid grid-cols-3 gap-4 sm:grid-cols-5" />}
       {q.isError && <p role="alert" className="text-sm text-muted">Couldn’t load suggestions. Check your connection.</p>}
       <ScrollRow>
-        {books.map((b) => <div key={b.id} className="w-32 shrink-0 sm:w-36"><BookCard book={b} /></div>)}
+        {books.map((b) => <div key={b.id} className="w-32 shrink-0 sm:w-36"><BookCard book={b} quiet /></div>)}
       </ScrollRow>
     </section>
   );
@@ -331,7 +335,7 @@ function UploadNews() {
           </li>
         ))}
       </ul>
-      <button className="text-sm text-muted hover:underline" disabled={seen.isPending} onClick={() => seen.mutate()}>Got it</button>
+      <button className="tap text-sm text-muted hover:underline" disabled={seen.isPending} onClick={() => seen.mutate()}>Got it</button>
     </section>
   );
 }
@@ -360,7 +364,7 @@ function RequestNews() {
           </li>
         ))}
       </ul>
-      <div className="flex flex-wrap gap-3 text-sm"><Link to="/requests" className="text-link hover:underline" onClick={gotIt}>See your requests</Link><button className="text-muted hover:underline" onClick={gotIt}>Got it</button></div>
+      <div className="flex flex-wrap gap-3 text-sm"><Link to="/requests" className="tap text-link hover:underline" onClick={gotIt}>See your requests</Link><button className="tap text-muted hover:underline" onClick={gotIt}>Got it</button></div>
     </section>
   );
 }

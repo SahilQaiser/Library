@@ -6,7 +6,7 @@ import { useSavedBooks } from "../lib/offline";
 import ListPicker from "./ListPicker";
 import { langCode, langName } from "../lib/language";
 
-export default function BookCard({ book, pick }: { book: Book; pick?: { on: boolean; toggle: () => void } }) {
+export default function BookCard({ book, pick, badge, quiet }: { book: Book; pick?: { on: boolean; toggle: () => void }; badge?: string; quiet?: boolean }) {
   const saved = useSavedBooks().ids.has(book.id);
   const lang = langCode(book.language);
   const pct = book.percent !== undefined ? Math.round(book.percent * 100) : null;
@@ -22,11 +22,12 @@ export default function BookCard({ book, pick }: { book: Book; pick?: { on: bool
           {book.visibility && book.visibility !== "public" && (
             <span className="absolute right-1.5 top-1.5 rounded bg-black/80 px-1.5 py-0.5 text-xs text-white" title={book.visibility === "premium" ? "Premium members only" : "Restricted"}><StatusIcon kind={book.visibility === "premium" ? "premium" : "private"} /></span>
           )}
-          {saved && <span className="absolute left-1.5 top-1.5 rounded bg-black/80 px-1.5 py-0.5 text-xs text-white" title="Saved for offline reading"><StatusIcon kind="offline" /></span>}
+          {badge && <span className="absolute left-1.5 top-1.5 rounded bg-accent px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-on-accent">{badge}</span>}
+          {saved && !badge && <span className="absolute left-1.5 top-1.5 rounded bg-black/80 px-1.5 py-0.5 text-xs text-white" title="Saved for offline reading"><StatusIcon kind="offline" /></span>}
           <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 text-xs font-medium uppercase tracking-wide text-white" title={lang ? `${langName(lang)}, ${book.format.toUpperCase()}` : undefined}>{lang ? `${lang} · ` : ""}{book.format}</span>
           {book.approved === false && <span className="absolute right-1.5 top-1.5 rounded bg-amber-500 px-1.5 py-0.5 text-xs font-bold text-black" title="Only you and admins can see this until an admin approves it">Waiting for approval</span>}
         </Link>
-        <div className="absolute bottom-1.5 left-1.5 z-10"><ListPicker bookId={book.id} title={book.title} compact /></div>
+        {!quiet && <div className="absolute bottom-1.5 left-1.5 z-10"><ListPicker bookId={book.id} title={book.title} compact /></div>}
       </div>
       <Link to={`/book/${book.id}`} className="block">
         <div className="mt-3 line-clamp-2 text-[15px] font-semibold leading-snug text-ink group-hover:text-link sm:mt-2.5 sm:text-sm" dir="auto">{book.title}</div>
