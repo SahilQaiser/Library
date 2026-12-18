@@ -16,6 +16,26 @@ import Cover from "../components/Cover";
 import type { Book } from "../lib/api";
 import { langCode, langName } from "../lib/language";
 
+/** Remember whether a section had anything last time, so the next visit can hold its space while it loads (and a section that is usually empty doesn't flash a placeholder). */
+const had = (k: string) => { try { return localStorage.getItem(k) === "1"; } catch { return false; } };
+const remember = (k: string, v: boolean) => { try { localStorage.setItem(k, v ? "1" : "0"); } catch { /* private mode */ } };
+
+/** Coming back to the app after a while: reload what Home shows, so it isn't a stale page from hours ago. ("Discover" is left alone, so it doesn't reshuffle under your thumb.) */
+function useRefreshOnReturn() {
+  const qc = useQueryClient();
+  useEffect(() => {
+    let left = 0;
+    const on = () => {
+      if (document.visibilityState === "hidden") { left = Date.now(); return; }
+      if (!left || Date.now() - left < 60_000) return; // a quick glance away isn't worth a reload
+      left = 0;
+      for (const key of [["progress", "reading"], ["books", "recommended"], ["new-books"], ["notices"], ["requests", "news"], ["stats"], ["highlight-daily"]]) void qc.invalidateQueries({ queryKey: key });
+    };
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, [qc]);
+}
+
 interface Goal { year: number; books: number | null; dailyMinutes: number | null }
 type Daily = { highlight: (Highlight & { bookTitle: string; bookAuthors: string[] }) | null };
 
@@ -117,6 +137,8 @@ function ReadingNow() {
   const q = useQuery({ queryKey: ["progress", "reading"], queryFn: () => api<{ books: Book[] }>("/api/progress") });
   const books = q.data?.books ?? [];
   const last = books[0];
+  useEffect(() => { if (q.isSuccess) remember("home.reading", books.length > 0); }, [q.isSuccess, books.length]);
+  if (q.isLoading && had("home.reading")) return <BlockSkeleton className="h-40" />; // held open, so the page below doesn't jump
   if (!last) return null; // nothing in progress: no card
   const pct = Math.round((last.percent ?? 0) * 100);
   const others = books.slice(1, 7);
@@ -166,6 +188,9 @@ function NewBooks() {
 
 function RecommendedBooks() {
   const q = useQuery({ queryKey: ["books", "recommended"], queryFn: () => api<{ books: Book[] }>("/api/books?recommended=1&limit=20&sort=added") });
+  const count = q.data?.books.length ?? 0;
+  useEffect(() => { if (q.isSuccess) remember("home.recs", count > 0); }, [q.isSuccess, count]);
+  if (q.isLoading && had("home.recs")) return <section aria-label="Recommended"><h2 className="mb-3 font-serif text-lg font-bold">Recommended</h2><BlockSkeleton className="h-44" /></section>;
   return <BookStrip title="Recommended" books={q.data?.books ?? []} />;
 }
 
@@ -341,6 +366,7 @@ function FeedbackCard() {
 
 /** A small home page: your reading streak, reading goal, a highlight for the day, a monthly challenge, reading DNA and books to discover. */
 export default function Home() {
+  useRefreshOnReturn();
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <h1 className="sr-only">Home</h1>
