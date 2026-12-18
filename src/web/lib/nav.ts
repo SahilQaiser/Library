@@ -12,6 +12,7 @@ export const READING_LINKS: NavLinkDef[] = [
 export const ADMIN_LINKS: (NavLinkDef & { badge?: "approvals" })[] = [
   { to: "/upload", label: "Upload books", d: "M12 21V9m0 0l-4 4m4-4l4 4M4 3h16" },
   { to: "/admin/users", label: "Manage users", d: "M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2M10 11a4 4 0 100-8 4 4 0 000 8zM21 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8" },
+  { to: "/admin/members", label: "Members", d: "M3 3v18h18M7 14l3-3 3 2 4-5M17 8h.01" },
   { to: "/admin/categories", label: "Categories", d: "M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L2 12V2h10l8.6 8.6a2 2 0 010 2.8zM7 7h.01" },
   { to: "/admin/activity", label: "Activity", d: "M22 12h-4l-3 9L9 3l-3 9H2" },
   { to: "/admin/duplicates", label: "Duplicates", d: "M8 4H6a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2v-2M10 8h8a2 2 0 012 2v8a2 2 0 01-2 2h-8a2 2 0 01-2-2v-8a2 2 0 012-2z" },

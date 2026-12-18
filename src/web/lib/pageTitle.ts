@@ -11,7 +11,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/me$/, "Me"], [/^\/stats/, "Reading stats"], [/^\/year/, "Your year in reading"], [/^\/achievements/, "Achievements"],
   [/^\/notes/, "Notes & highlights"], [/^\/offline/, "Saved for offline"], [/^\/settings/, "Settings"], [/^\/sessions/, "Devices & sign-ins"],
   [/^\/requests/, "Book requests"], [/^\/upload/, "Upload books"], [/^\/change-password/, "Change password"],
-  [/^\/admin\/users/, "Manage users"], [/^\/admin\/storage/, "Storage"], [/^\/admin\/health/, "Library health"], [/^\/admin\/popular/, "What people read"],
+  [/^\/admin\/users/, "Manage users"], [/^\/admin\/members/, "Members"], [/^\/admin\/storage/, "Storage"], [/^\/admin\/health/, "Library health"], [/^\/admin\/popular/, "What people read"],
   [/^\/admin\/approvals/, "Approvals"], [/^\/admin\/duplicates/, "Duplicates"], [/^\/admin\/categories/, "Categories"], [/^\/admin\/activity/, "Activity"],
 ];
 

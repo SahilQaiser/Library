@@ -203,6 +203,57 @@ admin.delete("/invites/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+// ---- member insights: counts per person (how much they use the app and which features), never the content of what they wrote ----
+admin.get("/members", async (c) => {
+  const me = c.get("user");
+  // looking at everyone's habits is recorded, once per admin every 10 minutes
+  const recent = await c.env.DB.prepare("SELECT 1 FROM activity_log WHERE actor_id = ? AND action = 'members.view' AND at > ?").bind(me.id, now() - 600).first();
+  if (!recent) void logActivity(c, "members.view");
+  const t = now();
+  const day = (n: number) => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10);
+  const counts = async (sql: string) => new Map((await c.env.DB.prepare(sql).all<{ user_id: string; n: number }>()).results.map((r) => [r.user_id, r.n]));
+  const [users, time, started, sess, high, jour, mark, lists, rate, reqs, ups, goals, smart, fb] = await Promise.all([
+    c.env.DB.prepare("SELECT id, email, name, role, disabled, created_at FROM users ORDER BY created_at").all<any>(),
+    c.env.DB.prepare(
+      `SELECT user_id, COALESCE(SUM(seconds), 0) AS total, COALESCE(SUM(CASE WHEN day >= ? THEN seconds ELSE 0 END), 0) AS t7, COALESCE(SUM(CASE WHEN day >= ? THEN seconds ELSE 0 END), 0) AS t30,
+              COUNT(DISTINCT CASE WHEN day >= ? AND seconds >= 60 THEN day END) AS d30, MAX(day) AS last_day FROM reading_time GROUP BY user_id`,
+    ).bind(day(7), day(30), day(30)).all<any>(),
+    c.env.DB.prepare(
+      `SELECT p.user_id, COUNT(*) AS started, SUM(CASE WHEN p.percent >= 0.98 THEN 1 ELSE 0 END) AS finished, MAX(p.updated_at) AS last,
+              SUM(CASE WHEN b.format = 'pdf' THEN 1 ELSE 0 END) AS pdfs
+         FROM progress p JOIN books b ON b.id = p.book_id WHERE p.percent > 0.02 GROUP BY p.user_id`,
+    ).all<any>(),
+    c.env.DB.prepare("SELECT user_id, COUNT(*) AS n, MAX(last_seen_at) AS last, SUM(CASE WHEN user_agent LIKE '%Mobile%' OR user_agent LIKE '%Android%' OR user_agent LIKE '%iPhone%' THEN 1 ELSE 0 END) AS phones FROM sessions WHERE expires_at > ? GROUP BY user_id").bind(t).all<any>(),
+    c.env.DB.prepare("SELECT user_id, COUNT(*) AS n, SUM(CASE WHEN note IS NOT NULL AND TRIM(note) != '' THEN 1 ELSE 0 END) AS notes FROM highlights GROUP BY user_id").all<any>(),
+    counts("SELECT user_id, COUNT(*) AS n FROM journal_entries GROUP BY user_id"),
+    counts("SELECT user_id, COUNT(*) AS n FROM bookmarks GROUP BY user_id"),
+    counts("SELECT user_id, COUNT(*) AS n FROM shelves GROUP BY user_id"),
+    counts("SELECT user_id, COUNT(*) AS n FROM ratings GROUP BY user_id"),
+    counts("SELECT user_id, COUNT(*) AS n FROM book_requests GROUP BY user_id"),
+    counts("SELECT uploaded_by AS user_id, COUNT(*) AS n FROM books WHERE status = 'ready' AND uploaded_by IS NOT NULL GROUP BY uploaded_by"),
+    counts("SELECT user_id, COUNT(*) AS n FROM reading_goals GROUP BY user_id"),
+    counts("SELECT user_id, COUNT(*) AS n FROM smart_collections GROUP BY user_id"),
+    c.env.DB.prepare("SELECT f.id, f.question, f.answer, f.created_at, u.name, u.email FROM member_feedback f JOIN users u ON u.id = f.user_id ORDER BY f.created_at DESC LIMIT 100").all<any>().catch(() => ({ results: [] as any[] })), // before the migration exists
+  ]);
+  const by = <T extends { user_id: string }>(rows: T[]) => new Map(rows.map((r) => [r.user_id, r]));
+  const T = by(time.results), S = by(started.results), N = by(sess.results), H = by(high.results);
+  return c.json({
+    members: users.results.map((u: any) => {
+      const tm = T.get(u.id), st = S.get(u.id), se = N.get(u.id), hi = H.get(u.id);
+      const last = Math.max(se?.last ?? 0, st?.last ?? 0) || null;
+      return {
+        id: u.id, name: u.name?.trim() || null, email: u.email, role: u.role, disabled: !!u.disabled, joinedAt: u.created_at, lastActive: last,
+        seconds7: tm?.t7 ?? 0, seconds30: tm?.t30 ?? 0, secondsTotal: tm?.total ?? 0, readDays30: tm?.d30 ?? 0,
+        started: st?.started ?? 0, finished: st?.finished ?? 0, pdfs: st?.pdfs ?? 0,
+        devices: se?.n ?? 0, phones: se?.phones ?? 0,
+        highlights: hi?.n ?? 0, notes: hi?.notes ?? 0, journal: jour.get(u.id) ?? 0, bookmarks: mark.get(u.id) ?? 0, lists: lists.get(u.id) ?? 0,
+        ratings: rate.get(u.id) ?? 0, requests: reqs.get(u.id) ?? 0, uploads: ups.get(u.id) ?? 0, goals: goals.get(u.id) ?? 0, smart: smart.get(u.id) ?? 0,
+      };
+    }),
+    feedback: fb.results.map((r: any) => ({ id: r.id, question: r.question, answer: r.answer, at: r.created_at, who: r.name?.trim() || r.email })),
+  });
+});
+
 // ---- what people read: counts only, never who read what ----
 admin.get("/popular", async (c) => {
   const days = c.req.query("days") === "all" ? 0 : Math.min(Math.max(Math.floor(Number(c.req.query("days"))) || 30, 1), 365);

@@ -10,6 +10,7 @@ import BookDetail from "./pages/BookDetail";
 import Bundle from "./pages/Bundle";
 import Upload from "./pages/Upload";
 import Users from "./pages/Users";
+import Members from "./pages/Members";
 import Storage from "./pages/Storage";
 import Duplicates from "./pages/Duplicates";
 import Notes from "./pages/Notes";
@@ -84,6 +85,7 @@ export default function App() {
             <Route element={<Protected admin />}>
               <Route path="/admin/upload" element={<Navigate to="/upload" replace />} />
               <Route path="/admin/users" element={<Users />} />
+              <Route path="/admin/members" element={<Members />} />
               <Route path="/admin/storage" element={<Storage />} />
               <Route path="/admin/health" element={<Health />} />
               <Route path="/admin/popular" element={<Popular />} />

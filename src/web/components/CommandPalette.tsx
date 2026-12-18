@@ -17,7 +17,7 @@ const PAGES: { label: string; to: string; admin?: boolean; uploader?: boolean }[
   { label: "Reading stats", to: "/stats" }, { label: "Achievements", to: "/achievements" }, { label: "Year in reading", to: "/year" }, { label: "Notes & highlights", to: "/notes" },
   { label: "Saved for offline", to: "/offline" }, { label: "Request a book", to: "/requests" }, { label: "Settings", to: "/settings" }, { label: "Devices & sessions", to: "/sessions" },
   { label: "Upload books", to: "/upload", uploader: true },
-  { label: "Manage users", to: "/admin/users", admin: true }, { label: "Approvals", to: "/admin/approvals", admin: true }, { label: "Library health", to: "/admin/health", admin: true }, { label: "Storage", to: "/admin/storage", admin: true },
+  { label: "Manage users", to: "/admin/users", admin: true }, { label: "Members: how people use the app", to: "/admin/members", admin: true }, { label: "Approvals", to: "/admin/approvals", admin: true }, { label: "Library health", to: "/admin/health", admin: true }, { label: "Storage", to: "/admin/storage", admin: true },
 ];
 
 /** Ctrl/⌘ + K: jump to a book, list, highlight or page from anywhere. */

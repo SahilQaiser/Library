@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { BlockSkeleton, RowsSkeleton, CoverGridSkeleton } from "../components/Skeleton";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { MIN_ACTIVE, addDays, bestStreak, currentStreak, keyOf, useStats } from "../lib/useStats";
@@ -256,6 +256,36 @@ function ReadingStats() {
   );
 }
 
+/** One optional question, shown until it is answered or put off ("Not now" asks again in a month). Answers go to the admins' Members page. */
+function FeedbackCard() {
+  const KEY = "feedback.v1";
+  const [state, setState] = useState<"ask" | "thanks" | "hidden">(() => {
+    try { const v = localStorage.getItem(KEY); if (v === "done") return "hidden"; if (v && Number(v) > Date.now()) return "hidden"; } catch { /* ask */ }
+    return "ask";
+  });
+  const [text, setText] = useState("");
+  const [err, setErr] = useState("");
+  const send = useMutation({
+    mutationFn: () => api("/api/feedback", { method: "POST", json: { answer: text } }),
+    onSuccess: () => { try { localStorage.setItem(KEY, "done"); } catch { /* private mode */ } setState("thanks"); setErr(""); },
+    onError: (e: Error) => setErr(e.message),
+  });
+  if (state === "hidden") return null;
+  if (state === "thanks") return <p role="status" className="card px-5 py-4 text-sm text-muted">Thank you. That helps.</p>;
+  return (
+    <section aria-labelledby="fb-q" className="card space-y-3 p-5">
+      <h2 id="fb-q" className="font-serif text-lg font-bold">One question</h2>
+      <p className="text-sm text-muted">What would make you read here more? Optional. Only the admins can read your answer.</p>
+      <textarea className="input min-h-20" maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} aria-labelledby="fb-q" placeholder="A feature, a book, something that annoys you…" />
+      {err && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{err}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button className="btn" disabled={send.isPending || text.trim().length < 2} onClick={() => send.mutate()}>{send.isPending ? "Sending…" : "Send"}</button>
+        <button className="btn-ghost" onClick={() => { try { localStorage.setItem(KEY, String(Date.now() + 30 * 86400_000)); } catch { /* private mode */ } setState("hidden"); }}>Not now</button>
+      </div>
+    </section>
+  );
+}
+
 /** A small home page: your reading streak, reading goal, a highlight for the day, a monthly challenge, reading DNA and books to discover. */
 export default function Home() {
   return (
@@ -267,6 +297,7 @@ export default function Home() {
       <Discover />
       <p className="-mt-1 text-sm"><Link to="/books" className="text-link hover:underline">Browse all books →</Link></p>
       <ReadingStats />
+      <FeedbackCard />
     </div>
   );
 }
