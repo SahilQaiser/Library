@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
+import { RowsSkeleton } from "../components/Skeleton";
 
 interface Usage {
   generatedAt: number;
@@ -63,12 +64,12 @@ function Donut({ slices, size = 240, thickness = 30, center, label, tip, ring }:
     const len = (s.value / total) * C;
     const dash = Math.max(len - GAP, 1.5), start = acc;
     acc += len;
-    return { s, dash, start, anchorAngle: ((start + len / 2) / C) * 2 * Math.PI - Math.PI / 2 };
+    return { s, dash, start };
   });
   const R2 = r + thickness / 2 + 7; // radius of the optional outer status arc
   return (
     <div className="relative mx-auto shrink-0" style={{ width: box, height: box }}>
-      <svg width={box} height={box} viewBox={`0 0 ${box} ${box}`} role="group" aria-label={label} className="overflow-visible">
+      <svg width={box} height={box} viewBox={`0 0 ${box} ${box}`} role="img" aria-label={`${label}. ${slices.filter((s) => s.value > 0).map((s) => `${s.name}: ${s.lines[0]}`).join(". ")}.`} className="overflow-visible">
         {ring && (
           <>
             <circle cx={mid} cy={mid} r={R2} fill="none" stroke={`color-mix(in srgb, ${ring.color} 18%, var(--c-surface))`} strokeWidth={4} />
@@ -76,18 +77,12 @@ function Donut({ slices, size = 240, thickness = 30, center, label, tip, ring }:
                     strokeDasharray={`${Math.max(ring.fraction, 0.01) * 2 * Math.PI * R2} ${2 * Math.PI * R2}`} />
           </>
         )}
-        {arcs.map(({ s, dash, start, anchorAngle }) => (
+        {arcs.map(({ s, dash, start }) => (
           <circle key={s.key} className="donut-seg" cx={mid} cy={mid} r={r} fill="none" stroke={s.color} strokeWidth={thickness}
                   style={{ ["--t" as string]: `${thickness}px` }}
                   strokeDasharray={`${dash} ${C - dash}`} strokeDashoffset={-start} transform={`rotate(-90 ${mid} ${mid})`}
-                  tabIndex={0} role="img" aria-label={`${s.name}: ${s.lines.join(", ")}`}
                   onPointerMove={(e) => tip.show({ x: e.clientX, y: e.clientY, title: s.name, lines: s.lines })}
-                  onPointerLeave={tip.hide}
-                  onFocus={(e) => {
-                    const b = e.currentTarget.ownerSVGElement!.getBoundingClientRect();
-                    tip.show({ x: b.left + mid + Math.cos(anchorAngle) * r, y: b.top + mid + Math.sin(anchorAngle) * r, title: s.name, lines: s.lines });
-                  }}
-                  onBlur={tip.hide} />
+                  onPointerLeave={tip.hide} />
         ))}
       </svg>
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-center" style={{ padding: thickness + pad + 10 }}>{center}</div>
@@ -116,9 +111,9 @@ function ChartCard({ title, subtitle, table, children }: { title: string; subtit
           <h2 className="font-serif text-lg font-bold">{title}</h2>
           {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
         </div>
-        <div className="flex shrink-0 overflow-hidden rounded-md border border-line text-xs" role="group" aria-label={`${title}: view`}>
-          <button className={`px-2.5 py-1.5 ${!asTable ? "bg-sunken font-semibold" : "hover:bg-sunken"}`} onClick={() => setAsTable(false)} aria-pressed={!asTable}>Chart</button>
-          <button className={`border-l border-line px-2.5 py-1.5 ${asTable ? "bg-sunken font-semibold" : "hover:bg-sunken"}`} onClick={() => setAsTable(true)} aria-pressed={asTable}>Table</button>
+        <div className="flex shrink-0 overflow-hidden rounded-md border border-line" role="group" aria-label={`${title}: view`}>
+          <button className={`tap px-3 py-1.5 text-sm ${!asTable ? "bg-sunken font-semibold" : "hover:bg-sunken"}`} onClick={() => setAsTable(false)} aria-pressed={!asTable}>Chart</button>
+          <button className={`tap border-l border-line px-3 py-1.5 text-sm ${asTable ? "bg-sunken font-semibold" : "hover:bg-sunken"}`} onClick={() => setAsTable(true)} aria-pressed={asTable}>Table</button>
         </div>
       </div>
       {asTable ? table : children}
@@ -150,15 +145,19 @@ function Meter({ used, quota, label, height = 12 }: { used: number; quota: numbe
 // ---------------------------------------------------------------- page
 export default function Storage() {
   const qc = useQueryClient();
-  const { data, isLoading, isError, error, isFetching } = useQuery({
+  const { data, isLoading, isError, error, isFetching, refetch } = useQuery({
     queryKey: ["storage"], queryFn: () => api<Usage>("/api/admin/storage"), placeholderData: (p) => p, refetchOnWindowFocus: false,
   });
   const [refreshError, setRefreshError] = useState("");
+  const [refreshed, setRefreshed] = useState(""); // spoken after a refresh
+  const [cool, setCool] = useState(false); // each refresh reads the whole bucket (a metered Cloudflare call), so pause a few seconds between them
   const refresh = async () => {
-    setRefreshError("");
+    setRefreshError(""); setRefreshed("");
     try {
       const d = await qc.fetchQuery({ queryKey: ["storage"], queryFn: () => api<Usage>("/api/admin/storage?refresh=1"), staleTime: 0 });
       qc.setQueryData(["storage"], d);
+      setRefreshed(`Storage measured again at ${new Date(d.generatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`);
+      setCool(true); window.setTimeout(() => setCool(false), 10_000);
     } catch (e: any) { setRefreshError(e.message || "Couldn't refresh. Try again."); }
   };
   const [clearing, setClearing] = useState(false);
@@ -169,15 +168,22 @@ export default function Storage() {
       const { removed } = await api<{ removed: number }>("/api/admin/purge-pending", { method: "POST" });
       setCleared(removed ? `Removed ${removed} unfinished ${removed === 1 ? "upload" : "uploads"}.` : "Nothing to clear: those uploads are still recent. Try again in an hour.");
       await refresh();
-    } catch (e: any) { setCleared(e.message); } finally { setClearing(false); }
+    } catch (e: any) { setCleared(e.message); } finally { setClearing(false); window.setTimeout(() => document.getElementById("storage-msg")?.focus(), 50); } // the button may be gone by now
   };
   const tipA = useTip();
   const tipB = useTip();
   const [when, setWhen] = useState("");
   useEffect(() => { if (data) setWhen(new Date(data.generatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })); }, [data]);
 
-  if (isLoading) return <p className="text-muted">Measuring storage…</p>;
-  if (isError || !data) return <p className="text-red-700 dark:text-red-400">Couldn’t load storage usage: {(error as Error)?.message}</p>;
+  if (isLoading || isError || !data) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-5">
+        <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Storage</h1>
+        {isLoading ? <><p role="status" className="text-sm text-muted">Measuring storage…</p><RowsSkeleton cover={false} /></>
+          : <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load storage usage: {(error as Error)?.message || "check your connection"}. <button className="ml-2 underline" onClick={() => void refetch()}>Try again</button></p>}
+      </div>
+    );
+  }
 
   const { files, database, library, uploaders } = data;
   const frac = Math.min(files.used / files.quota, 1);
@@ -207,12 +213,13 @@ export default function Storage() {
   ];
 
   return (
-    <div className={`viz mx-auto max-w-3xl space-y-8 transition-opacity ${isFetching ? "opacity-60" : ""}`}>
+    <div className={`viz mx-auto max-w-3xl space-y-8 transition-opacity ${isFetching ? "opacity-80" : ""}`} aria-busy={isFetching}>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Storage</h1>
         <span className="text-sm text-muted">{when && `Measured at ${when}`}</span>
         {refreshError && <span role="alert" className="text-sm text-red-700 dark:text-red-400">{refreshError}</span>}
-        <button className="btn-ghost ml-auto !py-1.5 text-sm" onClick={refresh} disabled={isFetching}>{isFetching ? "Measuring…" : "Refresh"}</button>
+        <button className="btn-ghost ml-auto !py-1.5 text-sm" onClick={refresh} disabled={isFetching || cool} title={cool ? "Measured just now" : undefined}>{isFetching ? "Measuring…" : cool ? "Just measured" : "Refresh"}</button>
+        <span role="status" className="sr-only">{refreshed}</span>
       </div>
 
       {/* ---- the headline: the whole quota as a donut ---- */}
@@ -284,7 +291,7 @@ export default function Storage() {
             <button className="btn-ghost !py-1.5 text-sm" disabled={clearing} onClick={clearPending}>{clearing ? "Clearing…" : "Clear old ones"}</button>
           </div>
         )}
-        {cleared && <p className="mt-3 text-sm text-muted">{cleared}</p>}
+        <p id="storage-msg" tabIndex={-1} role="status" className={cleared ? "mt-3 text-sm text-muted outline-none" : "sr-only"}>{cleared}</p>
       </section>
 
       <p className="text-xs text-muted">
