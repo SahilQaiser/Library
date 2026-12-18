@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { now } from "../auth/session";
-import { requireAdmin, requireReady } from "../auth/middleware";
+import { requireReady } from "../auth/middleware";
+import { canSeeBook } from "../access";
 import { labelOf, logActivity } from "../activity";
 
 // Book requests: members ask, admins answer. A member only ever sees their own.
@@ -12,9 +13,9 @@ const MAX_OPEN_PER_USER = 20;
 const STATUSES = ["open", "added", "declined"] as const;
 const clip = (v: unknown, n: number) => { const s = String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n); return s || null; };
 
-const shape = (r: any, admin: boolean) => ({
+const shape = (r: any, admin: boolean, book?: { id: string; title: string } | null) => ({
   id: r.id, title: r.title, author: r.author, note: r.note, status: r.status, adminNote: r.admin_note,
-  createdAt: r.created_at, updatedAt: r.updated_at,
+  createdAt: r.created_at, updatedAt: r.updated_at, bookId: book?.id ?? null, bookTitle: book?.title ?? null,
   ...(admin ? { requester: r.name?.trim() || r.email } : {}),
 });
 
@@ -28,10 +29,16 @@ requests.get("/", async (c) => {
   if (!all) { where.push("r.user_id = ?"); args.push(me.id); }
   if (status && (STATUSES as readonly string[]).includes(status)) { where.push("r.status = ?"); args.push(status); }
   const { results } = await c.env.DB.prepare(
-    `SELECT r.*, u.name, u.email FROM book_requests r JOIN users u ON u.id = r.user_id
+    `SELECT r.*, u.name, u.email, b.title AS book_title, b.status AS book_status FROM book_requests r JOIN users u ON u.id = r.user_id LEFT JOIN books b ON b.id = r.book_id
       ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY (r.status = 'open') DESC, r.created_at DESC LIMIT 300`,
   ).bind(...args).all();
-  return c.json({ requests: results.map((r) => shape(r, all)) });
+  // the book an "added" request became: shown only to someone who may open it
+  const out = [];
+  for (const r of results as any[]) {
+    const linked = r.book_id && r.book_status === "ready" && (me.role === "admin" || (await canSeeBook(c.env.DB, me, r.book_id))) ? { id: r.book_id as string, title: r.book_title as string } : null;
+    out.push(shape(r, all, linked));
+  }
+  return c.json({ requests: out });
 });
 
 /** How many requests are waiting for an answer (admins only; others get 0). */
@@ -55,20 +62,41 @@ requests.post("/", async (c) => {
   return c.json({ id }, 201);
 });
 
-requests.patch("/:id", requireAdmin, async (c) => {
+/** Admins answer a request (status, a note, which book it became); the person who asked can fix the wording while it is still waiting. */
+requests.patch("/:id", async (c) => {
+  const me = c.get("user");
+  const admin = me.role === "admin";
+  const id = c.req.param("id");
+  const row = await c.env.DB.prepare("SELECT user_id, status FROM book_requests WHERE id = ?").bind(id).first<{ user_id: string; status: string }>();
+  if (!row || (!admin && row.user_id !== me.id)) return c.json({ error: "Not found" }, 404);
   const b = await c.req.json<any>().catch(() => ({}));
   const sets: string[] = [];
   const vals: unknown[] = [];
-  if (b.status !== undefined) {
-    if (!(STATUSES as readonly string[]).includes(b.status)) return c.json({ error: "Invalid status" }, 400);
-    sets.push("status = ?"); vals.push(b.status);
+  if (b.status !== undefined || b.adminNote !== undefined || b.bookId !== undefined) {
+    if (!admin) return c.json({ error: "Only admins can answer a request" }, 403);
+    if (b.status !== undefined) {
+      if (!(STATUSES as readonly string[]).includes(b.status)) return c.json({ error: "Invalid status" }, 400);
+      sets.push("status = ?"); vals.push(b.status);
+      if (b.status !== "added") sets.push("book_id = NULL"); // only an added request points at a book
+    }
+    if (b.adminNote !== undefined) { sets.push("admin_note = ?"); vals.push(clip(b.adminNote, 500)); }
+    if (b.bookId !== undefined && b.bookId !== null) {
+      const ok = await c.env.DB.prepare("SELECT 1 FROM books WHERE id = ? AND status = 'ready'").bind(String(b.bookId)).first();
+      if (!ok) return c.json({ error: "That book wasn't found" }, 400);
+      sets.push("book_id = ?"); vals.push(String(b.bookId));
+    }
   }
-  if (b.adminNote !== undefined) { sets.push("admin_note = ?"); vals.push(clip(b.adminNote, 500)); }
+  if (b.title !== undefined || b.author !== undefined || b.note !== undefined) {
+    if (!admin && row.status !== "open") return c.json({ error: "Only a waiting request can be changed" }, 400);
+    if (b.title !== undefined) { const t = clip(b.title, 200); if (!t) return c.json({ error: "Please enter the book's title" }, 400); sets.push("title = ?"); vals.push(t); }
+    if (b.author !== undefined) { sets.push("author = ?"); vals.push(clip(b.author, 200)); }
+    if (b.note !== undefined) { sets.push("note = ?"); vals.push(clip(b.note, 1000)); }
+  }
   if (!sets.length) return c.json({ error: "Nothing to update" }, 400);
   sets.push("updated_at = ?"); vals.push(now());
-  const res = await c.env.DB.prepare(`UPDATE book_requests SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();
+  const res = await c.env.DB.prepare(`UPDATE book_requests SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
   if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
-  void logActivity(c, "request.update", { type: "request", id: c.req.param("id"), label: await labelOf(c, "book_requests", c.req.param("id")) }, b.status ?? "note");
+  if (admin) void logActivity(c, "request.update", { type: "request", id, label: await labelOf(c, "book_requests", id) }, b.status ?? (b.bookId ? "linked a book" : "note"));
   return c.json({ ok: true });
 });
 

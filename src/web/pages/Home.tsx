@@ -256,6 +256,35 @@ function ReadingStats() {
   );
 }
 
+/** Answers to the books you asked for, until you have looked at them. */
+function RequestNews() {
+  const seenAt = () => { try { return Number(localStorage.getItem("requests.seen") || 0); } catch { return 0; } };
+  const [hidden, setHidden] = useState(false);
+  const q = useQuery({
+    queryKey: ["requests", "news"], staleTime: 5 * 60_000, retry: false, refetchOnWindowFocus: false,
+    queryFn: () => api<{ requests: { id: string; title: string; status: "open" | "added" | "declined"; adminNote: string | null; updatedAt: number; bookId: string | null; bookTitle: string | null }[] }>("/api/requests"),
+  });
+  const since = seenAt();
+  const news = (q.data?.requests ?? []).filter((r) => r.status !== "open" && r.updatedAt > since).slice(0, 3);
+  if (hidden || !news.length) return null;
+  const gotIt = () => { try { localStorage.setItem("requests.seen", String(Math.floor(Date.now() / 1000))); } catch { /* private mode */ } setHidden(true); };
+  return (
+    <section aria-label="Answers to your book requests" className="card space-y-2 p-4">
+      <h2 className="text-xs font-bold uppercase tracking-wider text-muted">About your requests</h2>
+      <ul className="space-y-1.5 text-sm">
+        {news.map((r) => (
+          <li key={r.id}>
+            {r.status === "added"
+              ? <><strong dir="auto">“{r.title}”</strong> was added to the library. {r.bookId ? <Link to={`/book/${r.bookId}`} className="text-link hover:underline">Open it</Link> : <Link to="/books" className="text-link hover:underline">Find it</Link>}</>
+              : <><strong dir="auto">“{r.title}”</strong> can’t be added right now.{r.adminNote ? <span className="text-muted"> {r.adminNote}</span> : null}</>}
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap gap-3 text-sm"><Link to="/requests" className="text-link hover:underline" onClick={gotIt}>See your requests</Link><button className="text-muted hover:underline" onClick={gotIt}>Got it</button></div>
+    </section>
+  );
+}
+
 /** One optional question, shown until it is answered or put off ("Not now" asks again in a month). Answers go to the admins' Members page. */
 function FeedbackCard() {
   const KEY = "feedback.v1";
@@ -292,6 +321,7 @@ export default function Home() {
     <div className="mx-auto max-w-3xl space-y-5">
       <h1 className="sr-only">Home</h1>
       <ReadingNow />
+      <RequestNews />
       <NewBooks />
       <RecommendedBooks />
       <Discover />
