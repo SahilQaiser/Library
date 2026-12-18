@@ -214,8 +214,15 @@ admin.get("/popular", async (c) => {
   ).bind(since).first<any>();
   const finished = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM progress p JOIN books b ON b.id = p.book_id WHERE b.status = 'ready' AND p.percent >= 0.98 AND p.updated_at >= ?")
     .bind(days ? Math.floor(Date.now() / 1000) - days * 86400 : 0).first<{ n: number }>();
+  // the lists above are capped (25 and 100): say how many there really are, and how many people could have read
+  const readBooks = (await c.env.DB.prepare("SELECT COUNT(DISTINCT r.book_id) AS n FROM reading_time r JOIN books b ON b.id = r.book_id WHERE b.status = 'ready' AND r.day >= ?").bind(since).first<{ n: number }>())?.n ?? 0;
+  const unopenedAll = (await c.env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM books b WHERE b.status = 'ready' AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.book_id = b.id) AND NOT EXISTS (SELECT 1 FROM reading_time r WHERE r.book_id = b.id)`,
+  ).first<{ n: number }>())?.n ?? 0;
+  const members = (await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE disabled = 0").first<{ n: number }>())?.n ?? 0;
   const shape = (r: any) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[] });
   return c.json({
+    members, readBooks, unopenedAll,
     days: days || null, readers: totals?.readers ?? 0, seconds: totals?.seconds ?? 0, pages: totals?.pages ?? 0, finished: finished?.n ?? 0,
     popular: read.map((r) => ({ ...shape(r), readers: r.readers, seconds: r.seconds })),
     unopened: never.map((r) => ({ ...shape(r), addedAt: r.added_at })),
