@@ -40,7 +40,7 @@ admin.get("/users/:id/reading", async (c) => {
   const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
   const [books, time] = await Promise.all([
     c.env.DB.prepare(
-      `SELECT b.id, b.title, b.authors, b.cover_v, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, p.percent, p.updated_at
+      `SELECT b.id, b.title, b.authors, b.format, b.cover_v, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, p.percent, p.updated_at, p.page, p.page_total, p.chapter, p.device
          FROM progress p JOIN books b ON b.id = p.book_id
         WHERE p.user_id = ? AND b.status = 'ready' AND p.percent > 0 ORDER BY p.updated_at DESC LIMIT 300`,
     ).bind(id).all<any>(),
@@ -49,7 +49,7 @@ admin.get("/users/:id/reading", async (c) => {
               COUNT(DISTINCT CASE WHEN seconds >= 60 THEN day END) AS days FROM reading_time WHERE user_id = ?`,
     ).bind(since, id).first<{ total: number; last30: number; days: number }>(),
   ]);
-  const shape = (r: any) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[], hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0), percent: r.percent, at: r.updated_at });
+  const shape = (r: any) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[], hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0), percent: r.percent, at: r.updated_at, format: r.format as string, page: r.page ?? null, pageTotal: r.page_total ?? null, chapter: r.chapter ?? null, device: r.device ?? null });
   const rows = books.results.map(shape);
   return c.json({
     user: { id: who.id, email: who.email, name: who.name },

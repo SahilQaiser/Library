@@ -86,7 +86,7 @@ export function useSavedBooks() {
 
 // ---- reading progress that couldn't be sent (no network) is kept and sent later ----
 const QUEUE = "progress.queue";
-type Queued = Record<string, { locator: string; percent: number; updatedAt: number; device?: string }>;
+type Queued = Record<string, { locator: string; percent: number; updatedAt: number; device?: string; page?: number; pageTotal?: number; chapter?: string }>;
 const readQueue = (): Queued => { try { return JSON.parse(localStorage.getItem(QUEUE) ?? "{}"); } catch { return {}; } };
 const writeQueue = (q: Queued) => { try { localStorage.setItem(QUEUE, JSON.stringify(q)); } catch { /* storage full: progress will sync next time */ } };
 
@@ -96,7 +96,7 @@ export function forgetQueuedProgress(bookId: string) { const q = readQueue(); if
 export const queuedProgress = (bookId: string) => readQueue()[bookId] ?? null;
 
 /** Send reading progress; if the network is unavailable, remember it and retry when it returns. */
-export async function sendProgress(bookId: string, body: { locator: string; percent: number; updatedAt: number; device?: string }, keepalive = false) {
+export async function sendProgress(bookId: string, body: { locator: string; percent: number; updatedAt: number; device?: string; page?: number; pageTotal?: number; chapter?: string }, keepalive = false) {
   try {
     const r = await fetch(`/api/progress/${bookId}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive });
     if (r.status === 401) { notifyUnauthorized(); return; }

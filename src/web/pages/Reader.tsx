@@ -342,7 +342,7 @@ export default function Reader() {
   // ---------- open book + progress sync ----------
   useEffect(() => {
     let disposed = false;
-    let pending: { locator: string; percent: number; updatedAt: number } | null = null;
+    let pending: { locator: string; percent: number; updatedAt: number; page?: number; pageTotal?: number; chapter?: string } | null = null;
     let timer: number | undefined;
 
     const flush = (keepalive = false) => {
@@ -514,7 +514,7 @@ export default function Reader() {
             pageNum, pageTotal,
             page: pageLabel,
           });
-          pending = { locator, percent: p, updatedAt: Math.floor(Date.now() / 1000) };
+          pending = { locator, percent: p, updatedAt: Math.floor(Date.now() / 1000), page: pageNum || undefined, pageTotal: pageTotal || undefined, chapter: d.tocItem?.label?.trim() || undefined };
           clearTimeout(timer);
           timer = window.setTimeout(() => flush(), 8000);
         });

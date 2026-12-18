@@ -81,18 +81,21 @@ progress.get("/:bookId", async (c) => {
 });
 
 progress.put("/:bookId", async (c) => {
-  const b = await c.req.json<{ locator?: string; percent?: number; device?: string; updatedAt?: number }>().catch(() => ({}) as any);
+  const b = await c.req.json<{ locator?: string; percent?: number; device?: string; updatedAt?: number; page?: number; pageTotal?: number; chapter?: string }>().catch(() => ({}) as any);
   const locator = String(b.locator ?? "");
   const percent = Number(b.percent);
   if (!locator || locator.length > 2000 || !Number.isFinite(percent)) return c.json({ error: "Invalid progress" }, 400);
   if (!(await canSeeBook(c.env.DB, c.get("user"), c.req.param("bookId")))) return c.json({ error: "Not found" }, 404);
   const updatedAt = Math.min(Number(b.updatedAt) || now(), now() + 60);
+  // the page and chapter, as the reader showed them (optional; for the admins' view of who is where)
+  const whole = (v: unknown) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 && n < 100000 ? n : null; };
+  const page = whole(b.page), pageTotal = whole(b.pageTotal), chapter = String(b.chapter ?? "").replace(/\s+/g, " ").trim().slice(0, 120) || null;
   // last-write-wins on client timestamp
   await c.env.DB.prepare(
-    `INSERT INTO progress (user_id, book_id, locator, percent, device, updated_at) VALUES (?,?,?,?,?,?)
+    `INSERT INTO progress (user_id, book_id, locator, percent, device, updated_at, page, page_total, chapter) VALUES (?,?,?,?,?,?,?,?,?)
      ON CONFLICT(user_id, book_id) DO UPDATE SET locator = excluded.locator, percent = excluded.percent,
-       device = excluded.device, updated_at = excluded.updated_at WHERE excluded.updated_at >= progress.updated_at`,
-  ).bind(c.get("user").id, c.req.param("bookId"), locator, Math.min(Math.max(percent, 0), 1), String(b.device ?? "").slice(0, 80) || null, updatedAt).run();
+       device = excluded.device, updated_at = excluded.updated_at, page = excluded.page, page_total = excluded.page_total, chapter = excluded.chapter WHERE excluded.updated_at >= progress.updated_at`,
+  ).bind(c.get("user").id, c.req.param("bookId"), locator, Math.min(Math.max(percent, 0), 1), String(b.device ?? "").slice(0, 80) || null, updatedAt, page, pageTotal, chapter).run();
   return c.json({ ok: true });
 });
 

@@ -5,11 +5,16 @@ import { api } from "../lib/api";
 import { ago } from "../lib/device";
 import Cover from "./Cover";
 
-interface B { id: string; title: string; authors: string[]; hasCover: boolean; coverV: number; percent: number; at: number }
+interface B { id: string; title: string; authors: string[]; hasCover: boolean; coverV: number; percent: number; at: number; format: string; page: number | null; pageTotal: number | null; chapter: string | null; device: string | null }
 interface Data { user: { id: string; email: string; name: string | null }; stats: { totalSeconds: number; last30Seconds: number; readingDays: number }; reading: B[]; finished: B[] }
 
 const hours = (s: number) => (s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(s >= 36000 ? 0 : 1)} h`);
 const day = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+/** "Page 112 of 340", or "about page 112 of 340" for books that reflow (the page count there is the reader's own estimate). */
+const where = (b: B) => b.page ? `${b.format === "pdf" ? "Page" : "About page"} ${b.page}${b.pageTotal ? ` of ${b.pageTotal}` : ""}` : `About ${Math.round(b.percent * 100)}% through`;
+const RIGHT_NOW = 10 * 60; // seconds
+const isNow = (b: B) => Date.now() / 1000 - b.at < RIGHT_NOW;
 
 function List({ title, books, finished, more, setMore }: { title: string; books: B[]; finished?: boolean; more: boolean; setMore: (v: boolean) => void }) {
   const LIMIT = 6;
@@ -25,6 +30,10 @@ function List({ title, books, finished, more, setMore }: { title: string; books:
               <div className="min-w-0 flex-1">
                 <Link to={`/book/${b.id}`} dir="auto" className="line-clamp-1 font-medium text-link hover:underline">{b.title}</Link>
                 <div dir="auto" className="line-clamp-1 text-xs text-muted">{b.authors.join(", ") || "Unknown author"}</div>
+                {!finished && <div dir="auto" className="text-xs">
+                  {isNow(b) && <span className="mr-1.5 inline-flex items-center gap-1 font-medium text-green-700 dark:text-green-400"><span aria-hidden className="h-1.5 w-1.5 rounded-full bg-green-500" />Reading right now.</span>}
+                  <span className="text-ink">{where(b)}</span>{b.chapter ? <span className="text-muted"> · {b.chapter}</span> : null}{b.device ? <span className="text-muted"> · on {b.device}</span> : null}
+                </div>}
               </div>
               {finished ? <span className="shrink-0 text-xs text-muted">Finished {day(b.at)}</span> : (
                 <span className="flex w-32 shrink-0 flex-col items-end gap-1 text-xs text-muted">
