@@ -124,7 +124,7 @@ function GoalCard({ year, finished, todaySeconds, last7 }: { year: number; finis
 function StatsSkeleton() {
   const bar = "animate-pulse rounded bg-sunken";
   return (
-    <div role="status" aria-busy="true" className="max-w-3xl space-y-6">
+    <div role="status" aria-busy="true" className="mx-auto max-w-3xl space-y-6">
       <span className="sr-only">Loading your stats…</span>
       <div aria-hidden className="space-y-6">
         <div className={`${bar} h-9 w-72`} />
@@ -195,7 +195,7 @@ export default function Stats() {
   const noCounts = metric !== "seconds" && allTime === 0;
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Reading stats</h1>
         <p className="mt-1 text-sm text-muted">Time counts while a book is open and you’re turning pages, from now on. It’s private to you.</p>
