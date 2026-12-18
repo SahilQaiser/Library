@@ -18,12 +18,21 @@ export function logActivity(
   const work = (async () => {
     try {
       await c.env.DB.prepare("INSERT INTO activity_log (id, at, actor_id, actor_name, action, target_type, target_id, target_label, detail) VALUES (?,?,?,?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(), t, u.id, u.name || u.email, action, target?.type ?? null, target?.id ?? null, clip(target?.label, 200), clip(detail, 300)).run();
+        .bind(crypto.randomUUID(), t, u.id, u.name || u.email, action, target?.type ?? null, target?.id ?? null, clip(target?.label, 200), clip(detail, 3000)).run();
       if (Math.random() < 0.05) await c.env.DB.prepare("DELETE FROM activity_log WHERE at < ?").bind(t - KEEP_SECONDS).run();
     } catch (e) { console.error("activity log failed", e); }
   })();
   try { c.executionCtx.waitUntil(work); } catch { /* no execution context (tests): the write still runs */ }
   return work;
+}
+
+/** One change to show in the log as "field: before → after". `t` names the book when one log line covers many. */
+export interface Change { f: string; a: string | null; b: string | null; t?: string }
+const short = (x: unknown): string | null => { if (x === null || x === undefined || x === "") return null; const s = String(x).replace(/\s+/g, " ").trim(); return s.length > 60 ? s.slice(0, 59) + "…" : s; };
+/** The detail text for an edit: the first few changes with their old and new values, and how many more there were. The page reads this back. */
+export function changeDetail(changes: Change[], total = changes.length): string {
+  const shown = changes.slice(0, 8).map((x) => ({ t: x.t ? short(x.t) ?? undefined : undefined, f: x.f, a: short(x.a), b: short(x.b) }));
+  return JSON.stringify({ c: shown, more: Math.max(0, total - shown.length) });
 }
 
 /** A name to put in the log: the title/name/email of a row, or null if it's gone. */

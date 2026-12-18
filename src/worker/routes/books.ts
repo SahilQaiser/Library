@@ -4,7 +4,7 @@ import { now } from "../auth/session";
 import { requireAdmin, requireReady, requireUploader } from "../auth/middleware";
 import { VISIBILITIES, canSeeBook, canSeeSql, type Visibility } from "../access";
 import type { Context } from "hono";
-import { labelOf, logActivity } from "../activity";
+import { changeDetail, labelOf, logActivity, type Change } from "../activity";
 import { languageKey, languageLabel } from "../lang";
 
 type C = Context<AppEnv>;
@@ -29,6 +29,23 @@ const STALE_PENDING_SECONDS = 15 * 60; // an unfinished upload nobody has touche
 
 const COLS = `id, title, authors, series, series_index, description, language, publisher, format, size_bytes,
   CASE WHEN cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, cover_v, two_page, recommended, approved, added_at, visibility, uploaded_by`;
+
+const EDIT_COLS = "title, authors, series, series_index, language, publisher, description, two_page";
+/** What changed between two versions of a book, as old and new values for the activity log. */
+function diffBook(before: any, after: any): Change[] {
+  const out: Change[] = [];
+  const authors = (r: any) => (JSON.parse(r.authors || "[]") as string[]).join(", ");
+  const same = (a: unknown, b: unknown) => (a ?? "") === (b ?? "");
+  if (!same(before.title, after.title)) out.push({ f: "title", a: before.title, b: after.title });
+  if (authors(before) !== authors(after)) out.push({ f: "authors", a: authors(before), b: authors(after) });
+  if (!same(before.series, after.series)) out.push({ f: "series", a: before.series, b: after.series });
+  if (!same(before.series_index, after.series_index)) out.push({ f: "volume number", a: before.series_index === null ? null : String(before.series_index), b: after.series_index === null ? null : String(after.series_index) });
+  if (!same(before.language, after.language)) out.push({ f: "language", a: before.language, b: after.language });
+  if (!same(before.publisher, after.publisher)) out.push({ f: "publisher", a: before.publisher, b: after.publisher });
+  if (!same(before.description, after.description)) out.push({ f: "description", a: before.description ? `${String(before.description).length} characters` : null, b: after.description ? `${String(after.description).length} characters` : null });
+  if (!same(before.two_page, after.two_page)) out.push({ f: "two-page spreads", a: before.two_page ? "on" : "off", b: after.two_page ? "on" : "off" });
+  return out;
+}
 
 export const shape = (r: any) => ({
   id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[],
@@ -343,11 +360,15 @@ books.put("/:id/categories", async (c) => {
   const b = await c.req.json<{ categoryIds?: unknown }>().catch(() => ({}) as any);
   if (!Array.isArray(b.categoryIds)) return c.json({ error: "categoryIds must be a list" }, 400);
   const ids = [...new Set(b.categoryIds.map(String))].slice(0, 50);
+  const names = async (list: string[]) => list.length ? (await c.env.DB.prepare(`SELECT name FROM categories WHERE id IN (${list.map(() => "?").join(",")}) ORDER BY name COLLATE NOCASE`).bind(...list).all<{ name: string }>()).results.map((r) => r.name).join(", ") : "";
+  const oldCats = (await c.env.DB.prepare("SELECT category_id FROM book_categories WHERE book_id = ?").bind(id).all<{ category_id: string }>()).results.map((r) => r.category_id);
+  const oldNames = await names(oldCats);
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM book_categories WHERE book_id = ?").bind(id),
     ...ids.map((cid) => c.env.DB.prepare("INSERT OR IGNORE INTO book_categories (book_id, category_id) SELECT ?, id FROM categories WHERE id = ?").bind(id, cid)),
   ]);
-  void logActivity(c, "book.categories", { type: "book", id, label: await labelOf(c, "books", id) }, `${ids.length} categor${ids.length === 1 ? "y" : "ies"}`);
+  const newNames = await names(ids as string[]);
+  void logActivity(c, "book.categories", { type: "book", id, label: await labelOf(c, "books", id) }, oldNames === newNames ? `${ids.length} categor${ids.length === 1 ? "y" : "ies"}` : changeDetail([{ f: "categories", a: oldNames || "none", b: newNames || "none" }]));
   return c.json({ ok: true });
 });
 
@@ -393,19 +414,23 @@ books.post("/bulk-edit", requireUploader, async (c) => {
   // ...and that they can still see (an upload an admin has since made private is no longer theirs to edit)
   const acc = canSeeSql(me, "books");
   const own = me.role === "admin" ? "" : ` AND uploaded_by = ? AND ${acc.sql}`;
-  const rows = new Map<string, { id: string; authors: string }>();
+  const rows = new Map<string, { id: string; authors: string; title: string; series: string | null; series_index: number | null; language: string | null; visibility: string }>();
   for (let i = 0; i < ids.length; i += 50) {
     const part = ids.slice(i, i + 50);
-    const { results } = await c.env.DB.prepare(`SELECT id, authors FROM books WHERE status = 'ready' AND id IN (${part.map(() => "?").join(",")})${own}`)
-      .bind(...part, ...(me.role === "admin" ? [] : [me.id, ...acc.args])).all<{ id: string; authors: string }>();
+    const { results } = await c.env.DB.prepare(`SELECT id, authors, title, series, series_index, language, visibility FROM books WHERE status = 'ready' AND id IN (${part.map(() => "?").join(",")})${own}`)
+      .bind(...part, ...(me.role === "admin" ? [] : [me.id, ...acc.args])).all<any>();
     for (const r of results) rows.set(r.id, r);
   }
   const allowed = ids.filter((id) => rows.has(id));
   const t = now();
   const stmts: D1PreparedStatement[] = [];
+  const changes: Change[] = []; let changeTotal = 0; // old and new values for the activity log (the first few are kept)
+  const note = (x: Change) => { changeTotal++; if (changes.length < 8) changes.push(x); };
   allowed.forEach((id, n) => {
     const sets: string[] = [], vals: unknown[] = [];
-    if (visibility !== undefined) { sets.push("visibility = ?"); vals.push(visibility); }
+    const old = rows.get(id)!;
+    const oldAuthors = (JSON.parse(old.authors || "[]") as string[]).join(", ");
+    if (visibility !== undefined) { sets.push("visibility = ?"); vals.push(visibility); if (old.visibility !== visibility) note({ t: old.title, f: "who can see it", a: old.visibility, b: visibility }); }
     if (authorsMode) {
       let list = names;
       if (authorsMode === "add") {
@@ -414,19 +439,21 @@ books.post("/bulk-edit", requireUploader, async (c) => {
         list = [...have, ...names.filter((a) => !lower.has(a.toLowerCase()))].slice(0, 20);
       }
       sets.push("authors = ?"); vals.push(JSON.stringify(list));
+      if (list.join(", ") !== oldAuthors) note({ t: old.title, f: "authors", a: oldAuthors, b: list.join(", ") });
     }
     if (series !== undefined) {
       sets.push("series = ?"); vals.push(series);
-      if (series === null) { sets.push("series_index = NULL"); } else if (numbering) { sets.push("series_index = ?"); vals.push(startAt + n); }
+      if ((old.series ?? "") !== (series ?? "")) note({ t: old.title, f: "series", a: old.series, b: series });
+      if (series === null) { sets.push("series_index = NULL"); } else if (numbering) { sets.push("series_index = ?"); vals.push(startAt + n); if (old.series_index !== startAt + n) note({ t: old.title, f: "volume number", a: old.series_index === null ? null : String(old.series_index), b: String(startAt + n) }); }
     }
-    if (language !== undefined) { sets.push("language = ?"); vals.push(language); }
+    if (language !== undefined) { sets.push("language = ?"); vals.push(language); if ((old.language ?? "") !== (language ?? "")) note({ t: old.title, f: "language", a: old.language, b: language }); }
     sets.push("updated_at = ?"); vals.push(t);
     stmts.push(c.env.DB.prepare(`UPDATE books SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id));
     if (visibility === "private") stmts.push(c.env.DB.prepare("DELETE FROM book_access WHERE book_id = ?").bind(id));
   });
   for (let i = 0; i < stmts.length; i += 100) await c.env.DB.batch(stmts.slice(i, i + 100));
   const what = [visibility !== undefined && `visibility → ${visibility}`, authorsMode && `authors (${authorsMode})`, series !== undefined && (series === null ? "series cleared" : `series “${series}”`), language !== undefined && "language"].filter(Boolean).join(", ");
-  if (allowed.length) void logActivity(c, "book.bulk_edit", { type: "books", id: null, label: `${allowed.length} book${allowed.length === 1 ? "" : "s"}` }, what);
+  if (allowed.length) void logActivity(c, "book.bulk_edit", { type: "books", id: null, label: `${allowed.length} book${allowed.length === 1 ? "" : "s"}` }, changes.length ? changeDetail(changes, changeTotal) : what);
   return c.json({ updated: allowed.length, skipped: ids.length - allowed.length });
 });
 
@@ -492,11 +519,14 @@ books.patch("/:id", async (c) => {
   const b = await c.req.json<any>().catch(() => ({}));
   const { sets, vals } = metaUpdates(b);
   if (!sets.length) return c.json({ error: "Nothing to update" }, 400);
+  const before = await c.env.DB.prepare(`SELECT ${EDIT_COLS} FROM books WHERE id = ?`).bind(c.req.param("id")).first<any>(); // for the activity log: what it was
   sets.push("updated_at = ?"); vals.push(now());
   const res = await c.env.DB.prepare(`UPDATE books SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();
   if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
   const changed = ["title", "authors", "series", "seriesIndex", "description", "language", "publisher", "twoPage"].filter((f) => b[f] !== undefined);
-  void logActivity(c, "book.edit", { type: "book", id: c.req.param("id"), label: await labelOf(c, "books", c.req.param("id")) }, changed.join(", "));
+  const after = await c.env.DB.prepare(`SELECT ${EDIT_COLS} FROM books WHERE id = ?`).bind(c.req.param("id")).first<any>();
+  const diff = before && after ? diffBook(before, after) : [];
+  void logActivity(c, "book.edit", { type: "book", id: c.req.param("id"), label: await labelOf(c, "books", c.req.param("id")) }, diff.length ? changeDetail(diff) : changed.join(", "));
   return c.json({ ok: true });
 });
 

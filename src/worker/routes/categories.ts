@@ -3,7 +3,7 @@ import type { AppEnv } from "../env";
 import { now } from "../auth/session";
 import { requireAdmin, requireReady } from "../auth/middleware";
 import { canSeeSql } from "../access";
-import { labelOf, logActivity } from "../activity";
+import { changeDetail, labelOf, logActivity } from "../activity";
 
 // Categories are admin-managed. Counts only include books the viewer may see, so a restricted book
 // never reveals itself (even by number) through a category.
@@ -48,6 +48,7 @@ categories.patch("/:id", requireAdmin, async (c) => {
   const b = await c.req.json<{ name?: string }>().catch(() => ({}) as any);
   const name = cleanName(b.name);
   if (!name) return c.json({ error: "Give the category a name" }, 400);
+  const was = await labelOf(c, "categories", c.req.param("id"));
   try {
     const res = await c.env.DB.prepare("UPDATE categories SET name = ? WHERE id = ?").bind(name, c.req.param("id")).run();
     if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
@@ -55,7 +56,7 @@ categories.patch("/:id", requireAdmin, async (c) => {
     if (!/UNIQUE/i.test(String((e as any)?.message ?? e))) throw e;
     return c.json({ error: "A category with that name already exists" }, 409);
   }
-  void logActivity(c, "category.rename", { type: "category", id: c.req.param("id"), label: name });
+  void logActivity(c, "category.rename", { type: "category", id: c.req.param("id"), label: name }, was ? changeDetail([{ f: "name", a: was, b: name }]) : null);
   return c.json({ ok: true });
 });
 

@@ -33,6 +33,26 @@ function useLastLooked(key: string) {
 }
 const NewTag = () => <span className="mr-1.5 rounded-full bg-accent px-1.5 py-0.5 align-middle text-[10px] font-bold uppercase text-on-accent">New<span className="sr-only"> since you last looked</span></span>;
 
+/** Edits now carry old and new values as JSON; older entries (and other kinds) are plain text. */
+type Diff = { c: { t?: string; f: string; a: string | null; b: string | null }[]; more: number };
+const parseDiff = (detail: string | null): Diff | null => { if (!detail || !detail.startsWith('{"c"')) return null; try { return JSON.parse(detail) as Diff; } catch { return null; } };
+function Detail({ detail }: { detail: string | null }) {
+  const d = parseDiff(detail);
+  if (!detail) return null;
+  if (!d) return <span className="text-muted"> · {detail}</span>;
+  const val = (v: string | null) => (v === null ? <em className="text-muted">empty</em> : <span dir="auto">“{v}”</span>);
+  return (
+    <ul className="mt-1 space-y-0.5 text-sm text-muted">
+      {d.c.map((x, i) => (
+        <li key={i}>
+          {x.t && <span className="text-ink">“{x.t}” · </span>}{x.f}: <span className="line-through decoration-muted/60">{val(x.a)}</span> <span aria-hidden>→</span><span className="sr-only"> changed to </span> <span className="text-ink">{val(x.b)}</span>
+        </li>
+      ))}
+      {d.more > 0 && <li>…and {d.more.toLocaleString()} more change{d.more === 1 ? "" : "s"}</li>}
+    </ul>
+  );
+}
+
 const dayHeading = (sec: number) => {
   const d = new Date(sec * 1000), t = new Date();
   const same = (a: Date, b: Date) => a.toDateString() === b.toDateString();
@@ -137,7 +157,7 @@ function Changes() {
             <Grouped label="Changes" rows={rows} render={(e) => (
               <p>
                 {e.at > looked && looked > 0 && <NewTag />}<strong>{e.actor}</strong> {VERB[e.action] ?? e.action}{NOUN[e.targetType ?? ""] ? ` ${NOUN[e.targetType!]}` : ""} {target(e)}
-                {e.detail && <span className="text-muted"> · {e.detail}</span>}
+                <Detail detail={e.detail} />
               </p>
             )} />
           </div>
