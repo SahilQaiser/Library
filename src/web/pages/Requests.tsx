@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { RowsSkeleton } from "../components/Skeleton";
 import { confirmThen } from "../lib/dialog";
 import { Link, useSearchParams } from "react-router-dom";
@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
-interface Req { id: string; title: string; author: string | null; note: string | null; status: "open" | "added" | "declined"; adminNote: string | null; createdAt: number; requester?: string; bookId: string | null; bookTitle: string | null; matches?: { id: string; title: string; authors: string[] }[] }
+interface Req { id: string; title: string; author: string | null; note: string | null; status: "open" | "added" | "declined"; adminNote: string | null; createdAt: number; updatedAt: number; others?: number; requester?: string; bookId: string | null; bookTitle: string | null; matches?: { id: string; title: string; authors: string[] }[] }
 
 const badge: Record<Req["status"], string> = {
   open: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
@@ -44,6 +44,8 @@ export default function Requests() {
   const [bulkDeclining, setBulkDeclining] = useState(false);
   const [bulkReason, setBulkReason] = useState("");
 
+  const seenBefore = useRef(((): number => { try { return Number(localStorage.getItem("requests.seen")) || 0; } catch { return 0; } })()); // when the answers were last looked at, before this visit
+  const [showOld, setShowOld] = useState(false);
   // Opening this page counts as having seen the answers (Home mentions answers you haven't seen yet).
   useEffect(() => { try { localStorage.setItem("requests.seen", String(Math.floor(Date.now() / 1000))); } catch { /* private mode */ } }, []);
 
@@ -94,6 +96,11 @@ export default function Requests() {
   const firstAt = (g: Req[]) => Math.min(...g.map((x) => x.createdAt));
   const lastAt = (g: Req[]) => Math.max(...g.map((x) => x.createdAt));
   if (adminView) groups.sort((a, b) => order === "most" ? b.length - a.length || firstAt(a) - firstAt(b) : order === "oldest" ? firstAt(a) - firstAt(b) : lastAt(b) - lastAt(a));
+  const nowSec = Math.floor(Date.now() / 1000);
+  const isNew = (r: Req) => !adminView && r.status !== "open" && r.updatedAt > seenBefore.current;
+  const isOld = (r: Req) => !adminView && r.status !== "open" && !isNew(r) && nowSec - r.updatedAt > 14 * 86400; // answered a while ago and already seen
+  const older = groups.filter((g) => isOld(g[0]!)).length;
+  const visible = showOld ? groups : groups.filter((g) => !isOld(g[0]!));
   const chosen = groups.filter((g) => sel.has(g[0]!.id));
   const chosenIds = chosen.flatMap((g) => g.map((x) => x.id));
   const people = chosenIds.length;
@@ -104,6 +111,7 @@ export default function Requests() {
       <div>
         <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">{isAdmin ? "Book requests" : "Request a book"}</h1>
         <p className="mt-1 max-w-prose text-sm text-muted">{isAdmin ? "What members have asked for, and your answers. Requests for the same book are grouped together." : "Can’t find your favorite book? Tell us what you’re looking for and the library admins will try to add it."}</p>
+        {!isAdmin && <p className="mt-1 max-w-prose text-sm text-muted">The admins see your request here and answer it. When a book is added you’ll get a link to it, and if it can’t be added you’ll see why. You’ll see the answer on this page and on the Home page. You can have up to 20 waiting requests, and you can change or withdraw one while it’s waiting.</p>}
         {isAdmin && !formOpen && <button className="btn-ghost tap mt-2" aria-expanded={false} onClick={() => { setFormOpen(true); focusSoon("req-title"); }}>Ask for a book myself</button>}
       </div>
 
@@ -188,9 +196,9 @@ export default function Requests() {
         )}
         {list.isLoading ? <RowsSkeleton cover={false} /> : list.isError && !list.data ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load the requests. Check your connection. <button className="ml-2 underline" onClick={() => void list.refetch()}>Try again</button></p>
           : rows.length === 0 ? <p className="text-sm text-muted">{view === "all" ? "No requests yet." : "You haven’t asked for any books yet."}</p>
-          : groups.length === 0 ? <p className="text-sm text-muted">Nothing matches.{adminView && filter === "open" && !q ? " No requests are waiting." : ""}</p> : (
+          : visible.length === 0 ? <p className="text-sm text-muted">{older ? "Nothing is waiting and there are no new answers." : "Nothing matches."}{adminView && filter === "open" && !q ? " No requests are waiting." : ""}</p> : (
           <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-            {groups.map((g) => { const r = g[0]!; const ids = g.map((x) => x.id); const many = g.length > 1; return (
+            {visible.map((g) => { const r = g[0]!; const ids = g.map((x) => x.id); const many = g.length > 1; return (
               <li key={r.id} className="space-y-2 p-3 text-sm">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   {adminView && <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-[var(--c-accent)]" checked={sel.has(r.id)} onChange={() => toggleSel(r.id)} aria-label={`Select “${r.title}”${many ? ` (${g.length} people)` : ""}`} />}
@@ -199,7 +207,7 @@ export default function Requests() {
                     {r.note && <p className="mt-0.5 whitespace-pre-line text-muted">{r.note}</p>}
                     <div className="mt-0.5 text-xs text-muted">{many ? <><strong className="font-medium text-ink">{g.length} people asked for this</strong> · {g.map((x) => x.requester).filter(Boolean).join(", ")} · first on {new Date(Math.min(...g.map((x) => x.createdAt)) * 1000).toLocaleDateString()}</> : <>{r.requester ? `${r.requester} · ` : ""}{new Date(r.createdAt * 1000).toLocaleDateString()}</>}</div>
                   </div>
-                  <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${badge[r.status]}`}>{label[r.status]}</span>
+                  <span className="flex shrink-0 items-center gap-1.5">{isNew(r) && <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-on-accent">New</span>}<span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${badge[r.status]}`}>{label[r.status]}</span></span>
                 </div>
                 {adminView && r.status === "open" && picking !== r.id && !!r.matches?.length && (
                   <div className="rounded-md border border-accent/40 bg-accent/10 p-2">
@@ -215,7 +223,8 @@ export default function Requests() {
                   </div>
                 )}
                 {r.status === "added" && r.bookId && <p><Link to={`/book/${r.bookId}`} dir="auto" className="font-medium text-link hover:underline">Open “{r.bookTitle}”</Link></p>}
-                {r.adminNote && <p className="rounded bg-sunken px-2 py-1 text-muted">Admin: {r.adminNote}</p>}
+                {!adminView && r.status === "open" && !!r.others && <p className="text-muted">{r.others === 1 ? "1 other person is" : `${r.others} other people are`} also waiting for this book.</p>}
+                {r.adminNote && <p className="rounded bg-sunken px-2 py-1 text-muted">{adminView ? "Admin: " : r.status === "declined" ? "Why it wasn’t added: " : "Note from the admins: "}{r.adminNote}</p>}
                 {picking === r.id && (
                   <div className="space-y-2 rounded-md border border-line bg-sunken/50 p-3">
                     <p className="font-medium">Which book is it? <span className="font-normal text-muted">So the person who asked gets a link.</span></p>
@@ -274,6 +283,7 @@ export default function Requests() {
             ); })}
           </ul>
         )}
+        {older > 0 && <button className="text-sm text-link underline" aria-expanded={showOld} onClick={() => setShowOld((v) => !v)}>{showOld ? "Hide older answers" : `Show older answers (${older})`}</button>}
       </section>
     </div>
   );

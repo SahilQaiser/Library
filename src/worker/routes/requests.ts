@@ -38,6 +38,14 @@ requests.get("/", async (c) => {
     const linked = r.book_id && r.book_status === "ready" && (me.role === "admin" || (await canSeeBook(c.env.DB, me, r.book_id))) ? { id: r.book_id as string, title: r.book_title as string } : null;
     out.push(shape(r, all, linked));
   }
+  // for a member: how many other people are also waiting for the same title (a count only, never who)
+  if (!all) {
+    const open = out.filter((r) => r.status === "open");
+    if (open.length) {
+      const res = await c.env.DB.batch(open.map((r) => c.env.DB.prepare("SELECT COUNT(DISTINCT user_id) AS n FROM book_requests WHERE status = 'open' AND user_id != ? AND lower(trim(title)) = lower(trim(?))").bind(me.id, r.title)));
+      open.forEach((r, i) => { (r as any).others = Number((res[i]?.results?.[0] as any)?.n ?? 0); });
+    }
+  }
   // for an admin's queue: books already in the library whose title contains the requested one (a hint that it may be answered already)
   if (all) {
     const titles = [...new Set(out.filter((r) => r.status === "open").map((r) => r.title.trim().toLowerCase()))].filter((t) => t.length >= 4).slice(0, 60);
