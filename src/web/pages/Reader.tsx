@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePageTitle } from "../lib/pageTitle";
-import { StatusIcon } from "../components/StatusIcon";
 import { useFocusTrap } from "../lib/useFocusTrap";
 import { RIcon } from "../components/ReaderIcons";
 import { confirmThen } from "../lib/dialog";
@@ -725,6 +724,12 @@ export default function Reader() {
     if (jumpBack.cfi) viewRef.current?.goTo(jumpBack.cfi); else viewRef.current?.goToFraction(jumpBack.percent);
     setJumpBack(null);
   };
+  const lockApp = () => {
+    if (!user) return;
+    setPanel(null);
+    if (lockEnabled(user.id)) lockNow();
+    else confirmThen("PIN lock isn’t set up on this device yet. Set it up now? You can come back to this page afterwards.", () => nav("/settings"), { confirmLabel: "Set up PIN", danger: false });
+  };
   const toggleFullscreen = () => {
     if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.();
   };
@@ -765,7 +770,7 @@ export default function Reader() {
   return (
     <div className="reader-root fixed inset-0 overflow-clip" style={{ background: t.bg, color: t.fg }} onMouseMove={onMouseMove}>
       {/* page area — never resizes when chrome toggles */}
-      <div ref={host} className="absolute inset-x-0" style={{ top: "env(safe-area-inset-top)", bottom: 26 }}>
+      <div ref={host} className="absolute" style={{ top: "env(safe-area-inset-top)", bottom: "calc(26px + env(safe-area-inset-bottom))", left: "env(safe-area-inset-left)", right: "env(safe-area-inset-right)" }}>
         {state === "loading" && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 opacity-80">
             <div>{dl > 0 && dl < 1 ? `Downloading… ${Math.round(dl * 100)}%` : "Opening book…"}</div>
@@ -781,8 +786,8 @@ export default function Reader() {
       )}
 
       {/* always-visible slim footer */}
-      <div className="absolute inset-x-0 bottom-0 flex h-[26px] items-center justify-between gap-3 px-4 text-xs opacity-75"
-           style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+      <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-3 px-4 text-xs opacity-75"
+           style={{ height: "calc(26px + env(safe-area-inset-bottom))", paddingBottom: "env(safe-area-inset-bottom)", paddingLeft: "max(1rem, env(safe-area-inset-left))", paddingRight: "max(1rem, env(safe-area-inset-right))" }}>
         <span className="min-w-0 truncate">{info.chapter ?? title}</span>
         <span className="shrink-0">{Math.round(percent * 100)}%</span>
       </div>
@@ -798,24 +803,20 @@ export default function Reader() {
       )}
 
       {/* top bar */}
-      <div ref={topBar} className={`absolute inset-x-0 top-0 z-20 flex items-center gap-1 border-b px-2 py-2 backdrop-blur transition-all duration-200 ${ui ? "translate-y-0 opacity-100" : "pointer-events-none invisible -translate-y-full opacity-0"}`}
-           style={{ ...chromeStyle, paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}>
+      <div ref={topBar} className={`absolute inset-x-0 top-0 z-20 flex items-center gap-0.5 border-b px-2 py-2 backdrop-blur transition-all duration-200 ${ui ? "translate-y-0 opacity-100" : "pointer-events-none invisible -translate-y-full opacity-0"}`}
+           style={{ ...chromeStyle, paddingTop: "max(0.5rem, env(safe-area-inset-top))", paddingLeft: "max(0.5rem, env(safe-area-inset-left))", paddingRight: "max(0.5rem, env(safe-area-inset-right))" }}>
         <button className={btn} onClick={() => nav(`/book/${id}`)} aria-label="Back to book" title="Back to the book page"><RIcon name="back" /></button>
         <span dir="auto" className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{title}</span>
         <button className={`${btn} ${isMarked ? "text-sky-400" : ""}`} onClick={toggleBookmark} disabled={state !== "ready"} aria-label={isMarked ? "Remove bookmark" : "Add bookmark"}title={isMarked ? "Remove bookmark" : "Add bookmark"}><RIcon name="bookmark" filled={isMarked} /></button>
         <button className={btn} onClick={() => { setTab("search"); setPanel("toc"); }} disabled={state !== "ready"} aria-label="Search in book" title="Search in book (/)"><RIcon name="search" /></button>
         <button className={btn} onClick={() => { setTab("toc"); setPanel(panel === "toc" ? null : "toc"); }} aria-label="Contents and bookmarks" title="Contents and bookmarks (T)"><RIcon name="contents" /></button>
         <button className={btn} onClick={() => setPanel(panel === "settings" ? null : "settings")} aria-label="Display settings" title="Display settings (D)"><span aria-hidden className="font-serif text-[17px] leading-5">A<span className="text-xs">a</span></span></button>
-        {user && <button className={btn} onClick={() => {
-          if (lockEnabled(user.id)) lockNow();
-          else confirmThen("PIN lock isn’t set up on this device yet. Set it up now? You can come back to this page afterwards.", () => nav("/settings"), { confirmLabel: "Set up PIN", danger: false });
-        }} aria-label="Lock the app" title="Lock the app. Enter your PIN to carry on reading from this page."><StatusIcon kind="private" size={18} label="" /></button>}
         {document.fullscreenEnabled && <button className={`${btn} hidden md:block`} onClick={toggleFullscreen} aria-label="Fullscreen" title="Fullscreen"><RIcon name="fullscreen" /></button>}
       </div>
 
       {/* bottom bar: seek */}
       <div ref={bottomBar} className={`absolute inset-x-0 bottom-0 z-20 border-t px-3 pt-2 backdrop-blur transition-all duration-200 ${ui ? "translate-y-0 opacity-100" : "pointer-events-none invisible translate-y-full opacity-0"}`}
-           style={{ ...chromeStyle, paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}>
+           style={{ ...chromeStyle, paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))", paddingLeft: "max(0.75rem, env(safe-area-inset-left))", paddingRight: "max(0.75rem, env(safe-area-inset-right))" }}>
         <div className="mb-1 flex justify-between gap-3 text-xs opacity-80">
           <span className="min-w-0 truncate">{info.chapter ?? ""}</span>
           <span className="shrink-0 tabular-nums">{info.page ? `${info.page} · ` : ""}{(shown * 100).toFixed(scrub !== null ? 1 : 0)}%</span>
@@ -834,7 +835,7 @@ export default function Reader() {
             <span key={m.id} className="pointer-events-none absolute top-0.5 h-2 w-1 -translate-x-1/2 rounded-sm bg-amber-400" style={{ [rtl ? "right" : "left"]: `calc(8px + (100% - 16px) * ${m.percent})`, ...(rtl ? { transform: "translateX(50%)" } : {}) }} />
           ))}
           <input type="range" dir={rtl ? "rtl" : undefined} min={0} max={1000} step={1} value={Math.round(shown * 1000)} aria-label="Seek" aria-valuetext={`${chapterAt(shown) ? chapterAt(shown) + ", " : ""}${(shown * 100).toFixed(0)}%`}
-            className="h-7 w-full cursor-pointer accent-sky-500"
+            className="h-7 w-full cursor-pointer accent-sky-500 pointer-coarse:h-11"
             onPointerDown={() => { scrubbing.current = true; }}
             onChange={(e) => { scrubbing.current = true; setScrub(Number(e.target.value) / 1000); }}
             onPointerUp={commitSeek} onKeyUp={commitSeek} onBlur={commitSeek} onPointerCancel={() => { scrubbing.current = false; setScrub(null); }} />
@@ -860,7 +861,7 @@ export default function Reader() {
         </div>
       )}
       {/* messages and shortcuts above the bottom bar: stacked so they never sit on top of each other */}
-      <div className="pointer-events-none absolute inset-x-0 z-30 flex flex-col items-center gap-2 px-4" style={{ bottom: ui ? 112 : 44 }}>
+      <div className="pointer-events-none absolute inset-x-0 z-30 flex flex-col items-center gap-2 px-4" style={{ bottom: `calc(${ui ? 112 : 44}px + env(safe-area-inset-bottom))` }}>
       {nextVol && percent >= 0.97 && state === "ready" && (
         <button onClick={() => nav(`/read/${nextVol.id}?bundle=${encodeURIComponent(nextVol.ref)}`)}
           className="pointer-events-auto max-w-full rounded-full bg-accent px-4 py-2 text-sm font-medium text-on-accent shadow-lg hover:bg-accent-hover">
@@ -1098,6 +1099,7 @@ export default function Reader() {
             <span>Show “Mark my place” button</span>
             <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.markPlace} onChange={(e) => set({ markPlace: e.target.checked })} />
           </label>
+          {user && <button className="w-full rounded-md border border-current/20 py-2 text-left px-3" onClick={lockApp}>Lock the app now<span className="block text-xs opacity-60">Asks for your PIN to carry on reading from this page.</span></button>}
           {"wakeLock" in navigator && (
             <label className="flex items-center justify-between">
               <span>Keep screen on while reading</span>
