@@ -173,6 +173,9 @@ export default function Storage() {
       await refresh();
     } catch (e: any) { setCleared(e.message); } finally { setClearing(false); window.setTimeout(() => document.getElementById("storage-msg")?.focus(), 50); } // the button may be gone by now
   };
+  // the "Largest books" card can be folded away; the choice is remembered on this device
+  const [bigOpen, setBigOpen] = useState(() => { try { return localStorage.getItem("storage.largest") !== "closed"; } catch { return true; } });
+  const toggleBig = () => { setBigOpen((v) => { try { localStorage.setItem("storage.largest", v ? "closed" : "open"); } catch { /* private mode */ } return !v; }); };
   const tipA = useTip();
   const tipB = useTip();
   const [when, setWhen] = useState("");
@@ -285,8 +288,16 @@ export default function Storage() {
 
       {/* ---- the biggest books ---- */}
       <section className="card p-5 sm:p-6" aria-labelledby="big-h">
-        <h2 id="big-h" className="font-serif text-lg font-bold">Largest books</h2>
-        <p className="text-sm text-muted">The ten biggest files. Ones nobody has opened are the safest to remove.</p>
+        <h2 id="big-h" className="font-serif text-lg font-bold">
+          <button className="tap flex w-full items-center justify-between gap-3 text-left" aria-expanded={bigOpen} aria-controls="big-list" onClick={toggleBig}>
+            <span>Largest books</span>
+            <span className="flex items-center gap-2 font-sans text-sm font-normal text-muted">{bigOpen ? "Hide" : "Show"}<span aria-hidden>{bigOpen ? "▴" : "▾"}</span></span>
+          </button>
+        </h2>
+        {bigOpen
+          ? <p className="text-sm text-muted">The ten biggest files. Ones nobody has opened are the safest to remove.</p>
+          : <p className="text-sm text-muted">{data.largest.length} {data.largest.length === 1 ? "file" : "files"}, {fmtBytes(data.largest.reduce((n, b) => n + b.sizeBytes, 0))} together. {data.largest.filter((b) => b.readers === 0).length > 0 && `${data.largest.filter((b) => b.readers === 0).length} of them ${data.largest.filter((b) => b.readers === 0).length === 1 ? "has" : "have"} never been opened.`}</p>}
+        <div id="big-list" hidden={!bigOpen}>
         {data.largest.length === 0 ? <p className="mt-3 text-sm text-muted">No books yet.</p> : (
           <ol className="mt-3 divide-y divide-line">
             {data.largest.map((b, i) => (
@@ -304,6 +315,7 @@ export default function Storage() {
             ))}
           </ol>
         )}
+        </div>
       </section>
 
       {/* ---- who added the books ---- */}
