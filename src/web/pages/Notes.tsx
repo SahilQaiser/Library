@@ -5,6 +5,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import { api } from "../lib/api";
 import { confirmThen } from "../lib/dialog";
 import { HL_COLORS, HL_NAMES, type Highlight, type HlColor } from "../lib/highlights";
+import QuoteShare from "../components/QuoteShare";
 import Menu from "../components/Menu";
 import { item as menuItem } from "../components/NavIcon";
 
@@ -55,6 +56,7 @@ function HighlightRow({ h, filtered, onlyThisBook, term }: { h: Item; filtered: 
   const [draft, setDraft] = useState(h.note ?? "");
   const [err, setErr] = useState("");
   const [copied, setCopied] = useState(false);
+  const [pic, setPic] = useState(false);
   const refresh = () => { for (const k of ["notes", "highlights", "highlight-daily"]) void qc.invalidateQueries({ queryKey: [k] }); };
   const patch = useMutation({
     mutationFn: (v: { color?: HlColor; note?: string }) => api(`/api/highlights/${h.id}`, { method: "PATCH", json: v }),
@@ -95,11 +97,13 @@ function HighlightRow({ h, filtered, onlyThisBook, term }: { h: Item; filtered: 
           ))}
         </span>
         <button className={actionBtn} onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</button>
+        {h.text && <button className={actionBtn} onClick={() => setPic(true)}>Share picture</button>}
         {!filtered && <button className={actionBtn} onClick={() => onlyThisBook(h.bookId)}>Only this book</button>}
         <button className="tap rounded px-2 text-red-700 hover:underline dark:text-red-400" disabled={del.isPending}
           onClick={() => confirmThen("Delete this highlight and its note? This can’t be undone.", () => del.mutate())}>Delete</button>
       </div>
       {err && <p role="alert" className="px-4 pb-2 text-xs text-red-700 dark:text-red-400">{err}</p>}
+      {pic && h.text && <QuoteShare quote={{ text: h.text, title: h.bookTitle, authors: h.bookAuthors }} onClose={() => setPic(false)} />}
     </li>
   );
 }

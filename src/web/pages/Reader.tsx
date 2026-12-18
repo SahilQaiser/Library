@@ -82,6 +82,7 @@ export default function Reader() {
   const [error, setError] = useState("");
   const [dl, setDl] = useState(0);
   const [title, setTitle] = useState("");
+  const [authors, setAuthors] = useState<string[]>([]);
   usePageTitle(title);
   const [fixed, setFixed] = useState(false);
   const [splitTick, setSplitTick] = useState(0);
@@ -388,7 +389,7 @@ export default function Reader() {
         const progress = queued && (!serverProgress || queued.updatedAt >= serverProgress.updatedAt) ? queued : serverProgress;
         if (res?.status === 401) notifyUnauthorized();
         if (res && !res.ok) throw new Error("Could not download the book");
-        setTitle(book.title);
+        setTitle(book.title); setAuthors(book.authors ?? []);
 
         let blob: Blob;
         if (cached) blob = cached;
@@ -905,7 +906,7 @@ export default function Reader() {
         <div className="pointer-events-none absolute left-1/2 top-16 z-30 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-black/75 px-4 py-2 text-sm text-white">{toast}</div>
       )}
 
-      <HighlightUI hl={hl} theme={t} panelOpen={!!panel} />
+      <HighlightUI hl={hl} theme={t} panelOpen={!!panel} source={{ title, authors, where: [info.chapter, info.page?.replace(/^≈ /, "")].filter(Boolean).join(" · ") || undefined }} />
 
       {/* panels */}
       {panel && <div className="absolute inset-0 z-30 bg-black/40" onClick={() => setPanel(null)} />}

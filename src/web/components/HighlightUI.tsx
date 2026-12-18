@@ -1,3 +1,6 @@
+import { useState } from "react";
+import QuoteShare from "./QuoteShare";
+import type { QuoteInfo } from "../lib/quoteCard";
 import { HL_COLORS, HL_NAMES } from "../lib/highlights";
 import type { HighlightsApi } from "../lib/useHighlights";
 
@@ -9,7 +12,8 @@ function barPos(sel: { top: number; bottom: number }): React.CSSProperties {
   return { bottom: Math.min(h - sel.top + gap, h - bar - 12) };
 }
 
-export default function HighlightUI({ hl, theme, panelOpen }: { hl: HighlightsApi; theme: { bg: string; fg: string }; panelOpen: boolean }) {
+export default function HighlightUI({ hl, theme, panelOpen, source }: { hl: HighlightsApi; theme: { bg: string; fg: string }; panelOpen: boolean; source: { title: string; authors: string[]; where?: string } }) {
+  const [quote, setQuote] = useState<QuoteInfo | null>(null);
   const { sel, active, noteDraft, setNoteDraft, add, addWithNote, patch, remove, setActiveId } = hl;
   const t = theme;
   const busy = add.isPending || addWithNote.isPending;
@@ -26,6 +30,8 @@ export default function HighlightUI({ hl, theme, panelOpen }: { hl: HighlightsAp
             ))}
             <button className="rounded-full px-3 py-1 text-sm font-medium" style={{ background: `${t.fg}1a` }} disabled={busy}
               onClick={() => addWithNote.mutate({ cfi: sel.cfi, text: sel.text })}>Note</button>
+            <button className="rounded-full px-3 py-1 text-sm font-medium" style={{ background: `${t.fg}1a` }} aria-label="Share as a picture"
+              onClick={() => setQuote({ text: sel.text, ...source })}>Picture</button>
           </div>
         </div>
       )}
@@ -49,11 +55,13 @@ export default function HighlightUI({ hl, theme, panelOpen }: { hl: HighlightsAp
             <div className="flex gap-2">
               <button className="rounded bg-sky-600 px-4 py-1.5 text-sm text-white disabled:opacity-50" disabled={patch.isPending || noteDraft === (active.note ?? "")}
                 onClick={() => patch.mutate({ id: active.id, note: noteDraft })}>Save note</button>
+              {active.text && <button className="rounded px-4 py-1.5 text-sm" style={{ background: `${t.fg}1a` }} onClick={() => setQuote({ text: active.text!, ...source })}>Share as picture</button>}
               <button className="rounded px-4 py-1.5 text-sm" style={{ background: `${t.fg}1a` }} onClick={() => setActiveId(null)}>Close</button>
             </div>
           </section>
         </>
       )}
+      {quote && <QuoteShare quote={quote} onClose={() => setQuote(null)} />}
     </>
   );
 }
