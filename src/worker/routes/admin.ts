@@ -333,13 +333,17 @@ admin.get("/popular", async (c) => {
        FROM reading_time r JOIN books b ON b.id = r.book_id WHERE b.status = 'ready' AND r.day >= ? GROUP BY b.id
       ORDER BY ${by === "time" ? "seconds DESC, readers DESC" : by === "finished" ? "finished DESC, readers DESC, seconds DESC" : "readers DESC, seconds DESC"} LIMIT 25`,
   ).bind(since).all<any>();
+  // "Never opened" can be limited to books added at least `age` days ago (a new book hasn't had a fair chance yet)
+  const age = Math.min(Math.max(Math.floor(Number(c.req.query("age"))) || 0, 0), 3650);
+  const olderSql = age ? " AND b.added_at <= ?" : "";
+  const olderBind = age ? [Math.floor(Date.now() / 1000) - age * 86400] : [];
   const { results: never } = await c.env.DB.prepare(
     `SELECT b.id, b.title, b.authors, b.added_at, b.format, b.size_bytes, b.cover_v, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover,
             (SELECT COALESCE(NULLIF(u.name, ''), u.email) FROM users u WHERE u.id = b.uploaded_by) AS uploader
        FROM books b
-      WHERE b.status = 'ready' AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.book_id = b.id) AND NOT EXISTS (SELECT 1 FROM reading_time r WHERE r.book_id = b.id)
+      WHERE b.status = 'ready' AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.book_id = b.id) AND NOT EXISTS (SELECT 1 FROM reading_time r WHERE r.book_id = b.id)${olderSql}
       ORDER BY b.added_at ASC LIMIT 100`,
-  ).all<any>();
+  ).bind(...olderBind).all<any>();
   const totals = await c.env.DB.prepare(
     `SELECT COUNT(DISTINCT user_id) AS readers, COALESCE(SUM(seconds), 0) AS seconds, COALESCE(SUM(pages), 0) AS pages FROM reading_time WHERE day >= ?`,
   ).bind(since).first<any>();
@@ -347,9 +351,9 @@ admin.get("/popular", async (c) => {
     .bind(days ? Math.floor(Date.now() / 1000) - days * 86400 : 0).first<{ n: number }>();
   // the lists above are capped (25 and 100): say how many there really are, and how many people could have read
   const readBooks = (await c.env.DB.prepare("SELECT COUNT(DISTINCT r.book_id) AS n FROM reading_time r JOIN books b ON b.id = r.book_id WHERE b.status = 'ready' AND r.day >= ?").bind(since).first<{ n: number }>())?.n ?? 0;
-  const unopenedAll = (await c.env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM books b WHERE b.status = 'ready' AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.book_id = b.id) AND NOT EXISTS (SELECT 1 FROM reading_time r WHERE r.book_id = b.id)`,
-  ).first<{ n: number }>())?.n ?? 0;
+  const unopenedSql = `SELECT COUNT(*) AS n FROM books b WHERE b.status = 'ready' AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.book_id = b.id) AND NOT EXISTS (SELECT 1 FROM reading_time r WHERE r.book_id = b.id)`;
+  const unopenedAll = (await c.env.DB.prepare(unopenedSql).first<{ n: number }>())?.n ?? 0;
+  const unopenedMatch = age ? (await c.env.DB.prepare(unopenedSql + olderSql).bind(...olderBind).first<{ n: number }>())?.n ?? 0 : unopenedAll;
   const members = (await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE disabled = 0").first<{ n: number }>())?.n ?? 0;
   // the same totals for the period just before this one, to compare with ("all time" has nothing before it)
   let prev: { readers: number; seconds: number; pages: number; finished: number } | null = null;
@@ -368,7 +372,7 @@ admin.get("/popular", async (c) => {
   ).all<any>();
   const shape = (r: any) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[], hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0) });
   return c.json({
-    members, readBooks, unopenedAll, prev,
+    members, readBooks, unopenedAll, unopenedMatch, prev,
     dropped: dropped.map((r) => ({ ...shape(r), started: r.started, finished: r.finished, avgPercent: r.avg })),
     days: days || null, readers: totals?.readers ?? 0, seconds: totals?.seconds ?? 0, pages: totals?.pages ?? 0, finished: finished?.n ?? 0,
     popular: read.map((r) => ({ ...shape(r), readers: r.readers, seconds: r.seconds, finished: r.finished })),
