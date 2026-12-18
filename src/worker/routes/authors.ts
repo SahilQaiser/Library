@@ -172,6 +172,34 @@ async function fetchPhoto(url: string): Promise<{ bytes: ArrayBuffer; type: stri
   return bytes.byteLength > 0 && bytes.byteLength <= 3 * 1024 * 1024 ? { bytes, type } : null;
 }
 
+/** Which image type these bytes really are (never trust the header), or null if it isn't a picture we serve. */
+function imageType(b: Uint8Array): "image/webp" | "image/png" | "image/jpeg" | null {
+  const at = (i: number, s: string) => [...s].every((ch, k) => b[i + k] === ch.charCodeAt(0));
+  if (b.length > 12 && at(0, "RIFF") && at(8, "WEBP")) return "image/webp";
+  if (b.length > 8 && b[0] === 0x89 && at(1, "PNG")) return "image/png";
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  return null;
+}
+
+/** A photo chosen from the admin's own device. The browser has already shrunk it. Saved on its own, like a book's cover. */
+authors.put("/:id/photo", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  const old = await c.env.DB.prepare("SELECT name, photo_key, photo_v FROM authors WHERE id = ?").bind(id).first<{ name: string; photo_key: string | null; photo_v: number }>();
+  if (!old) return c.json({ error: "Not found" }, 404);
+  const len = Number(c.req.header("content-length"));
+  if (!len || len > 1024 * 1024) return c.json({ error: "The photo must be under 1 MB" }, 400);
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  const type = bytes.length <= 1024 * 1024 ? imageType(bytes) : null;
+  if (!type) return c.json({ error: "That isn't a usable image (use JPEG, PNG or WebP)" }, 400);
+  const v = old.photo_v + 1;
+  const key = `authors/${id}-${v}`;
+  await c.env.BUCKET.put(key, bytes, { httpMetadata: { contentType: type } });
+  await c.env.DB.prepare("UPDATE authors SET photo_key = ?, photo_v = ?, updated_at = ? WHERE id = ?").bind(key, v, now(), id).run();
+  if (old.photo_key) c.executionCtx.waitUntil(c.env.BUCKET.delete(old.photo_key).catch(() => {}));
+  void logActivity(c, "author.edit", { type: "author", id, label: old.name }, changeDetail([{ f: "photo", a: null, b: "uploaded a photo" }]));
+  return c.json({ ok: true });
+});
+
 const safeUrl = (v: unknown) => { const s = clean(v, 300); return /^https?:\/\/[^\s]+$/.test(s) ? s : null; };
 
 authors.patch("/:id", requireAdmin, async (c) => {

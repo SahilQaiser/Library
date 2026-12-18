@@ -5,6 +5,7 @@ import { api, type Book } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { usePageTitle } from "../lib/pageTitle";
 import { confirmThen } from "../lib/dialog";
+import { toWebp } from "../lib/extract";
 import { CoverGridSkeleton, RowsSkeleton } from "../components/Skeleton";
 import BookCard from "../components/BookCard";
 
@@ -73,6 +74,17 @@ export default function Author() {
       setSrc({ source: d.source, sourceUrl: d.sourceUrl }); setPhotoUrl(d.photoUrl); setRemovePhoto(false); setFound(null);
       setMsg(`Filled in from ${d.source}. Check it, change anything that’s wrong, then Save.`); focusSoon("author-bio");
     },
+    onError: fail,
+  });
+  const upload = useMutation({
+    mutationFn: async (file: File) => {
+      const small = await toWebp(file, 400, 400);
+      if (!small) throw new Error("Couldn’t read that image. Try a JPEG, PNG or WebP.");
+      const res = await fetch(`/api/authors/${id}/photo`, { method: "PUT", credentials: "same-origin", body: small });
+      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? res.statusText);
+    },
+    onMutate: () => { setError(""); setMsg(""); },
+    onSuccess: () => { setPhotoUrl(null); setRemovePhoto(false); setMsg("Photo saved."); for (const k of ["author", "authors", "activity"]) qc.invalidateQueries({ queryKey: [k] }); },
     onError: fail,
   });
   const save = useMutation({
@@ -153,6 +165,12 @@ export default function Author() {
           </div>
           <div><label htmlFor="author-web" className="block text-sm font-medium">Website</label><input id="author-web" type="url" className="input mt-1 w-full" maxLength={300} placeholder="https://" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} /></div>
           <div className="flex flex-wrap items-center gap-3 text-sm">
+            <div>
+              <label htmlFor="author-photo" className="block text-sm font-medium">Photo from this device</label>
+              <input id="author-photo" type="file" accept="image/jpeg,image/png,image/webp" className="mt-1 block text-sm" disabled={upload.isPending}
+                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload.mutate(f); }} />
+              <p className="mt-1 text-xs text-muted">{upload.isPending ? "Saving the photo…" : "Saved straight away, without pressing Save. A square picture of the face works best."}</p>
+            </div>
             {photoUrl && <><img src={photoUrl} alt="The photo that will be saved" className="h-16 w-16 rounded-full object-cover ring-1 ring-black/10" /><span className="text-muted">This photo will be saved.</span></>}
             {!photoUrl && a.hasPhoto && !removePhoto && <button type="button" className="btn-ghost tap" onClick={() => confirmThen("Remove this author’s photo?", () => setRemovePhoto(true), { confirmLabel: "Remove photo", danger: true })}>Remove photo</button>}
             {removePhoto && <span className="text-muted">The photo will be removed when you Save.</span>}
