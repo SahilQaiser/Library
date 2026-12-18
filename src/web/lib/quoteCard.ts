@@ -1,5 +1,5 @@
 /** Draws a quote as a shareable picture (done in the browser; nothing is sent anywhere). */
-export interface QuoteInfo { text: string; title: string; authors: string[]; where?: string; footer?: string }
+export interface QuoteInfo { text: string; title: string; authors: string[]; where?: string; footer?: string; speaker?: string }
 export type FontId = "serif" | "sans" | "mono" | "hand";
 export interface CardStyle {
   id: string; name: string; bg: string | [string, string]; fg: string; accent: string; muted: string;
@@ -108,7 +108,7 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
 
   // the quote: the biggest size that fits, shrinking for long passages
   const srcTop = CARD_H - 290 - shape.safeBottom; // where the source block starts
-  const top = (showMark ? 340 : 220) + shape.safeTop, bottom = srcTop - 50, maxH = bottom - top;
+  const top = (showMark ? 340 : 220) + shape.safeTop, bottom = srcTop - 50, maxH = bottom - top - (info.speaker ? 90 : 0); // room under the quote for "— Dumbledore"
   const weight = style.bold ? "bold " : "";
   const mul = tw.sizeMul ?? 1;
   const biggest = Math.round(68 * mul);
@@ -129,6 +129,13 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
   ctx.fillStyle = fg;
   let y = top + Math.max(0, (maxH - lines.length * lh) / 2) + size; // short quotes sit in the middle of the space
   for (const l of lines) { ctx.fillText(l, x, y); y += lh; }
+  if (info.speaker) { // who said it
+    ctx.fillStyle = accent; ctx.font = `italic ${weight}40px ${family}`;
+    let who = `\u2014 ${info.speaker}`;
+    while (who.length > 3 && ctx.measureText(who).width > max) who = who.slice(0, -2).trimEnd() + "…";
+    ctx.fillText(who, x, y - lh + 76);
+    ctx.fillStyle = fg;
+  }
 
   // the source: book, author, where in the book
   ctx.fillStyle = accent; ctx.fillRect(center ? (CARD_W - 90) / 2 : rtl ? CARD_W - pad - 90 : pad, srcTop, 90, 6);

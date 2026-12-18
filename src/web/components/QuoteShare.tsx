@@ -10,7 +10,10 @@ const readOwn = (): Own => { try { return JSON.parse(localStorage.getItem("quote
 /** Turn a passage into a picture (quote, book, author, place in the book) to share or save. Made on this device. */
 export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo; onClose: () => void }) {
   const libraryName = useLibraryName() || "Library";
-  const quote = useMemo(() => ({ ...given, footer: libraryName }), [given, libraryName]);
+  const [speakerText, setSpeakerText] = useState("");
+  const [speaker, setSpeaker] = useState("");
+  useEffect(() => { const h = window.setTimeout(() => setSpeaker(speakerText.replace(/\s+/g, " ").trim()), 300); return () => clearTimeout(h); }, [speakerText]);
+  const quote = useMemo(() => ({ ...given, footer: libraryName, speaker: speaker || undefined }), [given, libraryName, speaker]);
   const [styleId, setStyleId] = useState(() => { try { return localStorage.getItem("quote.style") || "paper"; } catch { return "paper"; } });
   const [shapeId, setShapeId] = useState(() => { try { return localStorage.getItem("quote.shape") || "post"; } catch { return "post"; } });
   const shape = CARD_SHAPES.find((s) => s.id === shapeId) ?? CARD_SHAPES[0]!;
@@ -77,6 +80,8 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
           ))}
         </div>
         {shape.id === "story" && <p className="text-sm text-muted">For Snapchat or a story: save it, then pick it from your camera roll in the app. Sharing from here sends it as a chat message.</p>}
+        <label className="block text-sm"><span className="text-muted">Who said it? (optional)</span>
+          <input className="input mt-1" value={speakerText} maxLength={60} placeholder="For example: Albus Dumbledore" onChange={(e) => setSpeakerText(e.target.value)} /></label>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Picture style">
           {CARD_STYLES.map((s) => (
             <button key={s.id} aria-pressed={s.id === style.id} onClick={() => pick(s.id)}
@@ -118,7 +123,7 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
           </div>
         )}
         {failed ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t make the picture on this device.</p>
-          : url ? <img src={url} alt={`Quote card: “${quote.text}”, ${quote.title}`} className="mx-auto max-h-[45dvh] rounded-lg border border-line" />
+          : url ? <img src={url} alt={`Quote card: “${quote.text}”${quote.speaker ? `, said by ${quote.speaker}` : ""}, ${quote.title}`} className="mx-auto max-h-[45dvh] rounded-lg border border-line" />
           : <div className="mx-auto aspect-[4/5] max-h-[45dvh] animate-pulse rounded-lg bg-sunken" aria-hidden />}
         <p role="status" className="text-sm text-muted">{msg || (blob ? "" : "Making the picture…")}</p>
       </div>
