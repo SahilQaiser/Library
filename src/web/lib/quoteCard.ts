@@ -1,5 +1,5 @@
 /** Draws a quote as a shareable picture (done in the browser; nothing is sent anywhere). */
-export interface QuoteInfo { text: string; title: string; authors: string[]; where?: string }
+export interface QuoteInfo { text: string; title: string; authors: string[]; where?: string; footer?: string }
 export interface CardStyle { id: string; name: string; bg: string | [string, string]; fg: string; accent: string; muted: string }
 
 export const CARD_STYLES: CardStyle[] = [
@@ -11,6 +11,13 @@ export const CARD_STYLES: CardStyle[] = [
 ];
 
 export const CARD_W = 1080;
+/** How big the saved picture is: the layout is drawn the same and scaled, so a smaller one is a smaller file. */
+export interface CardSize { id: "small" | "medium" | "full"; name: string; scale: number }
+export const CARD_SIZES: CardSize[] = [
+  { id: "small", name: "Small", scale: 0.45 },
+  { id: "medium", name: "Medium", scale: 2 / 3 },
+  { id: "full", name: "Full", scale: 1 },
+];
 /** "post": a 4:5 picture for chats and feeds. "story": full-screen 9:16 for Snapchat, Instagram and WhatsApp stories, with room left clear where those apps draw their own buttons. */
 export interface CardShape { id: "post" | "story"; name: string; h: number; safeTop: number; safeBottom: number }
 export const CARD_SHAPES: CardShape[] = [
@@ -37,13 +44,14 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, max: number): string[
   return lines;
 }
 
-export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: CardShape = CARD_SHAPES[0]!): Promise<Blob | null> {
+export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: CardShape = CARD_SHAPES[0]!, scale = 1): Promise<Blob | null> {
   try { await (document as any).fonts?.ready; } catch { /* draw with what is there */ }
   const canvas = document.createElement("canvas");
   const CARD_H = shape.h;
-  canvas.width = CARD_W; canvas.height = CARD_H;
+  canvas.width = Math.round(CARD_W * scale); canvas.height = Math.round(CARD_H * scale);
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
+  ctx.scale(scale, scale);
   const rtl = rtlText(info.text);
   ctx.direction = rtl ? "rtl" : "ltr";
   ctx.textAlign = rtl ? "right" : "left";
@@ -90,5 +98,19 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
   if (authors) { by += 54; ctx.fillText(shorten(authors, `36px ${SERIF}`), x, by); }
   if (info.where) { by += 50; ctx.fillText(shorten(info.where, `30px ${SERIF}`), x, by); }
 
+  // a small mark at the bottom: the library's icon and the name its owner gave it
+  if (info.footer) {
+    const icon = await new Promise<HTMLImageElement | null>((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = "/icon-192.png"; });
+    const fy = srcTop + 250, s = 44, gap = 16;
+    ctx.font = `28px ${SERIF}`; ctx.fillStyle = style.muted;
+    const name = shorten(info.footer, `28px ${SERIF}`);
+    const tw = ctx.measureText(name).width, total = (icon ? s + gap : 0) + tw;
+    let left = rtl ? CARD_W - pad - total : pad;
+    ctx.save(); ctx.globalAlpha = 0.9;
+    if (icon) { ctx.beginPath(); ctx.roundRect(left, fy - s + 8, s, s, 10); ctx.clip(); ctx.drawImage(icon, left, fy - s + 8, s, s); left += s + gap; }
+    ctx.restore();
+    ctx.direction = "ltr"; ctx.textAlign = "left"; ctx.font = `28px ${SERIF}`; ctx.fillStyle = style.muted;
+    ctx.fillText(name, left, fy);
+  }
   return new Promise((res) => canvas.toBlob(res, "image/png"));
 }
