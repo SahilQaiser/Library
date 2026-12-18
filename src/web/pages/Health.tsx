@@ -23,9 +23,25 @@ function CheckCard({ check, onDone }: { check: Check; onDone: (text: string) => 
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [value, setValue] = useState("");
   const [err, setErr] = useState("");
+  const [newCat, setNewCat] = useState<string | null>(null); // the name being typed for a category that is missing, or null when the box is closed
+  const [catMsg, setCatMsg] = useState("");
   const fix: Check["fix"] | "title" = check.fix ?? (check.id === "filename-title" ? "title" : null);
   const cats = useQuery({ queryKey: ["categories"], queryFn: () => api<{ categories: { id: string; name: string }[] }>("/api/categories"), enabled: open && fix === "category" });
   const catName = cats.data?.categories.find((c) => c.id === value)?.name ?? "";
+
+  const addCat = useMutation({
+    mutationFn: (n: string) => api<{ id: string; name: string }>("/api/categories", { method: "POST", json: { name: n } }),
+    onMutate: () => { setErr(""); setCatMsg(""); },
+    onSuccess: (r) => { setValue(r.id); setNewCat(null); setCatMsg(`Added “${r.name}” and chose it.`); void qc.invalidateQueries({ queryKey: ["categories"] }); },
+    onError: (e: Error) => setErr(e.message),
+  });
+  const submitCat = () => {
+    const n = (newCat ?? "").trim().replace(/\s+/g, " ");
+    if (!n) return;
+    const have = cats.data?.categories.find((c) => c.name.toLowerCase() === n.toLowerCase()); // already there: just choose it
+    if (have) { setValue(have.id); setNewCat(null); setCatMsg(`“${have.name}” already exists. Chose it.`); return; }
+    addCat.mutate(n);
+  };
 
   const apply = useMutation({
     mutationFn: async () => {
@@ -85,10 +101,22 @@ function CheckCard({ check, onDone }: { check: Check; onDone: (text: string) => 
                 {fix === "title" ? (
                   <span className="text-muted">The new title is shown under each one. Nothing else changes.</span>
                 ) : fix === "category" ? (
+                  <>
                   <select className="input !w-auto !py-1.5" value={value} onChange={(e) => setValue(e.target.value)} aria-label="Category to add">
                     <option value="">Add to category…</option>
                     {cats.data?.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
+                    {newCat === null
+                      ? <button type="button" className="tap rounded px-2 text-link hover:underline" onClick={() => { setNewCat(""); setCatMsg(""); }}>+ New category</button>
+                      : (
+                        <span className="flex flex-wrap items-center gap-2" role="group" aria-label="Add a category">
+                          <input className="input !w-48 !py-1.5" value={newCat} maxLength={50} autoFocus placeholder="New category" aria-label="New category name" onChange={(e) => setNewCat(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submitCat(); } if (e.key === "Escape") setNewCat(null); }} />
+                          <button type="button" className="btn-ghost !py-1.5" disabled={addCat.isPending || !newCat.trim()} onClick={submitCat}>{addCat.isPending ? "Adding…" : "Add and choose"}</button>
+                          <button type="button" className="btn-ghost !py-1.5" onClick={() => setNewCat(null)}>Cancel</button>
+                        </span>
+                      )}
+                  </>
                 ) : (
                   <>
                     <input className="input !w-56 !py-1.5" value={value} onChange={(e) => setValue(e.target.value)} placeholder={fix === "authors" ? "Author name(s), comma separated" : "Language, e.g. ur or Urdu"}
@@ -98,6 +126,7 @@ function CheckCard({ check, onDone }: { check: Check; onDone: (text: string) => 
                 )}
                 <button className="btn !py-1.5" disabled={!ready || apply.isPending} onClick={go}>{apply.isPending ? "Saving…" : `Apply to ${picked.size ? books(picked.size) : "selected"}`}</button>
               </div>
+              <p role="status" className={catMsg ? "text-green-700 dark:text-green-400" : "sr-only"}>{catMsg}</p>
               {err && <p role="alert" className="text-red-700 dark:text-red-400">{err}</p>}
             </div>
           )}
