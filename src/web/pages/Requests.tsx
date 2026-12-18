@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { RowsSkeleton } from "../components/Skeleton";
-import { confirmThen, askPrompt } from "../lib/dialog";
+import { confirmThen } from "../lib/dialog";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book } from "../lib/api";
@@ -14,6 +14,9 @@ const badge: Record<Req["status"], string> = {
   declined: "bg-sunken text-muted",
 };
 const focusSoon = (id: string) => window.setTimeout(() => document.getElementById(id)?.focus(), 50);
+/** The same book asked for in slightly different words ("The Hobbit" / "hobbit") counts as one. */
+const keyOf = (r: Req) => `${r.status}|${r.title.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/^(the|a|an) /, "")}`;
+const REASONS = ["We couldn’t find a digital copy.", "It is already in the library.", "It doesn’t fit what this library collects.", "We’ll try again later."];
 const rows0 = (rows: Req[] | undefined, id: string) => rows?.find((r) => r.id === id);
 const label: Record<Req["status"], string> = { open: "Waiting", added: "Added to the library", declined: "Not available" };
 
@@ -31,6 +34,10 @@ export default function Requests() {
   const [pickBook, setPickBook] = useState("");
   const [editing, setEditing] = useState<string | null>(null); // member: the request being reworded
   const [draft, setDraft] = useState({ title: "", author: "", note: "" });
+  const [declining, setDeclining] = useState<string | null>(null); // admin: the request being declined, with a reason to pick or write
+  const [reason, setReason] = useState("");
+  const [filter, setFilter] = useState<"open" | Req["status"] | "all">("open");
+  const [search, setSearch] = useState("");
 
   // Opening this page counts as having seen the answers (Home mentions answers you haven't seen yet).
   useEffect(() => { try { localStorage.setItem("requests.seen", String(Math.floor(Date.now() / 1000))); } catch { /* private mode */ } }, []);
@@ -54,21 +61,31 @@ export default function Requests() {
   const say = (text: string) => { setDone(text); focusSoon("req-msg"); refresh(); };
   const oops = (e: Error) => { setFail(e.message || "That didn’t work. Please try again."); focusSoon("req-err"); };
   const answer = useMutation({
-    mutationFn: (v: { id: string; status?: Req["status"]; adminNote?: string; bookId?: string; title?: string; author?: string; note?: string; done: string }) =>
-      api(`/api/requests/${v.id}`, { method: "PATCH", json: { status: v.status, adminNote: v.adminNote, bookId: v.bookId, title: v.title, author: v.author, note: v.note } }),
-    onMutate: start, onSuccess: (_r, v) => { setPicking(null); setEditing(null); say(v.done); }, onError: oops,
+    // one answer can cover several people who asked for the same book
+    mutationFn: async (v: { ids: string[]; status?: Req["status"]; adminNote?: string; bookId?: string; title?: string; author?: string; note?: string; done: string }) => {
+      for (const id of v.ids) await api(`/api/requests/${id}`, { method: "PATCH", json: { status: v.status, adminNote: v.adminNote, bookId: v.bookId, title: v.title, author: v.author, note: v.note } });
+    },
+    onMutate: start, onSuccess: (_r, v) => { setPicking(null); setEditing(null); setDeclining(null); say(v.done); }, onError: oops,
   });
   // for the admin's "which book is it?" list
   const pickTerm = picking ? rows0(list.data?.requests, picking)?.title ?? "" : "";
   const pickList = useQuery({ queryKey: ["request-pick", pickTerm], enabled: !!picking && pickTerm.length >= 2, queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(pickTerm)}&limit=6`) });
   const withdraw = useMutation({
-    mutationFn: (v: { id: string; done: string }) => api(`/api/requests/${v.id}`, { method: "DELETE" }),
+    mutationFn: async (v: { ids: string[]; done: string }) => { for (const id of v.ids) await api(`/api/requests/${id}`, { method: "DELETE" }); },
     onMutate: start, onSuccess: (_r, v) => say(v.done), onError: oops,
   });
   const busy = answer.isPending || withdraw.isPending;
 
   const submit = (e: FormEvent) => { e.preventDefault(); setSent(false); if (title.trim()) create.mutate(); };
   const rows = list.data?.requests ?? [];
+  // admin view: filter by status and search, then fold repeats of the same book into one card
+  const adminView = view === "all" && isAdmin;
+  const count = (st: Req["status"]) => rows.filter((r) => r.status === st).length;
+  const q = search.trim().toLowerCase();
+  const shown = rows.filter((r) => (!adminView || filter === "all" || (filter === "open" ? r.status === "open" : r.status === filter)) && (!q || `${r.title} ${r.author ?? ""} ${r.requester ?? ""}`.toLowerCase().includes(q)));
+  const groups: Req[][] = [];
+  if (adminView) { const at = new Map<string, Req[]>(); for (const r of shown) { const k = keyOf(r); const g = at.get(k); if (g) g.push(r); else { const n = [r]; at.set(k, n); groups.push(n); } } }
+  else for (const r of shown) groups.push([r]);
 
   return (
     <div className="mx-auto max-w-3xl space-y-8">
@@ -115,16 +132,28 @@ export default function Requests() {
         </div>
         <p id="req-msg" tabIndex={-1} role="status" className={done ? "rounded-lg bg-green-500/10 p-3 text-sm text-green-800 outline-none dark:text-green-300" : "sr-only"}>{done}</p>
         {fail && <p id="req-err" tabIndex={-1} role="alert" className="rounded-lg bg-red-500/10 p-3 text-sm text-red-800 outline-none dark:text-red-300">{fail}</p>}
+        {adminView && rows.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Show requests that are">
+              {([["open", `Waiting ${count("open")}`], ["added", `Added ${count("added")}`], ["declined", `Not available ${count("declined")}`], ["all", `All ${rows.length}`]] as const).map(([id, text]) => (
+                <button key={id} aria-pressed={filter === id} onClick={() => setFilter(id)} className={`tap rounded-full border px-3 py-1 text-sm ${filter === id ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`}>{text}</button>
+              ))}
+            </div>
+            <input className="input !w-auto min-w-0 flex-1 !py-1.5 text-sm sm:max-w-xs" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search title, author or person" aria-label="Search requests" />
+            <span role="status" className="text-sm text-muted">{filter !== "all" || q ? `${groups.length} shown` : ""}</span>
+          </div>
+        )}
         {list.isLoading ? <RowsSkeleton cover={false} /> : list.isError && !list.data ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load the requests. Check your connection. <button className="ml-2 underline" onClick={() => void list.refetch()}>Try again</button></p>
-          : rows.length === 0 ? <p className="text-sm text-muted">{view === "all" ? "No requests yet." : "You haven’t asked for any books yet."}</p> : (
+          : rows.length === 0 ? <p className="text-sm text-muted">{view === "all" ? "No requests yet." : "You haven’t asked for any books yet."}</p>
+          : groups.length === 0 ? <p className="text-sm text-muted">Nothing matches.{adminView && filter === "open" && !q ? " No requests are waiting." : ""}</p> : (
           <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-            {rows.map((r) => (
+            {groups.map((g) => { const r = g[0]!; const ids = g.map((x) => x.id); const many = g.length > 1; return (
               <li key={r.id} className="space-y-2 p-3 text-sm">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="font-medium">{r.title}{r.author ? <span className="font-normal text-muted"> · {r.author}</span> : null}</div>
                     {r.note && <p className="mt-0.5 whitespace-pre-line text-muted">{r.note}</p>}
-                    <div className="mt-0.5 text-xs text-muted">{r.requester ? `${r.requester} · ` : ""}{new Date(r.createdAt * 1000).toLocaleDateString()}</div>
+                    <div className="mt-0.5 text-xs text-muted">{many ? <><strong className="font-medium text-ink">{g.length} people asked for this</strong> · {g.map((x) => x.requester).filter(Boolean).join(", ")} · first on {new Date(Math.min(...g.map((x) => x.createdAt)) * 1000).toLocaleDateString()}</> : <>{r.requester ? `${r.requester} · ` : ""}{new Date(r.createdAt * 1000).toLocaleDateString()}</>}</div>
                   </div>
                   <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${badge[r.status]}`}>{label[r.status]}</span>
                 </div>
@@ -142,35 +171,48 @@ export default function Requests() {
                       </fieldset>
                     )}
                     <div className="flex flex-wrap gap-2">
-                      <button className="btn !py-1.5" disabled={busy} onClick={() => answer.mutate({ id: r.id, status: "added", bookId: pickBook || undefined, done: `Marked “${r.title}” as added${pickBook ? " and linked the book" : ""}.` })}>Mark as added</button>
+                      <button className="btn !py-1.5" disabled={busy} onClick={() => answer.mutate({ ids, status: "added", bookId: pickBook || undefined, done: `Marked “${r.title}” as added${many ? ` for ${g.length} people` : ""}${pickBook ? " and linked the book" : ""}.` })}>Mark as added{many ? ` for all ${g.length}` : ""}</button>
                       <button className="btn-ghost !py-1.5" onClick={() => setPicking(null)}>Cancel</button>
                       <Link to={`/upload`} className="btn-ghost !py-1.5">Upload it first</Link>
                     </div>
                   </div>
                 )}
                 {editing === r.id && (
-                  <form className="space-y-2 rounded-md border border-line p-3" onSubmit={(e) => { e.preventDefault(); if (draft.title.trim()) answer.mutate({ id: r.id, title: draft.title, author: draft.author, note: draft.note, done: "Saved your changes." }); }}>
+                  <form className="space-y-2 rounded-md border border-line p-3" onSubmit={(e) => { e.preventDefault(); if (draft.title.trim()) answer.mutate({ ids: [r.id], title: draft.title, author: draft.author, note: draft.note, done: "Saved your changes." }); }}>
                     <input className="input" value={draft.title} maxLength={200} required aria-label="Title" onChange={(e) => setDraft({ ...draft, title: e.target.value })} autoFocus />
                     <input className="input" value={draft.author} maxLength={200} aria-label="Author (optional)" placeholder="Author (optional)" onChange={(e) => setDraft({ ...draft, author: e.target.value })} />
                     <textarea className="input" rows={2} value={draft.note} maxLength={1000} aria-label="Anything else (optional)" placeholder="Anything else (optional)" onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
                     <div className="flex gap-2"><button className="btn !py-1.5" disabled={busy || !draft.title.trim()}>Save</button><button type="button" className="btn-ghost !py-1.5" onClick={() => setEditing(null)}>Cancel</button></div>
                   </form>
                 )}
+                {declining === r.id && (
+                  <div className="space-y-2 rounded-md border border-line bg-sunken/50 p-3">
+                    <p className="font-medium">Why can’t it be added? <span className="font-normal text-muted">{many ? `All ${g.length} people will see this.` : "The person who asked will see this."}</span></p>
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Common reasons">
+                      {REASONS.map((t) => <button key={t} type="button" aria-pressed={reason === t} className={`tap rounded-full border px-3 py-1 text-left text-sm ${reason === t ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`} onClick={() => setReason(t)}>{t}</button>)}
+                    </div>
+                    <textarea className="input" rows={2} value={reason} maxLength={500} aria-label="Reason shown to the requester (optional)" placeholder="Or write your own (optional)" onChange={(e) => setReason(e.target.value)} />
+                    <div className="flex gap-2">
+                      <button className="btn !py-1.5" disabled={busy} onClick={() => answer.mutate({ ids, status: "declined", adminNote: reason, done: `Marked “${r.title}” as not available${many ? ` for ${g.length} people` : ""}.` })}>Can’t add{many ? ` for all ${g.length}` : ""}</button>
+                      <button className="btn-ghost !py-1.5" onClick={() => setDeclining(null)}>Cancel</button>
+                    </div>
+                  </div>
+                )}
                 {view === "all" && isAdmin ? (
                   <div className="flex flex-wrap items-center gap-2 [&>button]:min-h-10 [&>button]:rounded-md [&>button]:border [&>button]:border-line [&>button]:px-3 [&>button]:text-sm">
                     {r.status !== "added" && <button className="text-link hover:underline" disabled={busy} aria-label={`Mark “${r.title}” as added`} aria-expanded={picking === r.id} onClick={() => { setPickBook(""); setPicking(picking === r.id ? null : r.id); }}>Mark as added…</button>}
-                    {r.status !== "declined" && <button className="text-link hover:underline" disabled={busy} aria-label={`Decline “${r.title}”`} onClick={async () => { const n = await askPrompt(`Add a note for the requester of “${r.title}” (optional)`, r.adminNote ?? ""); if (n !== null) answer.mutate({ id: r.id, status: "declined", adminNote: n, done: `Marked “${r.title}” as not available.` }); }}>Can’t add</button>}
-                    {r.status !== "open" && <button className="text-muted hover:underline" disabled={busy} aria-label={`Reopen “${r.title}”`} onClick={() => answer.mutate({ id: r.id, status: "open", done: `Reopened “${r.title}”.` })}>Reopen</button>}
-                    <button className="text-muted hover:underline" disabled={busy} aria-label={`Delete the request for “${r.title}”`} onClick={() => confirmThen(`Delete the request for “${r.title}”${r.requester ? ` from ${r.requester}` : ""}? It can’t be undone.`, () => withdraw.mutate({ id: r.id, done: `Deleted the request for “${r.title}”.` }), { confirmLabel: "Delete", danger: true })}>Delete</button>
+                    {r.status !== "declined" && <button className="text-link hover:underline" disabled={busy} aria-label={`Decline “${r.title}”`} aria-expanded={declining === r.id} onClick={() => { setReason(r.adminNote ?? ""); setDeclining(declining === r.id ? null : r.id); }}>Can’t add…</button>}
+                    {r.status !== "open" && <button className="text-muted hover:underline" disabled={busy} aria-label={`Reopen “${r.title}”`} onClick={() => answer.mutate({ ids, status: "open", done: `Reopened “${r.title}”${many ? ` for ${g.length} people` : ""}.` })}>Reopen{many ? ` all ${g.length}` : ""}</button>}
+                    <button className="text-muted hover:underline" disabled={busy} aria-label={`Delete the request for “${r.title}”`} onClick={() => confirmThen(`Delete ${many ? `all ${g.length} requests` : "the request"} for “${r.title}”${!many && r.requester ? ` from ${r.requester}` : ""}? It can’t be undone.`, () => withdraw.mutate({ ids, done: `Deleted ${many ? `${g.length} requests` : "the request"} for “${r.title}”.` }), { confirmLabel: "Delete", danger: true })}>Delete{many ? ` all ${g.length}` : ""}</button>
                   </div>
                 ) : r.status === "open" && (
                   <div className="flex flex-wrap gap-2">
                   <button className="min-h-10 rounded-md border border-line px-3 text-muted" disabled={busy} aria-label={`Change your request for “${r.title}”`} onClick={() => { setDraft({ title: r.title, author: r.author ?? "", note: r.note ?? "" }); setEditing(editing === r.id ? null : r.id); }}>Edit</button>
-                  <button className="min-h-10 rounded-md border border-line px-3 text-muted" disabled={busy} aria-label={`Withdraw your request for “${r.title}”`} onClick={() => confirmThen(`Withdraw your request for “${r.title}”?`, () => withdraw.mutate({ id: r.id, done: `Withdrew your request for “${r.title}”.` }), { confirmLabel: "Withdraw", danger: true })}>Withdraw</button>
+                  <button className="min-h-10 rounded-md border border-line px-3 text-muted" disabled={busy} aria-label={`Withdraw your request for “${r.title}”`} onClick={() => confirmThen(`Withdraw your request for “${r.title}”?`, () => withdraw.mutate({ ids: [r.id], done: `Withdrew your request for “${r.title}”.` }), { confirmLabel: "Withdraw", danger: true })}>Withdraw</button>
                   </div>
                 )}
               </li>
-            ))}
+            ); })}
           </ul>
         )}
       </section>
