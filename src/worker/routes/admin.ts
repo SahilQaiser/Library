@@ -233,7 +233,7 @@ admin.get("/members", async (c) => {
     counts("SELECT uploaded_by AS user_id, COUNT(*) AS n FROM books WHERE status = 'ready' AND uploaded_by IS NOT NULL GROUP BY uploaded_by"),
     counts("SELECT user_id, COUNT(*) AS n FROM reading_goals GROUP BY user_id"),
     counts("SELECT user_id, COUNT(*) AS n FROM smart_collections GROUP BY user_id"),
-    c.env.DB.prepare("SELECT f.id, f.question, f.answer, f.created_at, u.name, u.email FROM member_feedback f JOIN users u ON u.id = f.user_id ORDER BY f.created_at DESC LIMIT 100").all<any>().catch(() => ({ results: [] as any[] })), // before the migration exists
+    c.env.DB.prepare("SELECT f.id, f.question, f.answer, f.created_at, f.status, f.admin_note, u.name, u.email FROM member_feedback f JOIN users u ON u.id = f.user_id ORDER BY f.created_at DESC LIMIT 300").all<any>().catch(() => ({ results: [] as any[] })), // before the migration exists
   ]);
   const by = <T extends { user_id: string }>(rows: T[]) => new Map(rows.map((r) => [r.user_id, r]));
   const T = by(time.results), S = by(started.results), N = by(sess.results), H = by(high.results);
@@ -250,8 +250,29 @@ admin.get("/members", async (c) => {
         ratings: rate.get(u.id) ?? 0, requests: reqs.get(u.id) ?? 0, uploads: ups.get(u.id) ?? 0, goals: goals.get(u.id) ?? 0, smart: smart.get(u.id) ?? 0,
       };
     }),
-    feedback: fb.results.map((r: any) => ({ id: r.id, question: r.question, answer: r.answer, at: r.created_at, who: r.name?.trim() || r.email })),
+    feedback: fb.results.map((r: any) => ({ id: r.id, question: r.question, answer: r.answer, at: r.created_at, status: r.status ?? "new", note: r.admin_note ?? null, who: r.name?.trim() || r.email })),
   });
+});
+
+// What to do with an answer: mark it, add a private note, or delete it.
+const FB_STATUS = ["new", "planned", "done", "archived"];
+admin.patch("/feedback/:id", async (c) => {
+  const b = await c.req.json<{ status?: unknown; note?: unknown }>().catch(() => ({}) as any);
+  const sets: string[] = [], vals: unknown[] = [];
+  if (b.status !== undefined) { if (!FB_STATUS.includes(String(b.status))) return c.json({ error: "Unknown status" }, 400); sets.push("status = ?"); vals.push(b.status); }
+  if (b.note !== undefined) { sets.push("admin_note = ?"); vals.push(String(b.note ?? "").trim().slice(0, 500) || null); }
+  if (!sets.length) return c.json({ error: "Nothing to change" }, 400);
+  const r = await c.env.DB.prepare(`UPDATE member_feedback SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();
+  if (!r.meta.changes) return c.json({ error: "Not found" }, 404);
+  return c.json({ ok: true });
+});
+
+admin.delete("/feedback/:id", async (c) => {
+  const row = await c.env.DB.prepare("SELECT u.name, u.email FROM member_feedback f JOIN users u ON u.id = f.user_id WHERE f.id = ?").bind(c.req.param("id")).first<{ name: string | null; email: string }>();
+  if (!row) return c.json({ error: "Not found" }, 404);
+  await c.env.DB.prepare("DELETE FROM member_feedback WHERE id = ?").bind(c.req.param("id")).run();
+  void logActivity(c, "feedback.delete", undefined, `an answer from ${row.name?.trim() || row.email}`);
+  return c.json({ ok: true });
 });
 
 // ---- what people read: counts only, never who read what ----
