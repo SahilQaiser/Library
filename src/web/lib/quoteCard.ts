@@ -10,7 +10,13 @@ export const CARD_STYLES: CardStyle[] = [
   { id: "forest", name: "Forest", bg: ["#0f3d36", "#2f7d5b"], fg: "#f4fff9", accent: "#bff0d4", muted: "#cde9dc" },
 ];
 
-export const CARD_W = 1080, CARD_H = 1350;
+export const CARD_W = 1080;
+/** "post": a 4:5 picture for chats and feeds. "story": full-screen 9:16 for Snapchat, Instagram and WhatsApp stories, with room left clear where those apps draw their own buttons. */
+export interface CardShape { id: "post" | "story"; name: string; h: number; safeTop: number; safeBottom: number }
+export const CARD_SHAPES: CardShape[] = [
+  { id: "post", name: "Post (4:5)", h: 1350, safeTop: 0, safeBottom: 0 },
+  { id: "story", name: "Story (full screen)", h: 1920, safeTop: 220, safeBottom: 300 },
+];
 const SERIF = `Georgia, "Times New Roman", serif`;
 const rtlText = (s: string) => /[֐-ࣿיִ-﷿ﹰ-﻿]/.test(s);
 
@@ -31,9 +37,10 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, max: number): string[
   return lines;
 }
 
-export async function drawQuoteCard(info: QuoteInfo, style: CardStyle): Promise<Blob | null> {
+export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: CardShape = CARD_SHAPES[0]!): Promise<Blob | null> {
   try { await (document as any).fonts?.ready; } catch { /* draw with what is there */ }
   const canvas = document.createElement("canvas");
+  const CARD_H = shape.h;
   canvas.width = CARD_W; canvas.height = CARD_H;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
@@ -48,10 +55,11 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle): Promise<
 
   // the big opening mark
   ctx.fillStyle = style.accent; ctx.font = `bold 220px ${SERIF}`; ctx.textBaseline = "alphabetic";
-  ctx.fillText("“", x, 300);
+  ctx.fillText("“", x, 300 + shape.safeTop);
 
   // the quote: the biggest size that fits, shrinking for long passages
-  const top = 340, bottom = 1010, maxH = bottom - top;
+  const srcTop = CARD_H - 290 - shape.safeBottom; // where the source block starts
+  const top = 340 + shape.safeTop, bottom = srcTop - 50, maxH = bottom - top;
   let size = 68, lines: string[] = [], lh = 0;
   for (; size >= 30; size -= 2) {
     ctx.font = `${size}px ${SERIF}`; lh = Math.round(size * 1.38);
@@ -72,12 +80,12 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle): Promise<
   for (const l of lines) { ctx.fillText(l, x, y); y += lh; }
 
   // the source: book, author, where in the book
-  ctx.fillStyle = style.accent; ctx.fillRect(rtl ? CARD_W - pad - 90 : pad, 1060, 90, 6);
+  ctx.fillStyle = style.accent; ctx.fillRect(rtl ? CARD_W - pad - 90 : pad, srcTop, 90, 6);
   ctx.fillStyle = style.fg; ctx.font = `bold 44px ${SERIF}`;
   const shorten = (s: string, font: string) => { ctx.font = font; let t = s; while (t.length > 1 && ctx.measureText(t).width > max) t = t.slice(0, -1); return t === s ? s : t.trimEnd() + "…"; };
-  ctx.fillText(shorten(info.title, `bold 44px ${SERIF}`), x, 1130);
+  ctx.fillText(shorten(info.title, `bold 44px ${SERIF}`), x, srcTop + 70);
   ctx.fillStyle = style.muted;
-  let by = 1130;
+  let by = srcTop + 70;
   const authors = info.authors.join(", ");
   if (authors) { by += 54; ctx.fillText(shorten(authors, `36px ${SERIF}`), x, by); }
   if (info.where) { by += 50; ctx.fillText(shorten(info.where, `30px ${SERIF}`), x, by); }

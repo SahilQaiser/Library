@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import Sheet from "./Sheet";
-import { CARD_STYLES, drawQuoteCard, type QuoteInfo } from "../lib/quoteCard";
+import { CARD_SHAPES, CARD_STYLES, drawQuoteCard, type QuoteInfo } from "../lib/quoteCard";
 
 /** Turn a passage into a picture (quote, book, author, place in the book) to share or save. Made on this device. */
 export default function QuoteShare({ quote, onClose }: { quote: QuoteInfo; onClose: () => void }) {
   const [styleId, setStyleId] = useState(() => { try { return localStorage.getItem("quote.style") || "paper"; } catch { return "paper"; } });
+  const [shapeId, setShapeId] = useState(() => { try { return localStorage.getItem("quote.shape") || "post"; } catch { return "post"; } });
+  const shape = CARD_SHAPES.find((s) => s.id === shapeId) ?? CARD_SHAPES[0]!;
   const style = CARD_STYLES.find((s) => s.id === styleId) ?? CARD_STYLES[0]!;
   const [blob, setBlob] = useState<Blob | null>(null);
   const [url, setUrl] = useState("");
@@ -14,15 +16,16 @@ export default function QuoteShare({ quote, onClose }: { quote: QuoteInfo; onClo
   useEffect(() => {
     let dead = false, made = "";
     setBlob(null); setFailed(false);
-    void drawQuoteCard(quote, style).then((b) => {
+    void drawQuoteCard(quote, style, shape).then((b) => {
       if (dead) return;
       if (!b) { setFailed(true); return; }
       made = URL.createObjectURL(b); setBlob(b); setUrl(made);
     });
     return () => { dead = true; if (made) URL.revokeObjectURL(made); };
-  }, [quote, style]);
+  }, [quote, style, shape]);
 
   const pick = (id: string) => { setStyleId(id); try { localStorage.setItem("quote.style", id); } catch { /* private mode */ } };
+  const pickShape = (id: string) => { setShapeId(id); try { localStorage.setItem("quote.shape", id); } catch { /* private mode */ } };
   const fileName = `${quote.title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 40) || "quote"}-quote.png`;
   const save = () => {
     if (!blob) return;
@@ -47,6 +50,13 @@ export default function QuoteShare({ quote, onClose }: { quote: QuoteInfo; onClo
         <button className={canShare ? "btn-ghost flex-1" : "btn flex-1"} disabled={!blob} onClick={save}>Save picture</button>
       </div>}>
       <div className="space-y-3">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Picture shape">
+          {CARD_SHAPES.map((s) => (
+            <button key={s.id} aria-pressed={s.id === shape.id} onClick={() => pickShape(s.id)}
+              className={`tap rounded-full border px-3 py-1 text-sm ${s.id === shape.id ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`}>{s.name}</button>
+          ))}
+        </div>
+        {shape.id === "story" && <p className="text-sm text-muted">For Snapchat or a story: save it, then pick it from your camera roll in the app. Sharing from here sends it as a chat message.</p>}
         <div className="flex flex-wrap gap-2" role="group" aria-label="Picture style">
           {CARD_STYLES.map((s) => (
             <button key={s.id} aria-pressed={s.id === style.id} onClick={() => pick(s.id)}
@@ -54,8 +64,8 @@ export default function QuoteShare({ quote, onClose }: { quote: QuoteInfo; onClo
           ))}
         </div>
         {failed ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t make the picture on this device.</p>
-          : url ? <img src={url} alt={`Quote card: “${quote.text}”, ${quote.title}`} className="mx-auto max-h-[50dvh] rounded-lg border border-line" />
-          : <div className="mx-auto aspect-[4/5] max-h-[50dvh] animate-pulse rounded-lg bg-sunken" aria-hidden />}
+          : url ? <img src={url} alt={`Quote card: “${quote.text}”, ${quote.title}`} className="mx-auto max-h-[45dvh] rounded-lg border border-line" />
+          : <div className="mx-auto aspect-[4/5] max-h-[45dvh] animate-pulse rounded-lg bg-sunken" aria-hidden />}
         <p role="status" className="text-sm text-muted">{msg || (blob ? "" : "Making the picture…")}</p>
       </div>
     </Sheet>
