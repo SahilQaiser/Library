@@ -17,6 +17,10 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.72.1",
     "@cloudflare/workers-types": "^5.20261208.1",
+    "@fontsource/caveat": "^5.3.1",
+    "@fontsource/courier-prime": "^5.3.1",
+    "@fontsource/inter": "^5.3.2",
+    "@fontsource/lora": "^5.3.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

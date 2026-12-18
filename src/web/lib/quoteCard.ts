@@ -1,3 +1,17 @@
+import "@fontsource/lora/latin-400.css";
+import "@fontsource/lora/latin-700.css";
+import "@fontsource/lora/latin-400-italic.css";
+import "@fontsource/lora/latin-700-italic.css";
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-700.css";
+import "@fontsource/inter/latin-400-italic.css";
+import "@fontsource/inter/latin-700-italic.css";
+import "@fontsource/courier-prime/latin-400.css";
+import "@fontsource/courier-prime/latin-700.css";
+import "@fontsource/courier-prime/latin-400-italic.css";
+import "@fontsource/courier-prime/latin-700-italic.css";
+import "@fontsource/caveat/latin-400.css";
+import "@fontsource/caveat/latin-700.css";
 /** Draws a quote as a shareable picture (done in the browser; nothing is sent anywhere). */
 export interface QuoteInfo { text: string; title: string; authors: string[]; where?: string; footer?: string; speaker?: string }
 export type FontId = "serif" | "sans" | "mono" | "hand";
@@ -21,10 +35,10 @@ export const CARD_STYLES: CardStyle[] = [
 ];
 
 export const FONTS: { id: FontId; name: string; css: string }[] = [
-  { id: "serif", name: "Serif", css: `Georgia, "Times New Roman", serif` },
-  { id: "sans", name: "Sans", css: `"Helvetica Neue", Arial, system-ui, sans-serif` },
-  { id: "mono", name: "Typewriter", css: `"Courier New", Courier, monospace` },
-  { id: "hand", name: "Handwritten", css: `"Segoe Script", "Bradley Hand", "Comic Sans MS", cursive` },
+  { id: "serif", name: "Serif", css: `Lora, Georgia, "Times New Roman", serif` },
+  { id: "sans", name: "Sans", css: `Inter, "Helvetica Neue", Arial, system-ui, sans-serif` },
+  { id: "mono", name: "Typewriter", css: `"Courier Prime", "Courier New", Courier, monospace` },
+  { id: "hand", name: "Handwritten", css: `Caveat, "Segoe Script", "Bradley Hand", "Comic Sans MS", cursive` },
 ];
 
 export const CARD_W = 1080;
@@ -72,7 +86,11 @@ const lum = (hex: string) => { const c = [1, 3, 5].map((i) => { const v = parseI
 export const contrast = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 
 export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: CardShape = CARD_SHAPES[0]!, scale = 1, tw: Tweaks = {}): Promise<Blob | null> {
-  try { await (document as any).fonts?.ready; } catch { /* draw with what is there */ }
+  try { // the card's fonts load only when used, so ask for every weight and style the card draws before drawing
+    const fam = FONTS.find((f) => f.id === (tw.font ?? style.font ?? "serif"))!.css;
+    const text = `${info.text} ${info.title} ${info.authors.join(" ")} ${info.where ?? ""} ${info.speaker ?? ""} ${info.footer ?? ""}`;
+    await Promise.all([fam, FONTS[0]!.css].flatMap((f) => ["", "bold ", "italic ", "italic bold "].map((v) => (document as any).fonts.load(`${v}40px ${f}`, text))));
+  } catch { /* draw with what is there */ }
   const canvas = document.createElement("canvas");
   const CARD_H = shape.h;
   canvas.width = Math.round(CARD_W * scale); canvas.height = Math.round(CARD_H * scale);
