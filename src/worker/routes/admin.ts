@@ -326,13 +326,15 @@ admin.delete("/feedback/:id", async (c) => {
 admin.get("/popular", async (c) => {
   const days = c.req.query("days") === "all" ? 0 : Math.min(Math.max(Math.floor(Number(c.req.query("days"))) || 30, 1), 365);
   const since = days ? new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10) : "0000-00-00";
+  const by = c.req.query("by") === "time" ? "time" : c.req.query("by") === "finished" ? "finished" : "readers"; // how "Most read" is ranked
   const { results: read } = await c.env.DB.prepare(
-    `SELECT b.id, b.title, b.authors, COUNT(DISTINCT r.user_id) AS readers, SUM(r.seconds) AS seconds,
+    `SELECT b.id, b.title, b.authors, b.cover_v, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, COUNT(DISTINCT r.user_id) AS readers, SUM(r.seconds) AS seconds,
             (SELECT COUNT(*) FROM progress p WHERE p.book_id = b.id AND p.percent >= 0.98) AS finished
-       FROM reading_time r JOIN books b ON b.id = r.book_id WHERE b.status = 'ready' AND r.day >= ? GROUP BY b.id ORDER BY readers DESC, seconds DESC LIMIT 25`,
+       FROM reading_time r JOIN books b ON b.id = r.book_id WHERE b.status = 'ready' AND r.day >= ? GROUP BY b.id
+      ORDER BY ${by === "time" ? "seconds DESC, readers DESC" : by === "finished" ? "finished DESC, readers DESC, seconds DESC" : "readers DESC, seconds DESC"} LIMIT 25`,
   ).bind(since).all<any>();
   const { results: never } = await c.env.DB.prepare(
-    `SELECT b.id, b.title, b.authors, b.added_at, b.format, b.size_bytes,
+    `SELECT b.id, b.title, b.authors, b.added_at, b.format, b.size_bytes, b.cover_v, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover,
             (SELECT COALESCE(NULLIF(u.name, ''), u.email) FROM users u WHERE u.id = b.uploaded_by) AS uploader
        FROM books b
       WHERE b.status = 'ready' AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.book_id = b.id) AND NOT EXISTS (SELECT 1 FROM reading_time r WHERE r.book_id = b.id)
@@ -360,11 +362,11 @@ admin.get("/popular", async (c) => {
   }
   // books that several people started and few finished: counts only
   const { results: dropped } = await c.env.DB.prepare(
-    `SELECT b.id, b.title, b.authors, COUNT(*) AS started, SUM(CASE WHEN p.percent >= 0.98 THEN 1 ELSE 0 END) AS finished, AVG(p.percent) AS avg
+    `SELECT b.id, b.title, b.authors, b.cover_v, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, COUNT(*) AS started, SUM(CASE WHEN p.percent >= 0.98 THEN 1 ELSE 0 END) AS finished, AVG(p.percent) AS avg
        FROM progress p JOIN books b ON b.id = p.book_id WHERE b.status = 'ready' AND p.percent > 0.02
       GROUP BY b.id HAVING started >= 2 AND finished * 4 < started ORDER BY started DESC, avg ASC LIMIT 10`,
   ).all<any>();
-  const shape = (r: any) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[] });
+  const shape = (r: any) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[], hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0) });
   return c.json({
     members, readBooks, unopenedAll, prev,
     dropped: dropped.map((r) => ({ ...shape(r), started: r.started, finished: r.finished, avgPercent: r.avg })),
