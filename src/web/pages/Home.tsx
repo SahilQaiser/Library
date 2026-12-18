@@ -172,6 +172,37 @@ function ReadingNow() {
   );
 }
 
+/** One line near the top: today's reading and the streak, linking to the full stats. Holds its space while loading if it was shown last time. */
+function StreakLine() {
+  const q = useStats();
+  const show = !!q.data && (q.data.totalSeconds >= MIN_ACTIVE || q.data.finished.total > 0);
+  useEffect(() => { if (q.isSuccess) remember("home.streak", show); }, [q.isSuccess, show]);
+  if (q.isLoading) return had("home.streak") ? <div role="status" aria-busy="true" className="h-12 animate-pulse rounded-lg bg-sunken"><span className="sr-only">Loading…</span></div> : null;
+  if (!q.data || !show) return null;
+  const { streak, readToday, secondsToday } = currentStreak(q.data.days);
+  const mins = Math.floor(secondsToday / 60);
+  return (
+    <Link to="/stats" className="card flex min-h-12 items-center justify-between gap-3 px-4 py-2 text-sm hover:bg-sunken">
+      <span><span aria-hidden>🔥 </span><strong>{streak}</strong> day{streak === 1 ? "" : "s"} streak{!readToday && streak > 0 ? <span className="text-muted"> · read today to keep it</span> : null}</span>
+      <span className="shrink-0 text-muted">{mins} min today <span aria-hidden>›</span></span>
+    </Link>
+  );
+}
+
+/** Places people go often, one tap from the top of Home. */
+function Shortcuts() {
+  const { user } = useAuth();
+  const chip = "tap inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-4 text-sm font-medium hover:bg-sunken";
+  return (
+    <nav aria-label="Shortcuts" className="flex flex-wrap gap-2">
+      <Link to="/authors" className={chip}>Authors</Link>
+      <Link to="/requests" className={chip}>Request a book</Link>
+      <Link to="/notes" className={chip}>My notes</Link>
+      {user?.canUpload && <Link to="/upload" className={chip}>Upload</Link>}
+    </nav>
+  );
+}
+
 /** Books added since you last looked (the same list, and the same "seen after a few seconds", as on the Library page). */
 function NewBooks() {
   const q = useQuery({ queryKey: ["new-books"], queryFn: () => api<{ books: Book[]; count: number }>("/api/books/new"), staleTime: Infinity, gcTime: Infinity, refetchOnWindowFocus: false, retry: false });
@@ -371,6 +402,8 @@ export default function Home() {
     <div className="mx-auto max-w-3xl space-y-5">
       <h1 className="sr-only">Home</h1>
       <ReadingNow />
+      <StreakLine />
+      <Shortcuts />
       <RequestNews />
       <UploadNews />
       <NewBooks />
