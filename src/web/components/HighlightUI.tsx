@@ -22,10 +22,10 @@ export default function HighlightUI({ hl, theme, panelOpen, source }: { hl: High
       {/* selected text: pick a colour to highlight it, or add a note */}
       {sel && !panelOpen && !active && (
         <div className="absolute inset-x-0 z-50 flex justify-center px-3" style={barPos(sel)}>
-          <div className="flex items-center gap-2 rounded-full border px-3 py-2 shadow-2xl" style={{ background: t.bg, color: t.fg, borderColor: `${t.fg}33` }}
+          <div className="flex items-center gap-1.5 rounded-full border px-3 py-1.5 shadow-2xl" style={{ background: t.bg, color: t.fg, borderColor: `${t.fg}33` }}
                onPointerDown={(e) => e.preventDefault()} role="toolbar" aria-label="Highlight selected text">
             {HL_NAMES.map((c) => (
-              <button key={c} className="h-8 w-8 rounded-full border-2 border-white/60 disabled:opacity-50" style={{ background: HL_COLORS[c] }} aria-label={`Highlight ${c}`}
+              <button key={c} className="h-10 w-10 rounded-full border-2 border-white/60 disabled:opacity-50" style={{ background: HL_COLORS[c] }} aria-label={`Highlight ${c}`}
                 disabled={busy} onClick={() => add.mutate({ cfi: sel.cfi, text: sel.text, color: c })} />
             ))}
             <button className="rounded-full px-3 py-1 text-sm font-medium" style={{ background: `${t.fg}1a` }} disabled={busy}
@@ -45,7 +45,7 @@ export default function HighlightUI({ hl, theme, panelOpen, source }: { hl: High
             {active.text && <p className="line-clamp-4 border-l-4 pl-3 text-sm leading-snug" style={{ borderColor: HL_COLORS[active.color] }}>{active.text}</p>}
             <div className="flex items-center gap-2">
               {HL_NAMES.map((c) => (
-                <button key={c} className={`h-8 w-8 rounded-full border-2 ${active.color === c ? "border-sky-500" : "border-white/60"}`} style={{ background: HL_COLORS[c] }}
+                <button key={c} className={`h-10 w-10 rounded-full border-2 ${active.color === c ? "border-sky-500" : "border-white/60"}`} style={{ background: HL_COLORS[c] }}
                   aria-label={`Change to ${c}`} aria-pressed={active.color === c} onClick={() => patch.mutate({ id: active.id, color: c })} />
               ))}
               <button className="ml-auto text-sm text-red-400 hover:underline" onClick={() => remove.mutate(active.id)}>Remove</button>

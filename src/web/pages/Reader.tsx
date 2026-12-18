@@ -14,6 +14,7 @@ import { HL_COLORS } from "../lib/highlights";
 import { applyBookmarks, cancelQueuedBookmark, isLocal, runOrQueue, useOutbox } from "../lib/outbox";
 import { queuedProgress, sendProgress } from "../lib/offline";
 import { useAuth } from "../lib/auth";
+import { StatusIcon } from "../components/StatusIcon";
 import { lockEnabled, lockNow } from "../lib/appLock";
 import { endReadingSession, noteReadingActivity, noteReadingProgress, useReadingTimer } from "../lib/readingTime";
 import { useBookSearch } from "../lib/useBookSearch";
@@ -300,6 +301,7 @@ export default function Reader() {
 
   // auto-hide chrome after a few idle seconds (overlays, so the page never re-flows)
   const topBar = useRef<HTMLDivElement>(null), bottomBar = useRef<HTMLDivElement>(null);
+  const [moreDisplay, setMoreDisplay] = useState(false);
   const tocPanel = useRef<HTMLElement>(null), displayPanel = useRef<HTMLElement>(null);
   const uiRef = useRef(ui), panelRef = useRef(panel);
   uiRef.current = ui; panelRef.current = panel;
@@ -792,6 +794,8 @@ export default function Reader() {
         <span className="shrink-0">{Math.round(percent * 100)}%</span>
       </div>
 
+      {settings.brightness < 100 && <div aria-hidden className="pointer-events-none absolute inset-0 z-[15] bg-black" style={{ opacity: 1 - settings.brightness / 100 }} />}
+
       {/* side buttons for mouse users */}
       {state === "ready" && (
         <>
@@ -910,7 +914,7 @@ export default function Reader() {
       <HighlightUI hl={hl} theme={t} panelOpen={!!panel} source={{ title, authors, where: [info.chapter, info.page?.replace(/^≈ /, "")].filter(Boolean).join(" · ") || undefined }} />
 
       {/* panels */}
-      {panel && <div className="absolute inset-0 z-30 bg-black/40" onClick={() => setPanel(null)} />}
+      {panel && <div className={`absolute inset-0 z-30 ${panel === "settings" ? "" : "bg-black/40"}`} onClick={() => setPanel(null)} />}
 
       <aside ref={tocPanel} role="dialog" aria-modal={panel === "toc"} aria-label="Contents, bookmarks, search and notes" className={`absolute inset-y-0 left-0 z-40 flex w-80 max-w-[85%] flex-col border-r shadow-2xl transition-transform duration-200 ${panel === "toc" ? "translate-x-0" : "invisible -translate-x-full"}`}
              style={{ background: t.bg, color: t.fg, borderColor: `${t.fg}22` }}>
@@ -997,13 +1001,21 @@ export default function Reader() {
         </div>
       </aside>
 
-      <section ref={displayPanel} role="dialog" aria-modal={panel === "settings"} aria-label="Display settings" className={`absolute inset-x-0 bottom-0 z-40 mx-auto max-h-[80vh] w-full max-w-md overflow-y-auto rounded-t-2xl border p-4 shadow-2xl transition-transform duration-200 ${panel === "settings" ? "translate-y-0" : "invisible translate-y-full"}`}
+      <section ref={displayPanel} role="dialog" aria-modal={panel === "settings"} aria-label="Display settings" className={`absolute inset-x-0 bottom-0 z-40 mx-auto ${moreDisplay ? "max-h-[80vh]" : "max-h-[60vh]"} w-full max-w-md overflow-y-auto rounded-t-2xl border p-4 shadow-2xl transition-transform duration-200 ${panel === "settings" ? "translate-y-0" : "invisible translate-y-full"}`}
                style={{ background: t.bg, color: t.fg, borderColor: `${t.fg}22`, paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
         <div className="mb-3 flex items-center justify-between">
           <span className="font-medium">Display</span>
           <button className={btn} onClick={() => setPanel(null)} aria-label="Close"><RIcon name="close" /></button>
         </div>
         <div className="space-y-5 text-sm">
+          {user && (
+            <div role="group" aria-label="Shortcuts">
+              <div className="mb-1.5 text-xs font-bold uppercase tracking-wider opacity-60">Shortcuts</div>
+              <div className="grid grid-cols-4 gap-2">
+                <button className="tap flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg border border-current/20 px-1 py-2 text-xs" onClick={lockApp} title="Asks for your PIN to carry on reading from this page"><StatusIcon kind="private" size={20} label="" />Lock</button>
+              </div>
+            </div>
+          )}
           <div>
             <div className="mb-1.5 opacity-60">Theme</div>
             <div className="grid grid-cols-4 gap-2">
@@ -1014,8 +1026,16 @@ export default function Reader() {
               ))}
             </div>
           </div>
+          <div>
+            <div className="mb-1.5 flex justify-between opacity-60"><span>Brightness</span><span aria-live="polite">{settings.brightness}%</span></div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs" aria-hidden>☼</span>
+              <input type="range" min={30} max={100} step={5} value={settings.brightness} aria-label="Brightness" onChange={(e) => set({ brightness: Number(e.target.value) })} className="min-w-0 flex-1 accent-sky-500" />
+              <span className="text-xl" aria-hidden>☼</span>
+            </div>
+          </div>
           {!fixed && (
-            <ReaderGroup title="Text" line={t.fg}>
+            <>
               <div>
                 <div className="mb-1.5 flex justify-between opacity-60"><span>Text size</span><span aria-live="polite">{settings.size}%</span></div>
                 <div className="flex items-center gap-2">
@@ -1032,6 +1052,13 @@ export default function Reader() {
                   ))}
                 </div>
               </div>
+            </>
+          )}
+          <button className="w-full rounded-md border border-current/20 py-2.5" aria-expanded={moreDisplay} onClick={() => setMoreDisplay((v) => !v)}>{moreDisplay ? "Fewer options" : "More options"}</button>
+          {moreDisplay && (
+            <>
+          {!fixed && (
+            <ReaderGroup title="Text spacing" line={t.fg}>
               <div>
                 <div className="mb-1.5 flex justify-between opacity-60"><span>Line spacing</span><span>{settings.lineHeight.toFixed(1)}</span></div>
                 <input type="range" min={1.2} max={2.2} step={0.1} value={settings.lineHeight} onChange={(e) => set({ lineHeight: Number(e.target.value) })} className="w-full accent-sky-500" />
@@ -1099,7 +1126,6 @@ export default function Reader() {
             <span>Show “Mark my place” button</span>
             <input type="checkbox" className="h-5 w-5 accent-sky-500" checked={settings.markPlace} onChange={(e) => set({ markPlace: e.target.checked })} />
           </label>
-          {user && <button className="w-full rounded-md border border-current/20 py-2 text-left px-3" onClick={lockApp}>Lock the app now<span className="block text-xs opacity-60">Asks for your PIN to carry on reading from this page.</span></button>}
           {"wakeLock" in navigator && (
             <label className="flex items-center justify-between">
               <span>Keep screen on while reading</span>
@@ -1110,6 +1136,8 @@ export default function Reader() {
           {fixed ? <p className="text-xs opacity-60">PDFs and comics keep their original layout, so font and spacing options don't apply.</p>
             : <button className="w-full rounded-md border border-current/20 py-2 opacity-70" onClick={() => setSettings(DEFAULTS)}>Reset to defaults</button>}
           <p className="hidden text-xs opacity-60 md:block">Keys: ← → turn pages · T contents · / search · D display · M toolbars · Esc close</p>
+            </>
+          )}
         </div>
       </section>
     </div>
