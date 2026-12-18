@@ -19,7 +19,7 @@ export default function BookRow({ book, pick }: { book: Book; pick?: { on: boole
         <div className="line-clamp-1 text-sm text-muted">{book.authors.join(", ") || "Unknown author"}{book.series ? ` · ${book.series}` : ""}</div>
         <div className="mt-0.5 text-xs uppercase text-muted sm:hidden">{book.format}{lang ? ` · ${lang}` : ""}{pct !== null ? ` · ${pct}%` : ""}</div>
       </div>
-      <div className="hidden w-24 text-xs uppercase text-muted sm:block" title={lang ? langName(lang) : undefined}>{book.format}{lang ? ` · ${lang}` : ""}{lang && <span className="sr-only">, language {langName(lang)}</span>}</div>
+      <div className="relative hidden w-24 text-xs uppercase text-muted sm:block" title={lang ? langName(lang) : undefined}>{book.format}{lang ? ` · ${lang}` : ""}{lang && <span className="sr-only">, language {langName(lang)}</span>}</div>
       <div className="hidden w-28 sm:block">
         {pct !== null ? (
           <div className="flex items-center gap-2">

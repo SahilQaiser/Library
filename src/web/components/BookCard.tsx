@@ -11,7 +11,7 @@ export default function BookCard({ book, pick }: { book: Book; pick?: { on: bool
   const lang = langCode(book.language);
   const pct = book.percent !== undefined ? Math.round(book.percent * 100) : null;
   return (
-    <div className="group" onClickCapture={pick ? (e) => { e.preventDefault(); e.stopPropagation(); pick.toggle(); } : undefined}>
+    <div className="group relative" onClickCapture={pick ? (e) => { e.preventDefault(); e.stopPropagation(); pick.toggle(); } : undefined}>
       <div className={`relative ${pick?.on ? "rounded-md ring-4 ring-accent" : ""}`}>
         {pick && <>
           <input type="checkbox" className="peer absolute left-0 top-0 z-30 h-10 w-10 cursor-pointer opacity-0" checked={pick.on} readOnly aria-label={`Select ${book.title}`} />
