@@ -185,6 +185,9 @@ export default function Reader() {
   // the floating pin: drag it onto the line where you stopped; tap it to jump back to your marker
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const [fabHint, setFabHint] = useState(false);
+  const bobs = useRef(((): number => { try { const n = Number(localStorage.getItem("reader.pinBob") || 0); localStorage.setItem("reader.pinBob", String(n + 1)); return n; } catch { return 99; } })()); // the pin bobs to get noticed, only the first few times
+  const [hitAt, setHitAt] = useState<number | null>(null); // which search result is on screen, for the Previous / Next strip
+  const [tapHint, setTapHint] = useState(false); // the one-time "where to tap" overlay
   const [fabShake, setFabShake] = useState(false);
   const dragInfo = useRef<{ sx: number; sy: number; moved: boolean; hold?: number } | null>(null);
   // where the floating pin lives: either edge, any height. Press and hold to pick it up and move it; it remembers on this device.
@@ -720,6 +723,18 @@ export default function Reader() {
     scrubbing.current = false;
     setScrub(null);
   };
+  const flatHits = search.groups.flatMap((g) => g.hits);
+  const hitIndex = (gi: number, hi: number) => search.groups.slice(0, gi).reduce((n, g) => n + g.hits.length, 0) + hi;
+  const stepHit = (d: 1 | -1) => { if (hitAt === null) return; const h = flatHits[hitAt + d]; if (!h) return; setHitAt(hitAt + d); markJump(); viewRef.current?.goTo(h.target); };
+  useEffect(() => { setHitAt(null); }, [search.searched]);
+  // first time on a touchscreen: show where to tap
+  useEffect(() => {
+    if (state !== "ready") return;
+    try { if (!matchMedia("(pointer: coarse)").matches || localStorage.getItem("reader.tapHint") || (settings.flow === "scrolled" && !fixed)) return; } catch { return; }
+    const h = window.setTimeout(() => setTapHint(true), 700);
+    return () => clearTimeout(h);
+  }, [state]);
+  const dismissTapHint = () => { try { localStorage.setItem("reader.tapHint", "1"); } catch { /* private mode */ } setTapHint(false); };
   const goto = (href: string) => { markJump(); viewRef.current?.goTo(href); setPanel(null); };
   const back = () => {
     if (!jumpBack) return;
@@ -872,6 +887,14 @@ export default function Reader() {
           <span className="block truncate">Next: {nextVol.label ?? "next volume"}{nextVol.title ? ` — ${nextVol.title}` : ""} →</span>
         </button>
       )}
+      {hitAt !== null && flatHits[hitAt] && (
+        <div role="group" aria-label="Search results" className="pointer-events-auto flex items-center rounded-full bg-black/85 text-sm text-white shadow-lg">
+          <button className="tap rounded-full px-2 disabled:opacity-30" disabled={hitAt === 0} aria-label="Previous result" onClick={() => stepHit(-1)}><RIcon name="prev" size={20} /></button>
+          <button className="tap px-1 tabular-nums" onClick={() => { setTab("search"); setPanel("toc"); }} aria-live="polite">Result {hitAt + 1} of {flatHits.length}{search.capped ? "+" : ""}</button>
+          <button className="tap rounded-full px-2 disabled:opacity-30" disabled={hitAt >= flatHits.length - 1} aria-label="Next result" onClick={() => stepHit(1)}><RIcon name="next" size={20} /></button>
+          <button className="tap rounded-full px-2 opacity-70" aria-label="Close search results" onClick={() => setHitAt(null)}><RIcon name="close" size={18} /></button>
+        </div>
+      )}
       {jumpBack && (
         <button onClick={back} className="pointer-events-auto rounded-full bg-sky-600 px-4 py-2 text-sm text-white shadow-lg">↩ Back to {Math.round(jumpBack.percent * 100)}%</button>
       )}
@@ -896,7 +919,7 @@ export default function Reader() {
             <button type="button" onPointerDown={fabDown} onPointerMove={fabMove} onPointerUp={fabUp} onPointerCancel={() => { if (dragInfo.current) clearTimeout(dragInfo.current.hold); dragInfo.current = null; setDrag(null); setCarrying(null); }}
               aria-label={marker ? "Your place marker: tap to jump to it, or drag to move it" : "Mark my place: drag this onto the line where you stopped"} title={marker ? "Tap to jump to your place · drag to move it" : "Drag me onto the line where you stopped"}
               style={{ touchAction: "none", opacity: drag ? 0.35 : carrying || ui || fabHint ? 0.95 : 0.4, transform: carrying ? "scale(1.2)" : undefined }}
-              className={`grid h-11 w-11 select-none place-items-center rounded-full bg-rose-600 text-white shadow-lg transition-opacity active:scale-95 ${fabShake ? "animate-[place-shake_.4s]" : !marker && !drag ? "animate-[place-bob_3.2s_ease-in-out_infinite]" : ""}`}>
+              className={`grid h-11 w-11 select-none place-items-center rounded-full bg-rose-600 text-white shadow-lg transition-opacity active:scale-95 ${fabShake ? "animate-[place-shake_.4s]" : !marker && !drag && bobs.current < 3 ? "animate-[place-bob_3.2s_ease-in-out_infinite]" : ""}`}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill={marker ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 22s7-6.2 7-12a7 7 0 10-14 0c0 5.8 7 12 7 12z" /><circle cx="12" cy="10" r="2.5" fill={marker ? "#e11d48" : "none"} /></svg>
             </button>
           </div>
@@ -906,6 +929,16 @@ export default function Reader() {
             </div>
           )}
         </>
+      )}
+      {tapHint && state === "ready" && (
+        <div role="dialog" aria-label="How to turn pages" className="absolute inset-0 z-[45] flex bg-black/75 text-center text-sm text-white" onClick={dismissTapHint}>
+          <div className="grid w-1/4 place-items-center border-r border-dashed border-white/40 px-1">Tap here for the {rtl ? "next" : "previous"} page</div>
+          <div className="flex w-1/2 flex-col items-center justify-center gap-4 px-3">
+            <p>Tap the middle to show or hide the menus</p>
+            <button autoFocus className="rounded-md bg-sky-500 px-5 py-2.5 font-medium text-white" onClick={dismissTapHint}>Got it</button>
+          </div>
+          <div className="grid w-1/4 place-items-center border-l border-dashed border-white/40 px-1">Tap here for the {rtl ? "previous" : "next"} page</div>
+        </div>
       )}
       {toast && (
         <div className="pointer-events-none absolute left-1/2 top-16 z-30 w-max max-w-[92vw] -translate-x-1/2 rounded-full bg-black/75 px-4 py-2 text-sm text-white">{toast}</div>
@@ -967,7 +1000,7 @@ export default function Reader() {
                   <div className="truncate px-3 pt-2 text-xs font-medium opacity-60">{g.label}</div>
                   {g.hits.map((h, hi) => (
                     <button key={hi} className="block w-full border-b px-3 py-2 text-left text-sm leading-snug" style={{ borderColor: `${t.fg}14` }}
-                      onClick={() => { markJump(); viewRef.current?.goTo(h.target); setPanel(null); }}>
+                      onClick={() => { markJump(); viewRef.current?.goTo(h.target); setHitAt(hitIndex(gi, hi)); setPanel(null); }}>
                       <span className="opacity-70">{h.pre}</span><mark className="rounded bg-yellow-300/70 px-0.5 text-inherit">{h.match}</mark><span className="opacity-70">{h.post}</span>
                     </button>
                   ))}
@@ -1004,13 +1037,13 @@ export default function Reader() {
       <section ref={displayPanel} role="dialog" aria-modal={panel === "settings"} aria-label="Display settings" className={`absolute inset-x-0 bottom-0 z-40 mx-auto ${moreDisplay ? "max-h-[80vh]" : "max-h-[60vh]"} w-full max-w-md overflow-y-auto rounded-t-2xl border p-4 shadow-2xl transition-transform duration-200 ${panel === "settings" ? "translate-y-0" : "invisible translate-y-full"}`}
                style={{ background: t.bg, color: t.fg, borderColor: `${t.fg}22`, paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
         <div className="mb-3 flex items-center justify-between">
-          <span className="font-medium">Display</span>
-          <button className={btn} onClick={() => setPanel(null)} aria-label="Close"><RIcon name="close" /></button>
+          <span className="sr-only">Display</span>
+          <button className={`${btn} ml-auto`} onClick={() => setPanel(null)} aria-label="Close"><RIcon name="close" /></button>
         </div>
         <div className="space-y-5 text-sm">
           {user && (
             <div role="group" aria-label="Shortcuts">
-              <div className="mb-1.5 text-xs font-bold uppercase tracking-wider opacity-60">Shortcuts</div>
+              <span className="sr-only">Shortcuts</span>
               <div className="grid grid-cols-4 gap-2">
                 <button className="tap flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg border border-current/20 px-1 py-2 text-xs" onClick={lockApp} title="Asks for your PIN to carry on reading from this page"><StatusIcon kind="private" size={20} label="" />Lock</button>
               </div>
