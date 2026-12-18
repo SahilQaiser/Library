@@ -40,7 +40,7 @@ export const CARD_SHAPES: CardShape[] = [
 /** What a person can change on top of a design. Anything left out follows the design. */
 export interface Tweaks {
   font?: FontId; sizeMul?: number; align?: "start" | "center"; bg?: string; fg?: string;
-  photo?: ImageBitmap | null; dim?: number; // a photo from their own device behind the quote, darkened by `dim` (0..1)
+  photo?: ImageBitmap | null; photoX?: number; photoY?: number; dim?: number; // a photo from their own device behind the quote, darkened by `dim` (0..1)
 }
 
 const rtlText = (s: string) => /[֐-ࣿיִ-﷿ﹰ-﻿]/.test(s);
@@ -62,6 +62,14 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, max: number): string[
   if (line) lines.push(line);
   return lines;
 }
+
+let iconCache: Promise<HTMLImageElement | null> | null = null;
+/** The library's icon, fetched once. */
+const loadIcon = () => (iconCache ??= new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => { iconCache = null; res(null); }; im.src = "/icon-192.png"; }));
+
+const lum = (hex: string) => { const c = [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!; };
+/** WCAG contrast ratio between two #rrggbb colours (1 to 21). */
+export const contrast = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 
 export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: CardShape = CARD_SHAPES[0]!, scale = 1, tw: Tweaks = {}): Promise<Blob | null> {
   try { await (document as any).fonts?.ready; } catch { /* draw with what is there */ }
@@ -89,7 +97,7 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
   if (photo) {
     const k = Math.max(CARD_W / photo.width, CARD_H / photo.height);
     const w = photo.width * k, h = photo.height * k;
-    ctx.drawImage(photo, (CARD_W - w) / 2, (CARD_H - h) / 2, w, h);
+    ctx.drawImage(photo, (CARD_W - w) * (tw.photoX ?? 0.5), (CARD_H - h) * (tw.photoY ?? 0.5), w, h);
     ctx.fillStyle = `rgba(0,0,0,${Math.min(0.85, Math.max(0.1, tw.dim ?? 0.5))})`; ctx.fillRect(0, 0, CARD_W, CARD_H);
   } else {
     const bg = tw.bg ?? style.bg;
@@ -162,7 +170,7 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
 
   // a small mark at the bottom: the library's icon and the name its owner gave it
   if (info.footer) {
-    const icon = await new Promise<HTMLImageElement | null>((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = "/icon-192.png"; });
+    const icon = await loadIcon();
     const fy = baseTop + 238, s = 44, gap = 16;
     const name = shorten(info.footer, `28px ${family}`);
     const w = ctx.measureText(name).width, total = (icon ? s + gap : 0) + w;
