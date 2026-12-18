@@ -201,11 +201,14 @@ admin.get("/popular", async (c) => {
   const days = c.req.query("days") === "all" ? 0 : Math.min(Math.max(Math.floor(Number(c.req.query("days"))) || 30, 1), 365);
   const since = days ? new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10) : "0000-00-00";
   const { results: read } = await c.env.DB.prepare(
-    `SELECT b.id, b.title, b.authors, COUNT(DISTINCT r.user_id) AS readers, SUM(r.seconds) AS seconds
+    `SELECT b.id, b.title, b.authors, COUNT(DISTINCT r.user_id) AS readers, SUM(r.seconds) AS seconds,
+            (SELECT COUNT(*) FROM progress p WHERE p.book_id = b.id AND p.percent >= 0.98) AS finished
        FROM reading_time r JOIN books b ON b.id = r.book_id WHERE b.status = 'ready' AND r.day >= ? GROUP BY b.id ORDER BY readers DESC, seconds DESC LIMIT 25`,
   ).bind(since).all<any>();
   const { results: never } = await c.env.DB.prepare(
-    `SELECT b.id, b.title, b.authors, b.added_at FROM books b
+    `SELECT b.id, b.title, b.authors, b.added_at, b.format, b.size_bytes,
+            (SELECT COALESCE(NULLIF(u.name, ''), u.email) FROM users u WHERE u.id = b.uploaded_by) AS uploader
+       FROM books b
       WHERE b.status = 'ready' AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.book_id = b.id) AND NOT EXISTS (SELECT 1 FROM reading_time r WHERE r.book_id = b.id)
       ORDER BY b.added_at ASC LIMIT 100`,
   ).all<any>();
@@ -220,12 +223,28 @@ admin.get("/popular", async (c) => {
     `SELECT COUNT(*) AS n FROM books b WHERE b.status = 'ready' AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.book_id = b.id) AND NOT EXISTS (SELECT 1 FROM reading_time r WHERE r.book_id = b.id)`,
   ).first<{ n: number }>())?.n ?? 0;
   const members = (await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE disabled = 0").first<{ n: number }>())?.n ?? 0;
+  // the same totals for the period just before this one, to compare with ("all time" has nothing before it)
+  let prev: { readers: number; seconds: number; pages: number; finished: number } | null = null;
+  if (days) {
+    const before = new Date(Date.now() - 2 * days * 86400_000).toISOString().slice(0, 10);
+    const t = await c.env.DB.prepare(`SELECT COUNT(DISTINCT user_id) AS readers, COALESCE(SUM(seconds), 0) AS seconds, COALESCE(SUM(pages), 0) AS pages FROM reading_time WHERE day >= ? AND day < ?`).bind(before, since).first<any>();
+    const f = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM progress p JOIN books b ON b.id = p.book_id WHERE b.status = 'ready' AND p.percent >= 0.98 AND p.updated_at >= ? AND p.updated_at < ?")
+      .bind(Math.floor(Date.now() / 1000) - 2 * days * 86400, Math.floor(Date.now() / 1000) - days * 86400).first<{ n: number }>();
+    prev = { readers: t?.readers ?? 0, seconds: t?.seconds ?? 0, pages: t?.pages ?? 0, finished: f?.n ?? 0 };
+  }
+  // books that several people started and few finished: counts only
+  const { results: dropped } = await c.env.DB.prepare(
+    `SELECT b.id, b.title, b.authors, COUNT(*) AS started, SUM(CASE WHEN p.percent >= 0.98 THEN 1 ELSE 0 END) AS finished, AVG(p.percent) AS avg
+       FROM progress p JOIN books b ON b.id = p.book_id WHERE b.status = 'ready' AND p.percent > 0.02
+      GROUP BY b.id HAVING started >= 2 AND finished * 4 < started ORDER BY started DESC, avg ASC LIMIT 10`,
+  ).all<any>();
   const shape = (r: any) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[] });
   return c.json({
-    members, readBooks, unopenedAll,
+    members, readBooks, unopenedAll, prev,
+    dropped: dropped.map((r) => ({ ...shape(r), started: r.started, finished: r.finished, avgPercent: r.avg })),
     days: days || null, readers: totals?.readers ?? 0, seconds: totals?.seconds ?? 0, pages: totals?.pages ?? 0, finished: finished?.n ?? 0,
-    popular: read.map((r) => ({ ...shape(r), readers: r.readers, seconds: r.seconds })),
-    unopened: never.map((r) => ({ ...shape(r), addedAt: r.added_at })),
+    popular: read.map((r) => ({ ...shape(r), readers: r.readers, seconds: r.seconds, finished: r.finished })),
+    unopened: never.map((r) => ({ ...shape(r), addedAt: r.added_at, format: r.format, sizeBytes: r.size_bytes, uploader: r.uploader || null })),
   });
 });
 

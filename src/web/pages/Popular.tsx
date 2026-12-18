@@ -3,12 +3,15 @@ import { RowsSkeleton } from "../components/Skeleton";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
+import { fmtBytes } from "./Storage";
 
 interface Row { id: string; title: string; authors: string[] }
 interface Data {
   members: number; readBooks: number; unopenedAll: number; // people who could read, books read in the period, and all books never opened
+  prev: { readers: number; seconds: number; pages: number; finished: number } | null; // the period just before this one
+  dropped: (Row & { started: number; finished: number; avgPercent: number })[];
   days: number | null; readers: number; seconds: number; pages: number; finished: number;
-  popular: (Row & { readers: number; seconds: number })[]; unopened: (Row & { addedAt: number })[];
+  popular: (Row & { readers: number; seconds: number; finished: number })[]; unopened: (Row & { addedAt: number; format: string; sizeBytes: number; uploader: string | null })[];
 }
 const hours = (s: number) => (s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(s >= 36000 ? 0 : 1)} h`);
 const PERIODS = [["7", "7 days"], ["30", "30 days"], ["90", "90 days"], ["all", "All time"]] as const;
@@ -20,6 +23,9 @@ export default function Popular() {
   const q = useQuery({ queryKey: ["popular", days], queryFn: () => api<Data>(`/api/admin/popular?days=${days}`), placeholderData: (p) => p });
   const d = q.data;
   const stale = !!q.isPlaceholderData; // the numbers on screen are for the previous period
+  /** "up from 41 h in the 30 days before". Nothing when there is no earlier period (all time) or nothing to compare with. */
+  const vs = (cur: number, before: number | undefined, show: (n: number) => string) =>
+    d && !stale && d.prev && days !== "all" && before ? `${cur > before ? "up from" : cur < before ? "down from" : "same as"} ${show(before)} the ${days} days before` : undefined;
   const tile = (label: string, value: string, note?: string) => <div className="card p-4"><div className="text-xs font-medium uppercase tracking-wide text-muted">{label}</div><div className="mt-1 font-serif text-2xl font-bold tabular-nums">{value}</div>{note && <div className="mt-0.5 text-xs text-muted">{note}</div>}</div>;
 
   return (
@@ -40,7 +46,10 @@ export default function Popular() {
         <div className={`space-y-6 transition-opacity ${stale ? "opacity-60" : ""}`} aria-busy={stale}>
           <p className="text-sm font-medium text-muted">{days === "all" ? "All time" : `In the last ${days} days`}</p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {tile("Readers", `${d.readers}`, d.members > 0 ? `of ${d.members} ${d.members === 1 ? "member" : "members"}` : undefined)}{tile("Time read", hours(d.seconds))}{tile("Pages turned", d.pages.toLocaleString())}{tile("Books finished", String(d.finished))}
+            {tile("Readers", `${d.readers}`, [d.members > 0 ? `of ${d.members} ${d.members === 1 ? "member" : "members"}` : "", vs(d.readers, d.prev?.readers, String)].filter(Boolean).join(" · "))}
+            {tile("Time read", hours(d.seconds), vs(d.seconds, d.prev?.seconds, hours))}
+            {tile("Pages turned", d.pages.toLocaleString(), vs(d.pages, d.prev?.pages, (n) => n.toLocaleString()))}
+            {tile("Books finished", String(d.finished), vs(d.finished, d.prev?.finished, String))}
           </div>
 
           <section aria-labelledby="most-h">
@@ -53,7 +62,7 @@ export default function Popular() {
                     <li key={b.id} className="flex items-center gap-3 px-4 py-3">
                       <span className="w-6 shrink-0 text-sm tabular-nums text-muted">{i + 1}</span>
                       <div className="min-w-0 flex-1"><Link to={`/book/${b.id}`} dir="auto" className="line-clamp-1 font-medium text-link hover:underline">{b.title}</Link><div dir="auto" className="line-clamp-1 text-xs text-muted">{b.authors.join(", ") || "Unknown author"}</div></div>
-                      <div className="shrink-0 text-right text-sm tabular-nums"><div>{b.readers} {b.readers === 1 ? "reader" : "readers"}</div><div className="text-xs text-muted">{hours(b.seconds)}</div></div>
+                      <div className="shrink-0 text-right text-sm tabular-nums"><div>{b.readers} {b.readers === 1 ? "reader" : "readers"}</div><div className="text-xs text-muted">{hours(b.seconds)} · {b.finished === 0 ? "none finished" : `${b.finished} finished`}</div></div>
                     </li>
                   ))}
                 </ol>
@@ -61,23 +70,42 @@ export default function Popular() {
             )}
           </section>
 
+          {d.dropped.length > 0 && (
+            <section aria-labelledby="drop-h">
+              <h2 id="drop-h" className="border-b border-line pb-2 font-serif text-lg font-bold">Started, rarely finished</h2>
+              <p className="mt-2 text-sm text-muted">Books that at least two people began and almost nobody finished, over all time. Worth a look before you add more like them.</p>
+              <ul className="card mt-3 divide-y divide-line overflow-hidden">
+                {d.dropped.map((b) => (
+                  <li key={b.id} className="flex items-center gap-3 px-4 py-3">
+                    <div className="min-w-0 flex-1"><Link to={`/book/${b.id}`} dir="auto" className="line-clamp-1 font-medium text-link hover:underline">{b.title}</Link><div dir="auto" className="line-clamp-1 text-xs text-muted">{b.authors.join(", ") || "Unknown author"}</div></div>
+                    <div className="shrink-0 text-right text-sm tabular-nums"><div>{b.started} started</div><div className="text-xs text-muted">{b.finished === 0 ? "none finished" : `${b.finished} finished`} · about {Math.round(b.avgPercent * 100)}% on average</div></div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           <section aria-labelledby="never-h">
             <h2 id="never-h" className="border-b border-line pb-2 font-serif text-lg font-bold">Never opened <span className="text-sm font-normal text-muted">({d.unopenedAll.toLocaleString()})</span></h2>
-            <p className="mt-2 text-sm text-muted">Books nobody has ever started reading, oldest first. This doesn’t change with the period above: it looks at all time.</p>
+            <p className="mt-2 text-sm text-muted">Books nobody has ever started reading, oldest first. This doesn’t change with the period above: it looks at all time. To see which files take the most space, open <Link to="/admin/storage" className="text-link hover:underline">Storage</Link>.</p>
             {d.unopened.length === 0 ? <p className="mt-3 text-sm">Every book has been opened by someone.</p> : (
               <>
                 {d.unopenedAll > d.unopened.length && <p className="mt-2 text-sm text-muted">Showing the oldest {d.unopened.length} of {d.unopenedAll.toLocaleString()}.</p>}
                 <ul className="card mt-3 divide-y divide-line sm:max-h-96 sm:overflow-y-auto">
                   {d.unopened.map((b) => (
                     <li key={b.id} className="flex items-center gap-3 px-4 py-2 text-sm">
-                      <Link to={`/book/${b.id}`} dir="auto" className="min-w-0 flex-1 truncate text-link hover:underline">{b.title}</Link>
-                      <span className="shrink-0 text-xs text-muted">added {new Date(b.addedAt * 1000).toLocaleDateString()}</span>
+                      <span className="min-w-0 flex-1">
+                        <Link to={`/book/${b.id}`} dir="auto" className="block truncate text-link hover:underline">{b.title}</Link>
+                        <span dir="auto" className="block truncate text-xs text-muted">{b.authors.join(", ") || "Unknown author"} · {b.format.toUpperCase()} · {fmtBytes(b.sizeBytes)}{b.uploader ? ` · added by ${b.uploader}` : ""}</span>
+                      </span>
+                      <span className="shrink-0 text-xs text-muted">{new Date(b.addedAt * 1000).toLocaleDateString()}</span>
                     </li>
                   ))}
                 </ul>
               </>
             )}
           </section>
+          <p className="text-sm text-muted">What people are asking for matters as much as what they read. <Link to="/requests" className="text-link hover:underline">See book requests</Link>.</p>
         </div>
       )}
     </div>
