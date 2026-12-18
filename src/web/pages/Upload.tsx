@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { askConfirm } from "../lib/dialog";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, putCover } from "../lib/api";
 import { extract, detectFormat, toWebp } from "../lib/extract";
 import { txtToEpub, SECTION_LENGTHS, type SectionLength } from "../lib/txt";
@@ -54,7 +54,17 @@ export default function Upload() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
   const [items, setItems] = useState<Item[]>([]);
+  // "Add this book" from the Requests page: ?request=<id>[,<id>...] means these waiting requests are what this upload answers
+  const reqIds = isAdmin ? (params.get("request") ?? "").split(",").filter(Boolean).slice(0, 50) : [];
+  const reqQ = useQuery({ queryKey: ["upload-request", reqIds[0]], enabled: reqIds.length > 0, retry: false, queryFn: () => api<{ request: { id: string; title: string; author: string | null; requester?: string; status: string } }>(`/api/requests/${reqIds[0]}`) });
+  const reqInfo = reqQ.data?.request ?? null;
+  const reqRef = useRef<typeof reqInfo>(null);
+  reqRef.current = reqInfo;
+  const reqFilled = useRef(false); // the details are filled in for the first file only
+  const reqLinked = useRef(false); // and the first book that is published answers the request
+  const [reqNote, setReqNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [drag, setDrag] = useState(false);
   const [visibility, setVisibility] = useState("public");
   const [length, setLength] = useState<SectionLength>(() => { const v = localStorage.getItem("upload.txtLength"); return v === "short" || v === "long" ? v : "medium"; });
@@ -149,6 +159,11 @@ export default function Upload() {
         title: ex.title, authors: ex.authors.join(", "), series: ex.series ?? "", seriesIndex: ex.seriesIndex != null ? String(ex.seriesIndex) : "",
         language: ex.language ?? "", publisher: ex.publisher ?? "", description: ex.description ?? "",
       };
+      if (reqRef.current && !reqFilled.current) { // the file's own details win; the request fills what the file left blank
+        reqFilled.current = true;
+        if (!form.title.trim()) form.title = reqRef.current.title;
+        if (!form.authors.trim() && reqRef.current.author) form.authors = reqRef.current.author;
+      }
       patch(id, { status: "review", pct: 0, cats: [], sha256: ex.sha256, format: ex.format, cover: ex.cover, coverUrl: ex.cover ? URL.createObjectURL(ex.cover) : undefined, form });
       const job = xferChain.current.then(() => transfer(id, file, ex.cover, { sha256: ex.sha256, format: ex.format, ...metaOf(form, file.name) }));
       xferChain.current = job;
@@ -201,6 +216,14 @@ export default function Upload() {
     // categories are best effort: the book is already published, and can be categorised from its page
     if (cats.length) { try { await api(`/api/books/${bookId}/categories`, { method: "PUT", json: { categoryIds: cats } }); } catch { /* categorise later */ } }
     patch(id, { status: "done", pct: 1, msg: meta.title });
+    if (reqRef.current && reqIds.length && !reqLinked.current) {
+      reqLinked.current = true;
+      try {
+        const r = await api<{ marked: number }>("/api/requests/fulfil", { method: "POST", json: { bookId, requestIds: reqIds } });
+        setReqNote({ ok: true, text: r.marked ? `“${meta.title}” is uploaded, and ${r.marked === 1 ? "the request" : `${r.marked} requests`} for it ${r.marked === 1 ? "is" : "are"} now marked as added, with a link to the book.` : `“${meta.title}” is uploaded. The request was already answered.` });
+        qc.invalidateQueries({ queryKey: ["requests"] }); qc.invalidateQueries({ queryKey: ["requests-open"] });
+      } catch { setReqNote({ ok: false, text: `“${meta.title}” is uploaded, but the request couldn’t be updated. Mark it as added from the Requests page.` }); }
+    }
     qc.invalidateQueries({ queryKey: ["books"] });
     qc.invalidateQueries({ queryKey: ["categories"] });
   }
@@ -247,6 +270,19 @@ export default function Upload() {
   return (
     <div className="space-y-6">
       <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Upload books</h1>
+      {reqIds.length > 0 && (
+        <div className="space-y-1 rounded-lg border border-accent/40 bg-accent/10 p-3 text-sm">
+          {reqQ.isLoading ? <p className="text-muted">Loading the request…</p> : reqInfo ? (
+            <>
+              <p><strong>Adding a book for a request:</strong> <span dir="auto">“{reqInfo.title}”{reqInfo.author ? ` by ${reqInfo.author}` : ""}</span>{reqInfo.requester ? ` from ${reqInfo.requester}` : ""}{reqIds.length > 1 ? ` and ${reqIds.length - 1} other ${reqIds.length === 2 ? "person" : "people"}` : ""}.</p>
+              <p className="text-muted">Drop the file below. Details the file doesn’t have are filled in from the request. When the first book is published, {reqIds.length === 1 ? "the request is" : "these requests are"} marked as added and linked to it, and the person is told on their Home page.</p>
+              {reqInfo.status !== "open" && <p className="font-medium text-amber-800 dark:text-amber-300">This request has already been answered, so nothing will change on it.</p>}
+            </>
+          ) : <p role="alert" className="text-red-700 dark:text-red-400">That request wasn’t found. You can still upload as usual.</p>}
+          <p><button className="text-link hover:underline" onClick={() => { const n = new URLSearchParams(params); n.delete("request"); setParams(n, { replace: true }); }}>Not for a request</button></p>
+        </div>
+      )}
+      <p role="status" className={reqNote ? `rounded-lg p-3 text-sm ${reqNote.ok ? "bg-green-500/10 text-green-800 dark:text-green-300" : "bg-red-500/10 text-red-800 dark:text-red-300"}` : "sr-only"}>{reqNote?.text ?? ""}</p>
       {!isAdmin && <p className="max-w-prose text-sm text-muted">An admin checks each book you upload before it is published. Until then only you and the admins can see it. You can edit or delete your own uploads from each book’s page.</p>}
       {isAdmin && <label className="flex flex-wrap items-center gap-3 text-sm">
         <span className="text-muted">Who can see these books</span>

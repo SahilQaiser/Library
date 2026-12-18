@@ -48,6 +48,32 @@ requests.get("/open-count", async (c) => {
   return c.json({ count: r?.n ?? 0 });
 });
 
+/** One request, for an admin (the upload page shows it while you add the book). */
+requests.get("/:id", async (c) => {
+  if (c.get("user").role !== "admin") return c.json({ error: "Not found" }, 404);
+  const r = await c.env.DB.prepare("SELECT r.*, u.name, u.email FROM book_requests r JOIN users u ON u.id = r.user_id WHERE r.id = ?").bind(c.req.param("id")).first<any>();
+  return r ? c.json({ request: shape(r, true) }) : c.json({ error: "Not found" }, 404);
+});
+
+/** A book was just added for these waiting requests: mark them added and point them at it (the same book can answer several people). */
+requests.post("/fulfil", async (c) => {
+  if (c.get("user").role !== "admin") return c.json({ error: "Only admins can answer a request" }, 403);
+  const b = await c.req.json<{ bookId?: unknown; requestIds?: unknown }>().catch(() => ({}) as any);
+  const bookId = String(b.bookId ?? "");
+  const ids: string[] = Array.isArray(b.requestIds) ? [...new Set<string>(b.requestIds.map(String))].slice(0, 50) : [];
+  if (!bookId || !ids.length) return c.json({ error: "Choose a book and the requests it answers" }, 400);
+  const book = await c.env.DB.prepare("SELECT title FROM books WHERE id = ? AND status = 'ready'").bind(bookId).first<{ title: string }>();
+  if (!book) return c.json({ error: "That book wasn't found" }, 400);
+  const t = now();
+  let marked = 0;
+  for (const id of ids) {
+    const r = await c.env.DB.prepare("UPDATE book_requests SET status = 'added', book_id = ?, updated_at = ? WHERE id = ? AND status = 'open'").bind(bookId, t, id).run();
+    marked += r.meta.changes ?? 0;
+  }
+  if (marked) void logActivity(c, "request.update", { type: "request", id: ids[0]!, label: book.title }, `added: ${marked} request${marked === 1 ? "" : "s"} answered by uploading it`);
+  return c.json({ marked });
+});
+
 requests.post("/", async (c) => {
   const b = await c.req.json<any>().catch(() => ({}));
   const title = clip(b.title, 200);

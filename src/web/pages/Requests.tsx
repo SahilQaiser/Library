@@ -200,6 +200,7 @@ export default function Requests() {
                 )}
                 {view === "all" && isAdmin ? (
                   <div className="flex flex-wrap items-center gap-2 [&>button]:min-h-10 [&>button]:rounded-md [&>button]:border [&>button]:border-line [&>button]:px-3 [&>button]:text-sm">
+                    {r.status === "open" && <Link to={`/upload?request=${ids.join(",")}`} className="inline-flex min-h-10 items-center rounded-md border border-line px-3 text-sm text-link hover:underline" aria-label={`Add the book “${r.title}”${many ? ` for all ${g.length} people` : ""}: upload it`}>Add this book</Link>}
                     {r.status !== "added" && <button className="text-link hover:underline" disabled={busy} aria-label={`Mark “${r.title}” as added`} aria-expanded={picking === r.id} onClick={() => { setPickBook(""); setPicking(picking === r.id ? null : r.id); }}>Mark as added…</button>}
                     {r.status !== "declined" && <button className="text-link hover:underline" disabled={busy} aria-label={`Decline “${r.title}”`} aria-expanded={declining === r.id} onClick={() => { setReason(r.adminNote ?? ""); setDeclining(declining === r.id ? null : r.id); }}>Can’t add…</button>}
                     {r.status !== "open" && <button className="text-muted hover:underline" disabled={busy} aria-label={`Reopen “${r.title}”`} onClick={() => answer.mutate({ ids, status: "open", done: `Reopened “${r.title}”${many ? ` for ${g.length} people` : ""}.` })}>Reopen{many ? ` all ${g.length}` : ""}</button>}
