@@ -107,7 +107,20 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
   if (showMark) { ctx.fillStyle = accent; ctx.font = `bold 220px ${FONTS[0]!.css}`; ctx.fillText("“", x, 300 + shape.safeTop); }
 
   // the quote: the biggest size that fits, shrinking for long passages
-  const srcTop = CARD_H - 290 - shape.safeBottom; // where the source block starts
+  // the source block (book, author, place): a long title or author list wraps onto more lines, and the block grows upwards
+  const lineCap = (font: string, text: string, n: number) => {
+    ctx.font = font;
+    const out = wrap(ctx, text, max);
+    if (out.length <= n) return out;
+    const kept = out.slice(0, n); let last = kept[n - 1]!;
+    while (last.length > 1 && ctx.measureText(last + "…").width > max) last = last.slice(0, -1);
+    kept[n - 1] = last.trimEnd() + "…";
+    return kept;
+  };
+  const titleLines = lineCap(`bold 44px ${family}`, info.title, 3);
+  const authorLines = info.authors.length ? lineCap(`36px ${family}`, info.authors.join(", "), 2) : [];
+  const baseTop = CARD_H - 290 - shape.safeBottom;
+  const srcTop = baseTop - (titleLines.length - 1) * 54 - Math.max(0, authorLines.length - 1) * 46;
   const top = (showMark ? 340 : 220) + shape.safeTop, bottom = srcTop - 50, maxH = bottom - top - (info.speaker ? 90 : 0); // room under the quote for "— Dumbledore"
   const weight = style.bold ? "bold " : "";
   const mul = tw.sizeMul ?? 1;
@@ -140,18 +153,17 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
   // the source: book, author, where in the book
   ctx.fillStyle = accent; ctx.fillRect(center ? (CARD_W - 90) / 2 : rtl ? CARD_W - pad - 90 : pad, srcTop, 90, 6);
   const shorten = (s: string, font: string) => { ctx.font = font; let t = s; while (t.length > 1 && ctx.measureText(t).width > max) t = t.slice(0, -1); return t === s ? s : t.trimEnd() + "…"; };
-  ctx.fillStyle = fg;
-  ctx.fillText(shorten(info.title, `bold 44px ${family}`), x, srcTop + 70);
-  ctx.fillStyle = muted;
-  let by = srcTop + 70;
-  const authors = info.authors.join(", ");
-  if (authors) { by += 54; ctx.fillText(shorten(authors, `36px ${family}`), x, by); }
+  ctx.fillStyle = fg; ctx.font = `bold 44px ${family}`;
+  let by = srcTop + 16;
+  for (const l of titleLines) { by += 54; ctx.fillText(l, x, by); }
+  ctx.fillStyle = muted; ctx.font = `36px ${family}`;
+  for (const l of authorLines) { by += l === authorLines[0] ? 54 : 46; ctx.fillText(l, x, by); }
   if (info.where) { by += 50; ctx.fillText(shorten(info.where, `30px ${family}`), x, by); }
 
   // a small mark at the bottom: the library's icon and the name its owner gave it
   if (info.footer) {
     const icon = await new Promise<HTMLImageElement | null>((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = "/icon-192.png"; });
-    const fy = srcTop + 238, s = 44, gap = 16;
+    const fy = baseTop + 238, s = 44, gap = 16;
     const name = shorten(info.footer, `28px ${family}`);
     const w = ctx.measureText(name).width, total = (icon ? s + gap : 0) + w;
     let left = center ? (CARD_W - total) / 2 : rtl ? CARD_W - pad - total : pad;
