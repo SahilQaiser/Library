@@ -18,7 +18,13 @@ const focusSoon = (id: string) => window.setTimeout(() => document.getElementByI
 const keyOf = (r: Req) => `${r.status}|${r.title.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/^(the|a|an) /, "")}`;
 const REASONS = ["We couldn’t find a digital copy.", "It is already in the library.", "It doesn’t fit what this library collects.", "We’ll try again later."];
 const rows0 = (rows: Req[] | undefined, id: string) => rows?.find((r) => r.id === id);
+const waited = (r: Req, nowSec: number) => Math.max(0, Math.floor((nowSec - r.createdAt) / 86400));
+const waitText = (d: number) => d < 1 ? "waiting since today" : d === 1 ? "waiting 1 day" : d < 60 ? `waiting ${d} days` : `waiting ${Math.round(d / 30)} months`;
 const label: Record<Req["status"], string> = { open: "Waiting", added: "Added to the library", declined: "Not available" };
+
+function WaitTag({ d, hot }: { d: number; hot: boolean }) {
+  return <span className={hot ? "font-medium text-amber-800 dark:text-amber-300" : ""}> · {waitText(d)}{hot ? " (the longest)" : ""}</span>;
+}
 
 export default function Requests() {
   const { user } = useAuth();
@@ -52,8 +58,10 @@ export default function Requests() {
   // While typing a title: is it already in the library?
   const [term, setTerm] = useState("");
   useEffect(() => { const h = window.setTimeout(() => setTerm(title.trim()), 400); return () => clearTimeout(h); }, [title]);
-  const have = useQuery({ queryKey: ["request-check", term], enabled: term.length >= 3, queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(term)}&limit=5`) });
-  const found = term.length >= 3 ? have.data?.books ?? [] : [];
+  const have = useQuery({ queryKey: ["request-check", term], enabled: term.length >= 3, queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(term)}&limit=6`) });
+  const foundAll = term.length >= 3 ? have.data?.books ?? [] : [];
+  const found = foundAll.slice(0, 5);
+  const moreFound = foundAll.length > 5;
 
   const list = useQuery({ queryKey: ["requests", view], queryFn: () => api<{ requests: Req[] }>(`/api/requests${view === "all" ? "?scope=all" : ""}`) });
   const refresh = () => { qc.invalidateQueries({ queryKey: ["requests"] }); qc.invalidateQueries({ queryKey: ["requests-open"] }); };
@@ -101,6 +109,7 @@ export default function Requests() {
   const isOld = (r: Req) => !adminView && r.status !== "open" && !isNew(r) && nowSec - r.updatedAt > 14 * 86400; // answered a while ago and already seen
   const older = groups.filter((g) => isOld(g[0]!)).length;
   const visible = showOld ? groups : groups.filter((g) => !isOld(g[0]!));
+  const oldestOpen = adminView ? Math.max(0, ...groups.filter((g) => g[0]!.status === "open").map((g) => waited({ createdAt: firstAt(g) } as Req, nowSec))) : 0;
   const chosen = groups.filter((g) => sel.has(g[0]!.id));
   const chosenIds = chosen.flatMap((g) => g.map((x) => x.id));
   const people = chosenIds.length;
@@ -123,6 +132,7 @@ export default function Requests() {
             <>
               <p className="font-medium">The library already has {found.length === 1 ? "a book" : "books"} like this. Is it {found.length === 1 ? "it" : "one of these"}?</p>
               <ul className="mt-1 space-y-0.5">{found.map((b) => <li key={b.id}><Link to={`/book/${b.id}`} dir="auto" className="text-link hover:underline">{b.title}</Link><span className="text-muted"> · {b.authors.join(", ") || "Unknown author"}</span></li>)}</ul>
+              {moreFound && <p className="mt-1"><Link to={`/books?q=${encodeURIComponent(term)}`} className="text-link underline">See all matches in the library</Link></p>}
               <p className="mt-1 text-muted">If it isn’t, go ahead and send your request.</p>
             </>
           )}
@@ -197,7 +207,7 @@ export default function Requests() {
         {list.isLoading ? <RowsSkeleton cover={false} /> : list.isError && !list.data ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load the requests. Check your connection. <button className="ml-2 underline" onClick={() => void list.refetch()}>Try again</button></p>
           : rows.length === 0 ? <p className="text-sm text-muted">{view === "all" ? "No requests yet." : "You haven’t asked for any books yet."}</p>
           : visible.length === 0 ? <p className="text-sm text-muted">{older ? "Nothing is waiting and there are no new answers." : "Nothing matches."}{adminView && filter === "open" && !q ? " No requests are waiting." : ""}</p> : (
-          <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+          <ul aria-label={view === "all" ? "All requests" : "Your requests"} className="divide-y divide-line rounded-lg border border-line bg-surface">
             {visible.map((g) => { const r = g[0]!; const ids = g.map((x) => x.id); const many = g.length > 1; return (
               <li key={r.id} className="space-y-2 p-3 text-sm">
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -205,7 +215,7 @@ export default function Requests() {
                   <div className="min-w-0 flex-1">
                     <div className="font-medium">{r.title}{r.author ? <span className="font-normal text-muted"> · {r.author}</span> : null}</div>
                     {r.note && <p className="mt-0.5 whitespace-pre-line text-muted">{r.note}</p>}
-                    <div className="mt-0.5 text-xs text-muted">{many ? <><strong className="font-medium text-ink">{g.length} people asked for this</strong> · {g.map((x) => x.requester).filter(Boolean).join(", ")} · first on {new Date(Math.min(...g.map((x) => x.createdAt)) * 1000).toLocaleDateString()}</> : <>{r.requester ? `${r.requester} · ` : ""}{new Date(r.createdAt * 1000).toLocaleDateString()}</>}</div>
+                    <div className="mt-0.5 text-xs text-muted">{many ? <><strong className="font-medium text-ink">{g.length} people asked for this</strong> · {g.map((x) => x.requester).filter(Boolean).join(", ")} · first on {new Date(Math.min(...g.map((x) => x.createdAt)) * 1000).toLocaleDateString()}{r.status === "open" && <WaitTag d={waited({ createdAt: firstAt(g) } as Req, nowSec)} hot={oldestOpen >= 14 && waited({ createdAt: firstAt(g) } as Req, nowSec) === oldestOpen} />}</> : <>{r.requester ? `${r.requester} · ` : ""}{new Date(r.createdAt * 1000).toLocaleDateString()}{r.status === "open" && <WaitTag d={waited(r, nowSec)} hot={oldestOpen >= 14 && waited(r, nowSec) === oldestOpen} />}</>}</div>
                   </div>
                   <span className="flex shrink-0 items-center gap-1.5">{isNew(r) && <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-on-accent">New</span>}<span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${badge[r.status]}`}>{label[r.status]}</span></span>
                 </div>
@@ -271,12 +281,12 @@ export default function Requests() {
                     {r.status !== "added" && <button className="text-link hover:underline" disabled={busy} aria-label={`Mark “${r.title}” as added`} aria-expanded={picking === r.id} onClick={() => { setPickBook(""); setPicking(picking === r.id ? null : r.id); }}>Mark as added…</button>}
                     {r.status !== "declined" && <button className="text-link hover:underline" disabled={busy} aria-label={`Decline “${r.title}”`} aria-expanded={declining === r.id} onClick={() => { setReason(r.adminNote ?? ""); setDeclining(declining === r.id ? null : r.id); }}>Can’t add…</button>}
                     {r.status !== "open" && <button className="text-muted hover:underline" disabled={busy} aria-label={`Reopen “${r.title}”`} onClick={() => answer.mutate({ ids, status: "open", done: `Reopened “${r.title}”${many ? ` for ${g.length} people` : ""}.` })}>Reopen{many ? ` all ${g.length}` : ""}</button>}
-                    <button className="text-muted hover:underline" disabled={busy} aria-label={`Delete the request for “${r.title}”`} onClick={() => confirmThen(`Delete ${many ? `all ${g.length} requests` : "the request"} for “${r.title}”${!many && r.requester ? ` from ${r.requester}` : ""}? It can’t be undone.`, () => withdraw.mutate({ ids, done: `Deleted ${many ? `${g.length} requests` : "the request"} for “${r.title}”.` }), { confirmLabel: "Delete", danger: true })}>Delete{many ? ` all ${g.length}` : ""}</button>
+                    <button className="text-muted hover:underline" disabled={busy} aria-label={`Delete the request for “${r.title}”`} onClick={() => confirmThen(`Delete ${many ? `all ${g.length} requests` : "the request"} for “${r.title}”${!many && r.requester ? ` from ${r.requester}` : ""}? It disappears for the member too, and it can’t be undone.`, () => withdraw.mutate({ ids, done: `Deleted ${many ? `${g.length} requests` : "the request"} for “${r.title}”.` }), { confirmLabel: "Delete", danger: true })}>Delete{many ? ` all ${g.length}` : ""}</button>
                   </div>
                 ) : r.status === "open" && (
                   <div className="flex flex-wrap gap-2">
                   <button className="min-h-10 rounded-md border border-line px-3 text-muted" disabled={busy} aria-label={`Change your request for “${r.title}”`} onClick={() => { setDraft({ title: r.title, author: r.author ?? "", note: r.note ?? "" }); setEditing(editing === r.id ? null : r.id); }}>Edit</button>
-                  <button className="min-h-10 rounded-md border border-line px-3 text-muted" disabled={busy} aria-label={`Withdraw your request for “${r.title}”`} onClick={() => confirmThen(`Withdraw your request for “${r.title}”?`, () => withdraw.mutate({ ids: [r.id], done: `Withdrew your request for “${r.title}”.` }), { confirmLabel: "Withdraw", danger: true })}>Withdraw</button>
+                  <button className="min-h-10 rounded-md border border-line px-3 text-muted" disabled={busy} aria-label={`Withdraw (remove) your request for “${r.title}”`} onClick={() => confirmThen(`Withdraw your request for “${r.title}”?`, () => withdraw.mutate({ ids: [r.id], done: `Withdrew your request for “${r.title}”.` }), { confirmLabel: "Withdraw", danger: true })}>Withdraw</button>
                   </div>
                 )}
               </li>
