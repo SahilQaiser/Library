@@ -28,6 +28,17 @@ categories.get("/", async (c) => {
   return c.json({ categories: results, uncategorized: un?.n ?? 0 });
 });
 
+/** Which books are in a category (all of them, for an admin): how many, how many are in no other category, and the newest titles, for the log and for a delete's warning. */
+async function affected(db: D1Database, id: string) {
+  const { results } = await db.prepare(
+    `SELECT b.title, NOT EXISTS (SELECT 1 FROM book_categories o WHERE o.book_id = b.id AND o.category_id != ?) AS only_here
+       FROM book_categories bc JOIN books b ON b.id = bc.book_id WHERE bc.category_id = ? ORDER BY b.added_at DESC`,
+  ).bind(id, id).all<{ title: string; only_here: number }>();
+  const only = results.filter((r) => r.only_here);
+  return { n: results.length, only: only.length, onlyTitles: only.slice(0, 5).map((r) => r.title), titles: results.slice(0, 8).map((r) => r.title) };
+}
+const nameList = (titles: string[], n: number) => titles.map((t) => `“${t}”`).join(", ") + (n > titles.length ? ` and ${n - titles.length} more` : "");
+
 /** A look inside one category: its newest books and which languages they are in (only books the viewer may see). */
 categories.get("/:id/peek", async (c) => {
   const acc = canSeeSql(c.get("user"), "b");
@@ -44,8 +55,9 @@ categories.get("/:id/peek", async (c) => {
     const cur = langs.get(key);
     if (cur) cur.count++; else langs.set(key, { label: languageLabel(key, r.language ?? undefined), count: 1 });
   }
+  const admin = c.get("user").role === "admin" ? await affected(c.env.DB, c.req.param("id")) : null; // what a delete would leave without a category
   return c.json({
-    total: results.length, unset,
+    total: results.length, unset, onlyHere: admin?.only ?? null, onlyHereTitles: admin?.onlyTitles ?? [],
     languages: [...langs.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
     books: results.slice(0, 6).map((r) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[], hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0) })),
   });
@@ -124,19 +136,21 @@ categories.post("/:id/merge", requireAdmin, async (c) => {
   if (!into || into === from) return c.json({ error: "Pick a different category to merge into" }, 400);
   const [a, z] = await Promise.all([labelOf(c, "categories", from), labelOf(c, "categories", into)]);
   if (!a || !z) return c.json({ error: "Not found" }, 404);
-  const total = (await c.env.DB.prepare("SELECT COUNT(*) AS n FROM book_categories WHERE category_id = ?").bind(from).first<{ n: number }>())?.n ?? 0;
+  const hit = await affected(c.env.DB, from);
+  const total = hit.n;
   const moved = (await c.env.DB.prepare("SELECT COUNT(*) AS n FROM book_categories WHERE category_id = ? AND book_id NOT IN (SELECT book_id FROM book_categories WHERE category_id = ?)").bind(from, into).first<{ n: number }>())?.n ?? 0;
   await c.env.DB.batch([
     c.env.DB.prepare("INSERT OR IGNORE INTO book_categories (book_id, category_id) SELECT book_id, ? FROM book_categories WHERE category_id = ?").bind(into, from),
     c.env.DB.prepare("DELETE FROM categories WHERE id = ?").bind(from), // the old links cascade away
   ]);
-  void logActivity(c, "category.merge", { type: "category", id: into, label: z }, `merged “${a}” into it (${total} book${total === 1 ? "" : "s"})`);
+  void logActivity(c, "category.merge", { type: "category", id: into, label: z }, `merged “${a}” into it (${total} book${total === 1 ? "" : "s"})${total ? `: ${nameList(hit.titles, total)}` : ""}`);
   return c.json({ ok: true, total, moved });
 });
 
 categories.delete("/:id", requireAdmin, async (c) => {
   const name = await labelOf(c, "categories", c.req.param("id"));
+  const hit = name ? await affected(c.env.DB, c.req.param("id")) : null;
   await c.env.DB.prepare("DELETE FROM categories WHERE id = ?").bind(c.req.param("id")).run(); // book links cascade
-  if (name) void logActivity(c, "category.delete", { type: "category", label: name });
+  if (name) void logActivity(c, "category.delete", { type: "category", label: name }, hit && hit.n ? `${hit.n} book${hit.n === 1 ? "" : "s"} lost it${hit.only ? ` (${hit.only} now in no category)` : ""}: ${nameList(hit.titles, hit.n)}` : "no books were in it");
   return c.json({ ok: true });
 });

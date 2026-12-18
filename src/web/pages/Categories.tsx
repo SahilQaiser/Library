@@ -10,7 +10,7 @@ const focusSoon = (id: string) => window.setTimeout(() => document.getElementByI
 const MANY = 8; // from this many categories on, the list gets a filter box
 const books = (n: number) => `${n.toLocaleString()} book${n === 1 ? "" : "s"}`;
 
-type Peek = { total: number; unset: number; languages: { label: string; count: number }[]; books: { id: string; title: string; authors: string[]; hasCover: boolean; coverV: number }[] };
+type Peek = { total: number; unset: number; onlyHere: number | null; onlyHereTitles: string[]; languages: { label: string; count: number }[]; books: { id: string; title: string; authors: string[]; hasCover: boolean; coverV: number }[] };
 /** Names that probably mean the same category: the same letters once punctuation, "&" and a plural ending are ignored. */
 const stem = (n: string) => n.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/&/g, "and").replace(/[^\p{L}\p{N}]/gu, "").replace(/ies$/, "y").replace(/s$/, "");
 const SHOW = [["all", "All"], ["empty", "Empty"], ["one", "1 book"], ["few", "2–3 books"]] as const;
@@ -131,12 +131,12 @@ export default function Categories() {
   const top = [...all].sort((a, b) => (b.count ?? 0) - (a.count ?? 0)).filter((c) => (c.count ?? 0) > 0).slice(0, 6);
   const topMax = Math.max(1, ...top.map((c) => c.count ?? 0));
   const shownCount = (s: string) => all.filter((c) => inShow(s, c.count ?? 0)).length;
+  const custom = all.some((c) => (c.sortOrder ?? 0) > 0);
+  const sort = sortPick ?? (custom ? "order" : "name");
   const list = all
     .filter((c) => inShow(show, c.count ?? 0))
     .filter((c) => !filter.trim() || c.name.toLowerCase().includes(filter.trim().toLowerCase()))
     .sort((a, b) => sort === "order" ? 0 : sort === "most" ? (b.count ?? 0) - (a.count ?? 0) || a.name.localeCompare(b.name) : sort === "fewest" ? (a.count ?? 0) - (b.count ?? 0) || a.name.localeCompare(b.name) : a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
-  const custom = all.some((c) => (c.sortOrder ?? 0) > 0);
-  const sort = sortPick ?? (custom ? "order" : "name");
   const canMove = sort === "order" && !filter.trim() && show === "all";
   const move = (i: number, by: -1 | 1) => { const ids = all.map((c) => c.id); const j = i + by; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j]!, ids[i]!]; setOrder.mutate(ids); };
   const chosen = all.filter((c) => picked.has(c.id));
@@ -146,7 +146,7 @@ export default function Categories() {
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Categories</h1>
-      <p className="text-sm text-muted">Only admins create categories. Admins and each book’s uploader can assign them to a book (on the book’s page, or while uploading).</p>
+      <p className="text-sm text-muted">Only admins create, rename, merge and delete categories. Admins, and each book’s uploader for their own books, can put a book in categories (on the book’s page or while uploading). Other members can only filter the library by them.</p>
       <form className="space-y-1" onSubmit={submit}>
         <div className="flex gap-2">
           <input ref={input} className="input" value={name} maxLength={50} placeholder="New category, e.g. Science Fiction" aria-label="New category name" aria-describedby="cat-hint" onChange={(e) => setName(e.target.value)} />
@@ -289,9 +289,14 @@ export default function Categories() {
                   {all.length > 1 && <button className="tap rounded px-2 text-link hover:underline" disabled={busy} aria-expanded={merging === c.id} aria-label={`Merge ${c.name} into another category`}
                     onClick={() => { setMerging(merging === c.id ? null : c.id); setTarget(""); focusSoon(`cat-merge-${c.id}`); }}>Merge</button>}
                   <button className="tap rounded px-2 text-red-700 hover:underline dark:text-red-400" disabled={busy} aria-label={`Delete ${c.name}`}
-                    onClick={() => confirmThen(
-                      (c.count ?? 0) > 0 ? `Delete “${c.name}”? ${books(c.count ?? 0)} will lose this category. The books themselves are kept.` : `Delete “${c.name}”? No books are in it.`,
-                      () => del.mutate({ id: c.id, name: c.name }), { confirmLabel: "Delete category", danger: true })}>Delete</button>
+                    onClick={async () => {
+                      const go = (msg: string) => confirmThen(msg, () => del.mutate({ id: c.id, name: c.name }), { confirmLabel: "Delete category", danger: true });
+                      if (!(c.count ?? 0)) return go(`Delete “${c.name}”? No books are in it.`);
+                      // look first: which books would be left with no category at all?
+                      const p = await qc.fetchQuery({ queryKey: ["categories", "peek", c.id], queryFn: () => api<Peek>(`/api/categories/${c.id}/peek`), staleTime: 0 }).catch(() => null);
+                      const only = p?.onlyHere ?? 0;
+                      go(`Delete “${c.name}”? ${books(c.count ?? 0)} will lose this category. The books themselves are kept.${only ? `\n\n${books(only)} ${only === 1 ? "is" : "are"} in no other category and would end up with none: ${p!.onlyHereTitles.map((t) => `“${t}”`).join(", ")}${only > p!.onlyHereTitles.length ? ` and ${only - p!.onlyHereTitles.length} more` : ""}.` : ""}\n\nThe Activity log will list the affected books.`);
+                    }}>Delete</button>
                 </span>
               </div>
               {open === c.id && (c.count ?? 0) > 0 && <Inside id={c.id} name={c.name} />}
