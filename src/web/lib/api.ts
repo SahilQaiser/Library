@@ -42,7 +42,7 @@ export interface BundleLink {
   ref: string; kind: "bundle" | "series"; title: string; label: string | null; index: number; total: number;
   prevId: string | null; nextId: string | null; prevTitle: string | null; nextTitle: string | null; nextLabel: string | null;
 }
-export interface Category { id: string; name: string; count?: number }
+export interface Category { id: string; name: string; count?: number; sortOrder?: number }
 export interface Book {
   id: string; title: string; authors: string[]; series: string | null; seriesIndex: number | null;
   description: string | null; language: string | null; publisher: string | null;

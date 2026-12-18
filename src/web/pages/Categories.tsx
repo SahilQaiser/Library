@@ -44,7 +44,11 @@ export default function Categories() {
   const [ok, setOk] = useState("");
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
-  const [sort, setSort] = useState<"name" | "most" | "fewest">("name");
+  const [sortPick, setSort] = useState<"name" | "most" | "fewest" | "order" | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set()); // ticked rows, for acting on several at once
+  const [bulkTo, setBulkTo] = useState("");
+  const [several, setSeveral] = useState(false);
+  const [many, setMany] = useState("");
   const [open, setOpen] = useState<string | null>(null); // the category being looked inside
   const [show, setShow] = useState<(typeof SHOW)[number][0]>("all");
   const [notDupes, setNotDupes] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("cats-not-dupes") || "[]"); } catch { return []; } });
@@ -87,6 +91,34 @@ export default function Categories() {
     onError: fail,
   });
 
+  const reset = () => { setPicked(new Set()); setBulkTo(""); };
+  const addMany = useMutation({
+    mutationFn: (names: string[]) => api<{ added: string[]; existed: string[]; noRoom: number }>("/api/categories/bulk", { method: "POST", json: { names } }),
+    onMutate: start,
+    onSuccess: (r) => {
+      setOk([r.added.length ? `Added ${r.added.length} categor${r.added.length === 1 ? "y" : "ies"}.` : "Nothing new to add.", r.existed.length ? `Already there: ${r.existed.join(", ")}.` : "", r.noRoom ? `${r.noRoom} not added: the limit is ${200}.` : ""].filter(Boolean).join(" "));
+      setMany(""); done(); focusSoon("cat-msg");
+    },
+    onError: fail,
+  });
+  const setOrder = useMutation({
+    mutationFn: (ids: string[]) => api("/api/categories/order", { method: "PUT", json: { ids } }),
+    onMutate: start,
+    onSuccess: (_r, ids) => { setOk(ids.length ? "Order saved." : "Back to A to Z."); done(); },
+    onError: fail,
+  });
+  const delMany = useMutation({
+    mutationFn: async (items: Category[]) => { let gone = 0; for (const c of items) { try { await api(`/api/categories/${c.id}`, { method: "DELETE" }); gone++; } catch { /* counted below */ } } return { gone, asked: items.length }; },
+    onMutate: start,
+    onSuccess: (r) => { reset(); if (r.gone < r.asked) { setError(`Deleted ${r.gone}, but ${r.asked - r.gone} couldn’t be deleted.`); focusSoon("cat-err"); } else { setOk(`Deleted ${r.gone} categor${r.gone === 1 ? "y" : "ies"}.`); focusSoon("cat-msg"); } done(); },
+    onError: fail,
+  });
+  const mergeMany = useMutation({
+    mutationFn: async (v: { items: Category[]; into: Category }) => { let gone = 0; for (const c of v.items) { try { await api(`/api/categories/${c.id}/merge`, { method: "POST", json: { into: v.into.id } }); gone++; } catch { /* counted below */ } } return { gone, asked: v.items.length, to: v.into.name }; },
+    onMutate: start,
+    onSuccess: (r) => { reset(); if (r.gone < r.asked) { setError(`Merged ${r.gone}, but ${r.asked - r.gone} couldn’t be merged into “${r.to}”.`); focusSoon("cat-err"); } else { setOk(`Merged ${r.gone} categor${r.gone === 1 ? "y" : "ies"} into “${r.to}”.`); focusSoon("cat-msg"); } done(); },
+    onError: fail,
+  });
   const submit = (e: FormEvent) => { e.preventDefault(); if (name.trim()) add.mutate(name); };
   const all = q.data?.categories ?? [];
   const empty = all.filter((c) => (c.count ?? 0) === 0);
@@ -102,8 +134,13 @@ export default function Categories() {
   const list = all
     .filter((c) => inShow(show, c.count ?? 0))
     .filter((c) => !filter.trim() || c.name.toLowerCase().includes(filter.trim().toLowerCase()))
-    .sort((a, b) => sort === "most" ? (b.count ?? 0) - (a.count ?? 0) || a.name.localeCompare(b.name) : sort === "fewest" ? (a.count ?? 0) - (b.count ?? 0) || a.name.localeCompare(b.name) : a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
-  const busy = add.isPending || rename.isPending || del.isPending || merge.isPending || clearEmpty.isPending;
+    .sort((a, b) => sort === "order" ? 0 : sort === "most" ? (b.count ?? 0) - (a.count ?? 0) || a.name.localeCompare(b.name) : sort === "fewest" ? (a.count ?? 0) - (b.count ?? 0) || a.name.localeCompare(b.name) : a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  const custom = all.some((c) => (c.sortOrder ?? 0) > 0);
+  const sort = sortPick ?? (custom ? "order" : "name");
+  const canMove = sort === "order" && !filter.trim() && show === "all";
+  const move = (i: number, by: -1 | 1) => { const ids = all.map((c) => c.id); const j = i + by; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j]!, ids[i]!]; setOrder.mutate(ids); };
+  const chosen = all.filter((c) => picked.has(c.id));
+  const busy = addMany.isPending || setOrder.isPending || delMany.isPending || mergeMany.isPending || add.isPending || rename.isPending || del.isPending || merge.isPending || clearEmpty.isPending;
   const none = q.data?.uncategorized ?? 0;
 
   return (
@@ -117,6 +154,17 @@ export default function Categories() {
         </div>
         <p id="cat-hint" className="text-xs text-muted">Up to 50 characters. Each name can be used once. {q.data ? `${all.length} of 200 used.` : ""}</p>
       </form>
+      <div>
+        <button type="button" className="text-sm text-link underline" aria-expanded={several} onClick={() => { setSeveral((v) => !v); focusSoon("cat-many"); }}>{several ? "Hide adding several" : "Add several at once"}</button>
+        {several && (
+          <form className="mt-2 space-y-2" onSubmit={(e) => { e.preventDefault(); const names = many.split(/\r?\n/).map((n) => n.trim()).filter(Boolean); if (names.length) addMany.mutate(names); }}>
+            <label htmlFor="cat-many" className="block text-sm">One name per line</label>
+            <textarea id="cat-many" className="input min-h-32 w-full" value={many} onChange={(e) => setMany(e.target.value)} placeholder={"Fiction\nHistory\nPoetry"} />
+            <p className="text-xs text-muted">Names already in use are skipped, and you’ll be told which. Up to 100 at a time.</p>
+            <button className="btn" disabled={addMany.isPending || !many.trim()}>{addMany.isPending ? "Adding…" : "Add them"}</button>
+          </form>
+        )}
+      </div>
       <p id="cat-msg" tabIndex={-1} role="status" className={ok ? "rounded-lg bg-green-500/10 p-3 text-sm text-green-800 outline-none dark:text-green-300" : "sr-only"}>{ok}</p>
       {error && <p id="cat-err" tabIndex={-1} role="alert" className="rounded-lg bg-red-500/10 p-3 text-sm text-red-800 outline-none dark:text-red-300">{error}</p>}
       {q.isLoading && <RowsSkeleton cover={false} />}
@@ -134,14 +182,15 @@ export default function Categories() {
                 onClick={() => confirmThen(`Delete ${empty.length === 1 ? "this empty category" : `these ${empty.length} empty categories`}?\n\n${empty.map((c) => `• ${c.name}`).join("\n")}\n\nNo books are in ${empty.length === 1 ? "it" : "them"}.`, () => clearEmpty.mutate(empty), { confirmLabel: "Delete empty ones", danger: true })}>{clearEmpty.isPending ? "Deleting…" : `Delete ${empty.length === 1 ? "it" : "all empty"}`}</button>
             </p>
           )}
-          {all.length >= MANY && (
+          {all.length >= 3 && (
             <div className="flex flex-wrap items-center gap-2">
-              <input className="input !w-auto min-w-0 flex-1 sm:max-w-xs" type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find a category" aria-label="Find a category" />
+              {all.length >= MANY && <input className="input !w-auto min-w-0 flex-1 sm:max-w-xs" type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find a category" aria-label="Find a category" />}
               <label className="flex items-center gap-2 text-muted">Order
                 <select className="input !w-auto !py-1.5" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
-                  <option value="name">A to Z</option><option value="most">Most books</option><option value="fewest">Fewest books</option>
+                  <option value="name">A to Z</option><option value="most">Most books</option><option value="fewest">Fewest books</option><option value="order">My order</option>
                 </select>
               </label>
+              {sort === "order" && custom && <button className="btn-ghost !py-1" disabled={busy} onClick={() => setOrder.mutate([])}>Back to A to Z</button>}
               <span role="status" className="text-muted">{filter.trim() ? `${list.length} of ${all.length}` : ""}</span>
             </div>
           )}
@@ -191,12 +240,38 @@ export default function Categories() {
           ))}
         </div>
       )}
+      {q.data && sort === "order" && (
+        <p className="text-sm text-muted">{canMove ? "Use the arrows to put the categories in the order you want. This order is also used in the book filters and when choosing categories for a book. New categories go at the end." : "Clear the filters above to move categories."}</p>
+      )}
+      {chosen.length > 0 && (
+        <div className="sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface p-3 text-sm shadow-md" role="group" aria-label="Selected categories">
+          <span aria-live="polite" className="font-medium">{chosen.length} selected</span>
+          <label className="flex min-w-0 items-center gap-2"><span className="shrink-0">Merge into</span>
+            <select className="input !py-1.5" value={bulkTo} onChange={(e) => setBulkTo(e.target.value)}>
+              <option value="">Choose a category…</option>
+              {all.map((o) => <option key={o.id} value={o.id}>{o.name} ({o.count ?? 0}){picked.has(o.id) ? " · selected" : ""}</option>)}
+            </select>
+          </label>
+          <button className="btn !py-1.5" disabled={busy || !bulkTo || chosen.every((c) => c.id === bulkTo)} onClick={() => {
+            const to = all.find((o) => o.id === bulkTo)!; const items = chosen.filter((c) => c.id !== to.id);
+            const n = items.reduce((s, c) => s + (c.count ?? 0), 0);
+            confirmThen(`Merge ${items.length} ${items.length === 1 ? "category" : "categories"} into “${to.name}”?\n\n${items.map((c) => `• ${c.name} (${c.count ?? 0})`).join("\n")}\n\nEvery book in them (${n} in total, some may be in more than one) goes into “${to.name}”, and the merged categories are deleted. This can’t be undone.`, () => mergeMany.mutate({ items, into: to }), { confirmLabel: "Merge", danger: true });
+          }}>{mergeMany.isPending ? "Merging…" : "Merge"}</button>
+          <button className="btn-ghost !py-1.5 text-red-700 dark:text-red-400" disabled={busy} onClick={() => {
+            const n = chosen.reduce((s, c) => s + (c.count ?? 0), 0);
+            confirmThen(`Delete ${chosen.length} ${chosen.length === 1 ? "category" : "categories"}?\n\n${chosen.map((c) => `• ${c.name} (${c.count ?? 0})`).join("\n")}\n\n${n ? `Books in them lose these categories (${n} in total). The books themselves are kept.` : "No books are in them."}`, () => delMany.mutate(chosen), { confirmLabel: "Delete categories", danger: true });
+          }}>{delMany.isPending ? "Deleting…" : "Delete selected"}</button>
+          <button className="btn-ghost !py-1.5" onClick={reset}>Clear</button>
+        </div>
+      )}
       {q.data && (
         <ul className="divide-y divide-line rounded-lg border border-line bg-surface" aria-label="Categories">
           {list.map((c) => (
             <li key={c.id} className="px-3 py-1.5 text-sm">
               <div className="flex items-center justify-between gap-3">
-                <span className="min-w-0 truncate">
+                <input type="checkbox" className="h-4 w-4 shrink-0 accent-[var(--c-accent)]" checked={picked.has(c.id)} aria-label={`Select ${c.name}`}
+                  onChange={() => setPicked((s) => { const n = new Set(s); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })} />
+                <span className="min-w-0 flex-1 truncate">
                   {c.name}{" "}
                   {(c.count ?? 0) > 0
                     ? <Link to={`/books?category=${encodeURIComponent(c.id)}`} className="text-link hover:underline" aria-label={`${books(c.count ?? 0)} in ${c.name}`}>({c.count})</Link>
@@ -204,6 +279,10 @@ export default function Categories() {
                   {c.count === 1 && <span className="ml-1 text-xs text-muted">only one book</span>}
                 </span>
                 <span className="flex shrink-0 flex-wrap justify-end gap-1">
+                  {canMove && <>
+                    <button className="tap rounded px-2 text-link hover:underline disabled:opacity-40" disabled={busy || all[0]?.id === c.id} aria-label={`Move ${c.name} up`} onClick={() => move(all.findIndex((x) => x.id === c.id), -1)}>▲</button>
+                    <button className="tap rounded px-2 text-link hover:underline disabled:opacity-40" disabled={busy || all[all.length - 1]?.id === c.id} aria-label={`Move ${c.name} down`} onClick={() => move(all.findIndex((x) => x.id === c.id), 1)}>▼</button>
+                  </>}
                   {(c.count ?? 0) > 0 && <button className="tap rounded px-2 text-link hover:underline" aria-expanded={open === c.id} aria-label={`Look inside ${c.name}`} onClick={() => setOpen(open === c.id ? null : c.id)}>{open === c.id ? "Hide" : "Look inside"}</button>}
                   <button id={`cat-rename-${c.id}`} className="tap rounded px-2 text-link hover:underline" disabled={busy} aria-label={`Rename ${c.name}`}
                     onClick={async () => { const n = await askPrompt(`Rename “${c.name}” to:`, c.name); if (n?.trim() && n.trim() !== c.name) rename.mutate({ id: c.id, from: c.name, name: n }); }}>Rename</button>

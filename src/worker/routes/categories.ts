@@ -17,11 +17,11 @@ const MAX_CATEGORIES = 200;
 categories.get("/", async (c) => {
   const acc = canSeeSql(c.get("user"), "b");
   const { results } = await c.env.DB.prepare(
-    `SELECT c.id, c.name,
+    `SELECT c.id, c.name, c.sort_order AS sortOrder,
             (SELECT COUNT(*) FROM book_categories bc JOIN books b ON b.id = bc.book_id AND b.status = 'ready' AND ${acc.sql}
               WHERE bc.category_id = c.id) AS count
-       FROM categories c ORDER BY c.name COLLATE NOCASE`,
-  ).bind(...acc.args).all<{ id: string; name: string; count: number }>();
+       FROM categories c ORDER BY CASE WHEN c.sort_order = 0 THEN 1 ELSE 0 END, c.sort_order, c.name COLLATE NOCASE`,
+  ).bind(...acc.args).all<{ id: string; name: string; count: number; sortOrder: number }>();
   const un = await c.env.DB.prepare(
     `SELECT COUNT(*) AS n FROM books b WHERE b.status = 'ready' AND ${acc.sql} AND NOT EXISTS (SELECT 1 FROM book_categories bc WHERE bc.book_id = b.id)`,
   ).bind(...acc.args).first<{ n: number }>();
@@ -66,6 +66,38 @@ categories.post("/", requireAdmin, async (c) => {
   }
   void logActivity(c, "category.create", { type: "category", id, label: name });
   return c.json({ id, name }, 201);
+});
+
+/** Add several at once: one name per line. Names that already exist are skipped, and the answer says which. */
+categories.post("/bulk", requireAdmin, async (c) => {
+  const b = await c.req.json<{ names?: unknown }>().catch(() => ({}) as any);
+  const seen = new Set<string>();
+  const names = (Array.isArray(b.names) ? b.names : []).map(cleanName).filter((n: string) => n && !seen.has(n.toLowerCase()) && !!seen.add(n.toLowerCase())).slice(0, 100) as string[];
+  if (!names.length) return c.json({ error: "Type at least one name" }, 400);
+  let room = MAX_CATEGORIES - ((await c.env.DB.prepare("SELECT COUNT(*) AS n FROM categories").first<{ n: number }>())?.n ?? 0);
+  const added: string[] = [], existed: string[] = []; let noRoom = 0;
+  for (const name of names) {
+    if (room <= 0) { noRoom++; continue; }
+    try {
+      await c.env.DB.prepare("INSERT INTO categories (id, name, created_at) VALUES (?,?,?)").bind(crypto.randomUUID(), name, now()).run();
+      added.push(name); room--;
+    } catch (e) {
+      if (!/UNIQUE/i.test(String((e as any)?.message ?? e))) throw e;
+      existed.push(name);
+    }
+  }
+  if (added.length) void logActivity(c, "category.create", { type: "category", id: null, label: added.slice(0, 3).join(", ") + (added.length > 3 ? ` and ${added.length - 3} more` : "") }, `added ${added.length} at once: ${added.join(", ")}`);
+  return c.json({ added, existed, noRoom });
+});
+
+/** Put the categories in the admin's own order (the ids, first to last). An empty list goes back to A to Z. */
+categories.put("/order", requireAdmin, async (c) => {
+  const b = await c.req.json<{ ids?: unknown }>().catch(() => ({}) as any);
+  const ids: string[] = (Array.isArray(b.ids) ? (b.ids as unknown[]) : []).map(String).slice(0, MAX_CATEGORIES);
+  const stmts = [c.env.DB.prepare("UPDATE categories SET sort_order = 0"), ...ids.map((id, i) => c.env.DB.prepare("UPDATE categories SET sort_order = ? WHERE id = ?").bind(i + 1, id))];
+  for (let i = 0; i < stmts.length; i += 100) await c.env.DB.batch(stmts.slice(i, i + 100));
+  void logActivity(c, "category.reorder", undefined, ids.length ? "set a custom order" : "went back to A to Z");
+  return c.json({ ok: true });
 });
 
 categories.patch("/:id", requireAdmin, async (c) => {
