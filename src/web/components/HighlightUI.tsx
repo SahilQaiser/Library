@@ -5,11 +5,11 @@ import { HL_COLORS, HL_NAMES } from "../lib/highlights";
 import type { HighlightsApi } from "../lib/useHighlights";
 
 /** The two reader overlays for highlights: the colour bar for selected text, and the sheet for a tapped highlight. */
-/** Put the bar just below the text when it sits in the top half of the screen, otherwise just above it. */
+/** The browser draws its own Copy / Select all menu above the selected text, so ours goes below it (past the selection handles). Above only when there is no room underneath. */
 function barPos(sel: { top: number; bottom: number }): React.CSSProperties {
-  const h = window.innerHeight, gap = 14, bar = 52;
-  if ((sel.top + sel.bottom) / 2 < h / 2) return { top: Math.min(sel.bottom + gap, h - bar - 12) };
-  return { bottom: Math.min(h - sel.top + gap, h - bar - 12) };
+  const h = window.innerHeight, bar = 52, below = 36, above = 70;
+  if (sel.bottom + below + bar + 12 <= h) return { top: sel.bottom + below };
+  return { bottom: Math.min(h - sel.top + above, h - bar - 12) };
 }
 
 export default function HighlightUI({ hl, theme, panelOpen, source }: { hl: HighlightsApi; theme: { bg: string; fg: string }; panelOpen: boolean; source: { title: string; authors: string[]; where?: string } }) {
