@@ -31,7 +31,7 @@ export default function HighlightUI({ hl, theme, panelOpen, source }: { hl: High
             <button className="rounded-full px-3 py-1 text-sm font-medium" style={{ background: `${t.fg}1a` }} disabled={busy}
               onClick={() => addWithNote.mutate({ cfi: sel.cfi, text: sel.text })}>Note</button>
             <button className="rounded-full px-3 py-1 text-sm font-medium" style={{ background: `${t.fg}1a` }} aria-label="Share as a picture"
-              onClick={() => setQuote({ text: sel.text, ...source })}>Picture</button>
+              disabled={busy} onClick={() => { add.mutate({ cfi: sel.cfi, text: sel.text, color: "yellow" }); setQuote({ text: sel.text, ...source }); }}>Picture</button>
           </div>
         </div>
       )}
