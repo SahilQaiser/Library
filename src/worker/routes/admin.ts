@@ -396,6 +396,23 @@ admin.get("/storage", async (c) => {
       WHERE b.status = 'ready' GROUP BY b.uploaded_by ORDER BY bytes DESC`,
   ).all<{ id: string | null; name: string | null; email: string | null; books: number; bytes: number }>();
 
+  // where the space went, and what could be freed
+  const { results: biggest } = await c.env.DB.prepare(
+    `SELECT b.id, b.title, b.authors, b.format, b.size_bytes, (SELECT COUNT(*) FROM progress p WHERE p.book_id = b.id) AS readers
+       FROM books b WHERE b.status = 'ready' ORDER BY b.size_bytes DESC LIMIT 10`,
+  ).all<any>();
+  const { results: all } = await c.env.DB.prepare(
+    `SELECT b.id, b.title, b.authors, b.series_index, b.format, b.size_bytes, b.added_at, (SELECT COUNT(*) FROM progress p WHERE p.book_id = b.id) AS readers
+       FROM books b WHERE b.status = 'ready'`,
+  ).all<any>();
+  let dupBytes = 0;
+  const dupGroups = findDuplicateGroups(all.map((r) => ({ ...r, who: undefined })));
+  for (const g of dupGroups) { // keeping the copy people already read, then EPUB, then the oldest (the same rule the Duplicates page suggests)
+    const keep = [...g].sort((a: any, b: any) => b.readers - a.readers || (a.format === "epub" ? 0 : 1) - (b.format === "epub" ? 0 : 1) || a.added_at - b.added_at)[0];
+    dupBytes += g.reduce((n: number, x: any) => n + x.size_bytes, 0) - keep.size_bytes;
+  }
+  const stale = await c.env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS bytes FROM books WHERE status = 'pending' AND updated_at < ?").bind(now() - 3600).first<{ n: number; bytes: number }>();
+
   const r2Quota = Math.max(Number(c.env.R2_QUOTA_GB) || 10, 0.001) * GB;
   const d1Quota = Math.max(Number(c.env.D1_QUOTA_MB) || 500, 0.001) * MB;
   const data = {
@@ -403,6 +420,8 @@ admin.get("/storage", async (c) => {
     files: { used, quota: r2Quota, objects: parts.books.count + parts.covers.count + parts.other.count, ...parts },
     database: { used: dbBytes, quota: d1Quota },
     library: { books: lib?.ready ?? 0, pending: lib?.pending ?? 0 },
+    largest: biggest.map((r) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[], format: r.format, sizeBytes: r.size_bytes, readers: r.readers })),
+    savings: { duplicateGroups: dupGroups.length, duplicateBytes: dupBytes, staleUploads: stale?.n ?? 0, staleBytes: stale?.bytes ?? 0 },
     uploaders: results.map((r) => ({
       id: r.id, name: r.id ? (r.name?.trim() || (r.email ?? "").split("@")[0] || "Unknown") : "Unknown uploader",
       books: r.books, bytes: r.bytes,

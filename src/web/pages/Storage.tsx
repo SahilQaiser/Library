@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { RowsSkeleton } from "../components/Skeleton";
@@ -9,6 +10,8 @@ interface Usage {
   database: { used: number | null; quota: number };
   library: { books: number; pending: number };
   uploaders: { id: string | null; name: string; books: number; bytes: number }[];
+  largest: { id: string; title: string; authors: string[]; format: string; sizeBytes: number; readers: number }[];
+  savings: { duplicateGroups: number; duplicateBytes: number; staleUploads: number; staleBytes: number };
   quotaSource: "default" | "custom";
 }
 interface Part { bytes: number; count: number }
@@ -48,7 +51,7 @@ function useTip() {
 }
 
 // ---------------------------------------------------------------- donut
-export interface Slice { key: string; name: string; color: string; value: number; lines: string[] }
+export interface Slice { key: string; name: string; color: string; value: number; lines: string[]; to?: string }
 
 function Donut({ slices, size = 240, thickness = 30, center, label, tip, ring }: {
   slices: Slice[]; size?: number; thickness?: number; center: ReactNode; label: string; tip: ReturnType<typeof useTip>;
@@ -90,11 +93,11 @@ function Donut({ slices, size = 240, thickness = 30, center, label, tip, ring }:
   );
 }
 
-function LegendRow({ color, name, value, share }: { color: string; name: string; value: string; share: string }) {
+function LegendRow({ color, name, value, share, to }: { color: string; name: string; value: string; share: string; to?: string }) {
   return (
     <li className="flex items-center gap-3 py-1.5 text-sm">
       <span className="h-3 w-3 shrink-0 rounded-[3px]" style={{ background: color }} aria-hidden />
-      <span className="min-w-0 flex-1 truncate" title={name}>{name}</span>
+      <span className="min-w-0 flex-1 truncate" title={name}>{to ? <Link to={to} className="text-link hover:underline" aria-label={`${name}: see their books`}>{name}</Link> : name}</span>
       <span className="tabular-nums">{value}</span>
       <span className="w-10 text-right tabular-nums text-muted">{share}</span>
     </li>
@@ -120,7 +123,7 @@ function ChartCard({ title, subtitle, table, children }: { title: string; subtit
     </section>
   );
 }
-const Table = ({ head, rows }: { head: string[]; rows: (string | number)[][] }) => (
+const Table = ({ head, rows }: { head: string[]; rows: (string | number | ReactNode)[][] }) => (
   <div className="overflow-x-auto">
     <table className="w-full text-left text-sm">
       <thead className="text-muted"><tr>{head.map((h, i) => <th key={h} className={`pb-2 font-medium ${i ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
@@ -207,7 +210,7 @@ export default function Storage() {
   const topU = uploaders.slice(0, TOP);
   const restU = uploaders.slice(TOP);
   const uSlices: Slice[] = [
-    ...topU.map((u, i) => ({ key: u.id ?? `u${i}`, name: u.name, color: colors[i]!, value: u.bytes, lines: [`${fmtBytes(u.bytes)} · ${fmtPct(u.bytes / totalBooksBytes)} of book files`, `${u.books.toLocaleString()} ${u.books === 1 ? "book" : "books"}`] })),
+    ...topU.map((u, i) => ({ key: u.id ?? `u${i}`, name: u.name, to: u.id ? `/books?uploader=${encodeURIComponent(u.id)}` : undefined, color: colors[i]!, value: u.bytes, lines: [`${fmtBytes(u.bytes)} · ${fmtPct(u.bytes / totalBooksBytes)} of book files`, `${u.books.toLocaleString()} ${u.books === 1 ? "book" : "books"}`] })),
     ...(restU.length ? [{ key: "rest", name: `${restU.length} others`, color: "var(--viz-muted)", value: restU.reduce((a, r) => a + r.bytes, 0),
       lines: [`${fmtBytes(restU.reduce((a, r) => a + r.bytes, 0))} · ${fmtPct(restU.reduce((a, r) => a + r.bytes, 0) / totalBooksBytes)} of book files`, `${restU.reduce((a, r) => a + r.books, 0).toLocaleString()} books`] }] : []),
   ];
@@ -244,26 +247,74 @@ export default function Storage() {
             <ul className="mt-4 divide-y divide-line border-y border-line">
               {legend.map((s) => <LegendRow key={s.key} color={s.color} name={s.name} value={fmtBytes(s.value)} share={fmtPct(s.value / files.quota)} />)}
             </ul>
+            {files.other.count > 0 && <p className="mt-2 text-xs text-muted"><strong className="font-medium text-ink">Other files</strong> are anything in the storage bucket that isn’t a book or a cover. This app doesn’t create any, so they came from somewhere else (for example, files put there by hand). They count against your limit; you can remove them from the Cloudflare dashboard.</p>}
           </div>
         </div>
         {level !== "ok" && (
           <p className="mt-6 rounded-md bg-sunken p-3 text-sm text-muted">
             {level === "full" ? (files.used >= files.quota ? "New uploads will fail until you free some space. " : "Uploads will start failing once the limit is reached. ") : ""}
-            Delete books nobody reads (see “By uploader” below), or move to a larger Cloudflare plan.
+            See “Ways to free space” and “Largest books” below, or move to a larger Cloudflare plan.
           </p>
         )}
         {tipA.node}
       </ChartCard>
 
+      {/* ---- what could be freed ---- */}
+      <section className="card p-5 sm:p-6" aria-labelledby="free-h">
+        <h2 id="free-h" className="font-serif text-lg font-bold">Ways to free space</h2>
+        <ul className="mt-3 divide-y divide-line text-sm">
+          <li className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <span className="min-w-0 flex-1 basis-56">
+              <span className="block font-medium">Duplicate books</span>
+              <span className="block text-muted">{data.savings.duplicateGroups > 0 ? `${data.savings.duplicateGroups} ${data.savings.duplicateGroups === 1 ? "book appears" : "books appear"} more than once. Keeping the suggested copy of each would free about ${fmtBytes(data.savings.duplicateBytes)}.` : "No duplicates found."}</span>
+            </span>
+            {data.savings.duplicateGroups > 0 && <Link to="/admin/duplicates" className="btn-ghost !py-1.5 text-sm">Review duplicates</Link>}
+          </li>
+          <li className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <span className="min-w-0 flex-1 basis-56">
+              <span className="block font-medium">Unfinished uploads</span>
+              <span className="block text-muted">{data.savings.staleUploads > 0
+                ? `${data.savings.staleUploads} ${data.savings.staleUploads === 1 ? "upload was" : "uploads were"} left unfinished for over an hour, using about ${fmtBytes(data.savings.staleBytes)}.`
+                : library.pending > 0 ? `${library.pending} unfinished ${library.pending === 1 ? "upload is" : "uploads are"} still recent, so ${library.pending === 1 ? "it" : "they"} may yet finish.` : "None."}</span>
+            </span>
+            {data.savings.staleUploads > 0 && <button className="btn-ghost !py-1.5 text-sm" disabled={clearing} onClick={clearPending}>{clearing ? "Clearing…" : "Clear old ones"}</button>}
+          </li>
+        </ul>
+        <p id="storage-msg" tabIndex={-1} role="status" className={cleared ? "mt-2 text-sm text-muted outline-none" : "sr-only"}>{cleared}</p>
+      </section>
+
+      {/* ---- the biggest books ---- */}
+      <section className="card p-5 sm:p-6" aria-labelledby="big-h">
+        <h2 id="big-h" className="font-serif text-lg font-bold">Largest books</h2>
+        <p className="text-sm text-muted">The ten biggest files. Ones nobody has opened are the safest to remove.</p>
+        {data.largest.length === 0 ? <p className="mt-3 text-sm text-muted">No books yet.</p> : (
+          <ol className="mt-3 divide-y divide-line">
+            {data.largest.map((b, i) => (
+              <li key={b.id} className="flex items-center gap-3 py-2 text-sm">
+                <span className="w-5 shrink-0 tabular-nums text-muted">{i + 1}</span>
+                <span className="min-w-0 flex-1">
+                  <Link to={`/book/${b.id}`} dir="auto" className="line-clamp-1 font-medium text-link hover:underline">{b.title}</Link>
+                  <span dir="auto" className="line-clamp-1 text-xs text-muted">{b.authors.join(", ") || "Unknown author"} · {b.format.toUpperCase()}</span>
+                </span>
+                <span className="shrink-0 text-right">
+                  <span className="block tabular-nums">{fmtBytes(b.sizeBytes)}</span>
+                  <span className={`block text-xs ${b.readers === 0 ? "font-medium text-amber-700 dark:text-amber-400" : "text-muted"}`}>{b.readers === 0 ? "nobody has opened it" : `${b.readers} ${b.readers === 1 ? "reader" : "readers"}`}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+
       {/* ---- who added the books ---- */}
       <ChartCard title="By uploader" subtitle={`${library.books.toLocaleString()} ${library.books === 1 ? "book" : "books"} in the library`}
-        table={<Table head={["Uploader", "Books", "Size", "Share"]} rows={uploaders.map((u) => [u.name, u.books, fmtBytes(u.bytes), fmtPct(u.bytes / totalBooksBytes)])} />}>
+        table={<Table head={["Uploader", "Books", "Size", "Share"]} rows={uploaders.map((u) => [u.id ? <Link key={u.id} to={`/books?uploader=${encodeURIComponent(u.id)}`} className="text-link hover:underline">{u.name}</Link> : u.name, u.books, fmtBytes(u.bytes), fmtPct(u.bytes / totalBooksBytes)])} />}>
         {uploaders.length === 0 ? <p className="text-sm text-muted">No books yet.</p> : (
           <div className="flex flex-col items-center gap-8 sm:flex-row sm:items-center sm:gap-10">
             <Donut slices={uSlices} size={200} thickness={26} label="Share of book files by uploader" tip={tipB}
                    center={<div><div className="text-3xl font-semibold leading-none">{library.books.toLocaleString()}</div><div className="mt-1 text-sm text-muted">{library.books === 1 ? "book" : "books"}</div></div>} />
             <ul className="w-full min-w-0 flex-1 divide-y divide-line border-y border-line">
-              {uSlices.map((s) => <LegendRow key={s.key} color={s.color} name={s.name} value={fmtBytes(s.value)} share={fmtPct(s.value / totalBooksBytes)} />)}
+              {uSlices.map((s) => <LegendRow key={s.key} color={s.color} name={s.name} to={s.to} value={fmtBytes(s.value)} share={fmtPct(s.value / totalBooksBytes)} />)}
             </ul>
           </div>
         )}
@@ -285,13 +336,6 @@ export default function Storage() {
             <div className="mt-2"><Meter used={database.used} quota={database.quota} label="Database used" height={10} /></div>
           </>
         )}
-        {library.pending > 0 && (
-          <div className="mt-4 flex flex-wrap items-center gap-3 rounded-md bg-sunken p-3 text-sm">
-            <span className="min-w-0 flex-1 text-muted">{library.pending} unfinished {library.pending === 1 ? "upload" : "uploads"} may be using space without appearing in the library.</span>
-            <button className="btn-ghost !py-1.5 text-sm" disabled={clearing} onClick={clearPending}>{clearing ? "Clearing…" : "Clear old ones"}</button>
-          </div>
-        )}
-        <p id="storage-msg" tabIndex={-1} role="status" className={cleared ? "mt-3 text-sm text-muted outline-none" : "sr-only"}>{cleared}</p>
       </section>
 
       <p className="text-xs text-muted">
