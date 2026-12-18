@@ -68,7 +68,7 @@ function AccountCard() {
         <li><Link to="/offline" className={row}><span>Books saved for offline<span className="block text-sm text-muted">Read without a connection, and free up space</span></span>{arrow}</Link></li>
         {install.available && <li><button type="button" className={`${row} w-full text-left`} onClick={() => { if (install.canPrompt) void install.install(); else void showAlert("In Safari, tap the Share button, then “Add to Home Screen”."); }}><span>Install the app<span className="block text-sm text-muted">Open it from your home screen like any other app</span></span>{arrow}</button></li>}
       </ul>
-      <p className="mt-3 border-t border-line pt-3 text-sm text-muted">Who can see what: the admins of this library can see which books you are reading or have finished, how far you are, and how long you read. Your highlights, notes and journal are private to you.</p>
+      <p className="mt-3 border-t border-line pt-3 text-sm text-muted">Who can see what: the admins of this library can see which books you are reading or have finished, how far you are, and how long you read. Your highlights, notes and journal are private to you. When an admin looks at someone’s reading, it is recorded in the admins’ activity log.</p>
     </section>
   );
 }

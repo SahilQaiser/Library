@@ -30,6 +30,13 @@ admin.get("/users/:id/reading", async (c) => {
   const id = c.req.param("id");
   const who = await c.env.DB.prepare("SELECT id, email, name FROM users WHERE id = ?").bind(id).first<{ id: string; email: string; name: string | null }>();
   if (!who) return c.json({ error: "Not found" }, 404);
+  // Looking at someone's reading is recorded on the Activity page. Once per admin and person every 10 minutes (the panel reloads often),
+  // and never for looking at your own.
+  const me = c.get("user");
+  if (me.id !== id) {
+    const recent = await c.env.DB.prepare("SELECT 1 FROM activity_log WHERE actor_id = ? AND action = 'user.view_reading' AND target_id = ? AND at > ?").bind(me.id, id, now() - 600).first();
+    if (!recent) void logActivity(c, "user.view_reading", { type: "user", id, label: who.email });
+  }
   const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
   const [books, time] = await Promise.all([
     c.env.DB.prepare(

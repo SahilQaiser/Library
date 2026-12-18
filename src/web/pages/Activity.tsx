@@ -14,7 +14,7 @@ interface SignInPage { entries: SignIn[]; next: string | null; failed24: number 
 const VERB: Record<string, string> = {
   "book.upload": "uploaded", "book.edit": "edited", "book.delete": "deleted", "book.cover": "changed the cover of", "book.bulk_edit": "edited", "book.approve": "approved", "book.recommend": "changed the recommendation of", "book.access": "changed who can see",
   "book.categories": "set the categories of", "book.bulk_categories": "changed categories on",
-  "user.create": "created the user", "user.invite": "made an invite link for", "user.join": "joined with an invite link:", "user.update": "updated the user", "user.reset_password": "reset the password of",
+  "user.create": "created the user", "user.invite": "made an invite link for", "user.join": "joined with an invite link:", "user.update": "updated the user", "user.reset_password": "reset the password of", "user.view_reading": "looked at what this person is reading:",
   "category.create": "created the category", "category.rename": "renamed a category to", "category.delete": "deleted the category", "category.merge": "merged categories into",
   "bundle.create": "created the bundle", "bundle.edit": "edited the bundle", "bundle.delete": "deleted the bundle",
   "bundle.volumes": "changed the volumes of", "bundle.access": "changed who can see the bundle", "bundle.apply_visibility": "applied visibility to every volume of",
@@ -106,7 +106,7 @@ function Changes() {
     const to = gone ? null
       : e.targetType === "book" ? `/book/${e.targetId}` : e.targetType === "bundle" ? `/bundle/${e.targetId}`
       : e.targetType === "category" ? `/books?category=${encodeURIComponent(e.targetId!)}`
-      : e.targetType === "user" && ["user.create", "user.update", "user.reset_password"].includes(e.action) ? `/admin/users?find=${encodeURIComponent(e.target)}` : null;
+      : e.targetType === "user" && ["user.create", "user.update", "user.reset_password", "user.view_reading"].includes(e.action) ? `/admin/users?find=${encodeURIComponent(e.target)}` : null;
     return to ? <Link to={to} className="font-medium text-link hover:underline">{label}</Link> : <strong className="font-medium">{label}</strong>;
   };
   return (
