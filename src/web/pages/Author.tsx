@@ -1,0 +1,149 @@
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type Book } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { usePageTitle } from "../lib/pageTitle";
+import { confirmThen } from "../lib/dialog";
+import { CoverGridSkeleton, RowsSkeleton } from "../components/Skeleton";
+import BookCard from "../components/BookCard";
+
+export interface AuthorInfo { id: string; name: string; bio: string | null; born: string | null; died: string | null; website: string | null; hasPhoto: boolean; photoV: number; source: string | null; sourceUrl: string | null; books: number }
+interface Candidate { key: string; name: string; note: string; source: string }
+interface Details { bio: string | null; born: string | null; died: string | null; website: string | null; photoUrl: string | null; source: string; sourceUrl: string | null }
+const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
+const focusSoon = (id: string) => window.setTimeout(() => document.getElementById(id)?.focus(), 50);
+
+export function AuthorPhoto({ a, className = "h-28 w-28" }: { a: { id: string; name: string; hasPhoto: boolean; photoV: number }; className?: string }) {
+  return a.hasPhoto
+    ? <img src={`/api/authors/${a.id}/photo?v=${a.photoV}`} alt={`Photo of ${a.name}`} loading="lazy" className={`${className} shrink-0 rounded-full object-cover ring-1 ring-black/10`} />
+    : <div aria-hidden className={`${className} grid shrink-0 place-items-center rounded-full bg-sunken font-serif text-2xl font-bold text-muted ring-1 ring-black/10`}>{initials(a.name)}</div>;
+}
+
+export default function Author() {
+  const { id = "" } = useParams();
+  const { user } = useAuth();
+  const admin = user?.role === "admin";
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["author", id], queryFn: () => api<{ author: AuthorInfo }>(`/api/authors/${id}`), retry: false });
+  const a = q.data?.author;
+  usePageTitle(a?.name);
+  const booksQ = useQuery({
+    queryKey: ["books", "author", a?.name], enabled: !!a,
+    queryFn: () => api<{ books: Book[] }>(`/api/books?author=${encodeURIComponent(a!.name)}&sort=title&limit=500`),
+  });
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({ bio: "", born: "", died: "", website: "" });
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null); // a fetched photo waiting to be saved
+  const [removePhoto, setRemovePhoto] = useState(false);
+  const [src, setSrc] = useState<{ source: string | null; sourceUrl: string | null }>({ source: null, sourceUrl: null });
+  const [found, setFound] = useState<Candidate[] | null>(null);
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  const fail = (e: Error) => { setError(e.message); focusSoon("author-err"); };
+
+  const open = () => {
+    if (!a) return;
+    setForm({ bio: a.bio ?? "", born: a.born ?? "", died: a.died ?? "", website: a.website ?? "" });
+    setSrc({ source: a.source, sourceUrl: a.sourceUrl }); setPhotoUrl(null); setRemovePhoto(false); setFound(null); setMsg(""); setError(""); setEditing(true);
+    focusSoon("author-bio");
+  };
+  const search = useMutation({
+    mutationFn: () => api<{ results: Candidate[] }>(`/api/authors/${id}/lookup`),
+    onMutate: () => { setError(""); setMsg(""); },
+    onSuccess: (r) => { setFound(r.results); setMsg(r.results.length ? `${r.results.length} possible match${r.results.length === 1 ? "" : "es"} found. Pick the right person.` : "Nothing found for this name. You can type the details yourself."); },
+    onError: fail,
+  });
+  const pick = useMutation({
+    mutationFn: (key: string) => api<{ details: Details }>(`/api/authors/${id}/lookup/details?key=${encodeURIComponent(key)}`),
+    onMutate: () => { setError(""); setMsg(""); },
+    onSuccess: ({ details: d }) => {
+      setForm((f) => ({ bio: d.bio ?? f.bio, born: d.born ?? f.born, died: d.died ?? f.died, website: d.website ?? f.website }));
+      setSrc({ source: d.source, sourceUrl: d.sourceUrl }); setPhotoUrl(d.photoUrl); setRemovePhoto(false); setFound(null);
+      setMsg(`Filled in from ${d.source}. Check it, change anything that’s wrong, then Save.`); focusSoon("author-bio");
+    },
+    onError: fail,
+  });
+  const save = useMutation({
+    mutationFn: () => api(`/api/authors/${id}`, { method: "PATCH", json: { ...form, source: src.source ?? "", sourceUrl: src.sourceUrl ?? "", ...(photoUrl ? { photoUrl } : {}), ...(removePhoto ? { removePhoto: true } : {}) } }),
+    onMutate: () => { setError(""); setMsg(""); },
+    onSuccess: () => { setEditing(false); setMsg("Saved."); for (const k of ["author", "authors", "activity"]) qc.invalidateQueries({ queryKey: [k] }); },
+    onError: fail,
+  });
+
+  if (q.isLoading) return <div className="mx-auto max-w-4xl"><RowsSkeleton rows={3} /></div>;
+  if (!a) return <div className="mx-auto max-w-4xl space-y-3"><p role="alert">{q.isError && (q.error as any)?.status !== 404 ? "Couldn’t load this author." : "That author isn’t in the library."}</p><Link to="/authors" className="text-link hover:underline">All authors</Link></div>;
+  const dates = [a.born, a.died].filter(Boolean).join(" – ");
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-8">
+      <p className="text-sm"><Link to="/authors" className="text-link hover:underline">← All authors</Link></p>
+      <header className="flex flex-col gap-5 sm:flex-row sm:items-start">
+        <AuthorPhoto a={photoUrl && editing ? { ...a, hasPhoto: false } : removePhoto && editing ? { ...a, hasPhoto: false } : a} className="h-28 w-28 sm:h-32 sm:w-32" />
+        <div className="min-w-0 flex-1">
+          <h1 dir="auto" className="font-serif text-3xl font-bold leading-tight sm:text-4xl">{a.name}</h1>
+          {dates && <p className="mt-1 text-muted">{dates}</p>}
+          <p className="mt-1 text-sm text-muted">{a.books.toLocaleString()} {a.books === 1 ? "book" : "books"} in this library</p>
+          {!editing && a.bio && <p dir="auto" className="mt-4 max-w-prose whitespace-pre-line leading-relaxed">{a.bio}</p>}
+          {!editing && !a.bio && <p className="mt-4 text-sm text-muted">{admin ? "No details yet. Use Edit details to add some, or fetch them from Open Library and Wikipedia." : "No details have been added for this author yet."}</p>}
+          {!editing && (a.website || a.source) && (
+            <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              {a.website && <a href={a.website} target="_blank" rel="noopener noreferrer" className="text-link hover:underline">Website ↗</a>}
+              {a.source && (a.sourceUrl ? <a href={a.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-muted hover:underline">Source: {a.source} ↗</a> : <span className="text-muted">Source: {a.source}</span>)}
+            </p>
+          )}
+          {admin && !editing && <button className="btn-ghost tap mt-4" onClick={open}>Edit details</button>}
+        </div>
+      </header>
+      <p role="status" className="text-sm text-muted empty:hidden">{msg}</p>
+
+      {admin && editing && (
+        <form className="card space-y-4 p-4 sm:p-5" aria-labelledby="author-edit-h" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+          <h2 id="author-edit-h" className="font-serif text-lg font-bold">Edit details</h2>
+          <div>
+            <button type="button" className="btn-ghost tap" disabled={search.isPending} onClick={() => search.mutate()}>{search.isPending ? "Searching…" : "Find details online"}</button>
+            <p className="mt-1 text-xs text-muted">Searches Open Library and Wikipedia. Only the author’s name is sent. Nothing is saved until you press Save.</p>
+          </div>
+          {found && found.length > 0 && (
+            <ul className="divide-y divide-line overflow-hidden rounded-md border border-line" aria-label="Possible matches">
+              {found.map((c) => (
+                <li key={c.key} className="flex items-center gap-3 px-3 py-2 text-sm">
+                  <span className="min-w-0 flex-1"><span className="font-medium">{c.name}</span> <span className="text-xs text-muted">({c.source})</span><span className="block truncate text-xs text-muted">{c.note || "No more information"}</span></span>
+                  <button type="button" className="btn-ghost tap shrink-0" aria-label={`Use ${c.name} from ${c.source}`} disabled={pick.isPending} onClick={() => pick.mutate(c.key)}>Use this</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div>
+            <label htmlFor="author-bio" className="block text-sm font-medium">About the author</label>
+            <textarea id="author-bio" className="input mt-1 min-h-40 w-full" maxLength={5000} dir="auto" value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div><label htmlFor="author-born" className="block text-sm font-medium">Born</label><input id="author-born" className="input mt-1 w-full" maxLength={40} placeholder="e.g. 21 December 1940" value={form.born} onChange={(e) => setForm({ ...form, born: e.target.value })} /></div>
+            <div><label htmlFor="author-died" className="block text-sm font-medium">Died</label><input id="author-died" className="input mt-1 w-full" maxLength={40} value={form.died} onChange={(e) => setForm({ ...form, died: e.target.value })} /></div>
+          </div>
+          <div><label htmlFor="author-web" className="block text-sm font-medium">Website</label><input id="author-web" type="url" className="input mt-1 w-full" maxLength={300} placeholder="https://" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} /></div>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            {photoUrl && <><img src={photoUrl} alt="The photo that will be saved" className="h-16 w-16 rounded-full object-cover ring-1 ring-black/10" /><span className="text-muted">This photo will be saved.</span></>}
+            {!photoUrl && a.hasPhoto && !removePhoto && <button type="button" className="btn-ghost tap" onClick={() => confirmThen("Remove this author’s photo?", () => setRemovePhoto(true), { confirmLabel: "Remove photo", danger: true })}>Remove photo</button>}
+            {removePhoto && <span className="text-muted">The photo will be removed when you Save.</span>}
+          </div>
+          <p id="author-err" tabIndex={-1} role="alert" className="text-sm text-red-700 empty:hidden dark:text-red-400">{error}</p>
+          <div className="flex gap-3">
+            <button className="btn tap" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save"}</button>
+            <button type="button" className="btn-ghost tap" onClick={() => { setEditing(false); setError(""); setMsg(""); }}>Cancel</button>
+          </div>
+        </form>
+      )}
+
+      <section aria-labelledby="author-books-h">
+        <h2 id="author-books-h" className="border-b border-line pb-2 font-serif text-lg font-bold">Books by {a.name}</h2>
+        {booksQ.isLoading && <CoverGridSkeleton count={5} />}
+        {booksQ.isError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">Couldn’t load the books. <button className="underline" onClick={() => void booksQ.refetch()}>Try again</button></p>}
+        {booksQ.data && (booksQ.data.books.length === 0 ? <p className="mt-3 text-sm text-muted">No books you can see.</p> : (
+          <div className="mt-5 grid grid-cols-2 gap-x-5 gap-y-10 sm:grid-cols-3 sm:gap-x-4 sm:gap-y-7 md:grid-cols-4 lg:grid-cols-5">{booksQ.data.books.map((b) => <BookCard key={b.id} book={b} />)}</div>
+        ))}
+      </section>
+    </div>
+  );
+}

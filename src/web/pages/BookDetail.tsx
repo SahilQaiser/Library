@@ -188,7 +188,7 @@ export default function BookDetail() {
           {b.visibility && b.visibility !== "public" && (
             <span className="mt-2 inline-block rounded-full border border-line px-2.5 py-0.5 text-xs text-muted"><StatusIcon kind={b.visibility === "premium" ? "premium" : "private"} label="" /> {b.visibility === "premium" ? "Premium members only" : "Restricted to selected people"}</span>
           )}
-          <p className="mt-2 font-serif text-lg text-muted" dir="auto">by {b.authors.join(", ") || "Unknown author"}</p>
+          <p className="mt-2 font-serif text-lg text-muted" dir="auto">by {b.authors.length ? b.authors.map((n, i) => <span key={n + i}>{i > 0 && ", "}{b.authorIds?.[n] ? <Link to={`/author/${b.authorIds[n]}`} className="hover:text-link hover:underline">{n}</Link> : n}</span>) : "Unknown author"}</p>
           {!!b.categories?.length && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {b.categories.map((c) => <Link key={c.id} to={`/books?category=${encodeURIComponent(c.id)}`} className="rounded-full border border-line px-2.5 py-0.5 text-xs text-muted hover:bg-sunken hover:text-ink">{c.name}</Link>)}

@@ -47,7 +47,7 @@ export interface Book {
   id: string; title: string; authors: string[]; series: string | null; seriesIndex: number | null;
   description: string | null; language: string | null; publisher: string | null;
   format: "epub" | "mobi" | "azw3" | "pdf"; sizeBytes: number; hasCover: boolean; coverV?: number; twoPage?: boolean; recommended?: boolean; approved?: boolean; myRating?: number | null; addedAt: number; percent?: number; visibility?: "public" | "premium" | "private";
-  categories?: Category[]; uploader?: { id?: string; name: string } | null; canEdit?: boolean; // only on the single-book response
+  categories?: Category[]; authorIds?: Record<string, string>; uploader?: { id?: string; name: string } | null; canEdit?: boolean; // only on the single-book response
 }
 
 /** Send an (already shrunk) cover image for a book. Raw bytes, not JSON. */

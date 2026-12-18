@@ -116,6 +116,7 @@ export default function Layout() {
       <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-8 sm:px-4 sm:py-6"><Outlet /></main>
       <footer className="mt-10 border-t border-line px-5 py-4 text-center text-xs text-muted sm:px-4">
         <Link to="/requests" className="hover:text-ink hover:underline">Can’t find a book? Request it{waiting > 0 && <span className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-xs font-semibold text-on-accent" title="Requests waiting for you">{waiting}</span>}</Link>
+        <Link to="/authors" className="ml-4 hover:text-ink hover:underline">Browse authors</Link>
         {user?.role === "admin" && (
           <span className="mt-1 block" title={`Version ${__APP_VERSION__}${__APP_COMMIT__ ? `, commit ${__APP_COMMIT__}` : ""}${versionQ.data?.id ? `, deploy ${versionQ.data.id}` : ""}${versionQ.data?.at ? `, deployed ${new Date(versionQ.data.at).toLocaleString()}` : ""}`}>
             {__APP_VERSION__ === "dev" ? "dev build" : `v${__APP_VERSION__}`}{__APP_COMMIT__ && <> · {__APP_COMMIT__}</>}{versionQ.data?.id && <> · deploy {versionQ.data.id.slice(0, 8)}</>}

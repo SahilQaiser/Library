@@ -4,6 +4,8 @@ import { useAuth } from "./lib/auth";
 import Layout from "./components/Layout";
 import Login from "./pages/Login";
 import ChangePassword from "./pages/ChangePassword";
+import Author from "./pages/Author";
+import Authors from "./pages/Authors";
 import Library from "./pages/Library";
 import Home from "./pages/Home";
 import BookDetail from "./pages/BookDetail";
@@ -70,6 +72,8 @@ export default function App() {
             <Route path="/home" element={<Navigate to="/" replace />} />
             <Route path="/book/:id" element={<BookDetail />} />
             <Route path="/bundle/:ref" element={<Bundle />} />
+            <Route path="/authors" element={<Authors />} />
+            <Route path="/author/:id" element={<Author />} />
             <Route path="/me" element={<Me />} />
             <Route path="/offline" element={<Offline />} />
             <Route path="/settings" element={<Settings />} />

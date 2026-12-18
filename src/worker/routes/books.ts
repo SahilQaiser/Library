@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { ensureAuthors } from "./authors";
 import type { AppEnv } from "../env";
 import { now } from "../auth/session";
 import { requireAdmin, requireReady, requireUploader } from "../auth/middleware";
@@ -70,6 +71,8 @@ export async function bookFilter(db: D1Database, user: AppEnv["Variables"]["user
   const category = get("category");
   if (category === "none") where.push("id NOT IN (SELECT book_id FROM book_categories)"); // "Uncategorized"
   else if (category) { where.push("id IN (SELECT book_id FROM book_categories WHERE category_id = ?)"); args.push(category); }
+  const author = get("author")?.trim();
+  if (author) { where.push("EXISTS (SELECT 1 FROM json_each(books.authors) j WHERE trim(j.value) = ? COLLATE NOCASE)"); args.push(author); }
   const uploader = get("uploader");
   if (uploader) { where.push("uploaded_by = ?"); args.push(uploader); }
   const me = user.id;
@@ -169,9 +172,19 @@ books.get("/:id", async (c) => {
   const cats = (await c.env.DB.prepare(
     "SELECT c.id, c.name FROM book_categories bc JOIN categories c ON c.id = bc.category_id WHERE bc.book_id = ? ORDER BY c.name COLLATE NOCASE",
   ).bind(c.req.param("id")).all<{ id: string; name: string }>()).results;
+  // each author name's page (made on the spot if an older book has none yet)
+  const names = (JSON.parse((r as any).authors || "[]") as string[]).map((n) => n.trim()).filter(Boolean);
+  const authorIds: Record<string, string> = {};
+  if (names.length) {
+    const find = async () => (await c.env.DB.prepare(`SELECT id, name FROM authors WHERE name IN (${names.map(() => "?").join(",")})`).bind(...names).all<{ id: string; name: string }>()).results;
+    let found = await find();
+    if (found.length < new Set(names.map((n) => n.toLowerCase())).size) { await ensureAuthors(c.env.DB, names); found = await find(); }
+    for (const f of found) for (const n of names) if (n.toLowerCase() === f.name.toLowerCase()) authorIds[n] = f.id;
+  }
   return c.json({
     book: {
       ...shape(r),
+      authorIds,
       categories: cats,
       uploader: up ? { ...(c.get("user").role === "admin" ? { id: up.id } : {}), name: ownerName(up.name) } : null,
       canEdit: canManage(c, (r as any).uploaded_by),
@@ -238,6 +251,7 @@ books.post("/", requireUploader, async (c) => {
   ).run();
   // whatever the earlier attempt left in storage is no longer referenced
   // (keys are derived from the sha, so only delete ones the new registration doesn't reuse)
+  await ensureAuthors(c.env.DB, authors);
   const orphans = existing ? [existing.r2_key, ...(existing.cover_key ? [existing.cover_key] : [])].filter((k) => k !== key) : [];
   if (orphans.length) c.executionCtx.waitUntil(c.env.BUCKET.delete(orphans).catch(() => {}));
   return c.json({ id }, 201);
@@ -474,6 +488,7 @@ books.post("/bulk-edit", requireUploader, async (c) => {
     if (visibility === "private") stmts.push(c.env.DB.prepare("DELETE FROM book_access WHERE book_id = ?").bind(id));
   });
   for (let i = 0; i < stmts.length; i += 100) await c.env.DB.batch(stmts.slice(i, i + 100));
+  if (authorsMode) await ensureAuthors(c.env.DB, names);
   const what = [visibility !== undefined && `visibility → ${visibility}`, authorsMode && `authors (${authorsMode})`, series !== undefined && (series === null ? "series cleared" : `series “${series}”`), language !== undefined && "language"].filter(Boolean).join(", ");
   if (allowed.length) void logActivity(c, "book.bulk_edit", { type: "books", id: null, label: `${allowed.length} book${allowed.length === 1 ? "" : "s"}` }, changes.length ? changeDetail(changes, changeTotal) : what);
   return c.json({ updated: allowed.length, skipped: ids.length - allowed.length });
@@ -545,6 +560,7 @@ books.patch("/:id", async (c) => {
   sets.push("updated_at = ?"); vals.push(now());
   const res = await c.env.DB.prepare(`UPDATE books SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();
   if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
+  if (Array.isArray(b.authors)) await ensureAuthors(c.env.DB, b.authors);
   const changed = ["title", "authors", "series", "seriesIndex", "description", "language", "publisher", "twoPage"].filter((f) => b[f] !== undefined);
   const after = await c.env.DB.prepare(`SELECT ${EDIT_COLS} FROM books WHERE id = ?`).bind(c.req.param("id")).first<any>();
   const diff = before && after ? diffBook(before, after) : [];

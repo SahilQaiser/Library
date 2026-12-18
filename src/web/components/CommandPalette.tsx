@@ -13,7 +13,7 @@ interface Entry { id: string; bookId: string; body: string; bookTitle: string }
 interface Note { id: string; bookId: string; text: string | null; note: string | null; bookTitle: string }
 
 const PAGES: { label: string; to: string; admin?: boolean; uploader?: boolean }[] = [
-  { label: "Home", to: "/" }, { label: "All books", to: "/books" }, { label: "Currently reading", to: "/books?status=reading" }, { label: "Want to read", to: "/books?status=want" },
+  { label: "Home", to: "/" }, { label: "All books", to: "/books" }, { label: "Authors", to: "/authors" }, { label: "Currently reading", to: "/books?status=reading" }, { label: "Want to read", to: "/books?status=want" },
   { label: "Reading stats", to: "/stats" }, { label: "Achievements", to: "/achievements" }, { label: "Year in reading", to: "/year" }, { label: "Notes & highlights", to: "/notes" },
   { label: "Saved for offline", to: "/offline" }, { label: "Request a book", to: "/requests" }, { label: "Settings", to: "/settings" }, { label: "Devices & sessions", to: "/sessions" },
   { label: "Upload books", to: "/upload", uploader: true },

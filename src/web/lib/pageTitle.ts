@@ -7,7 +7,7 @@ let page = "", route = "", lib = "Library";
 const apply = () => { const t = page || route; document.title = t ? `${t} · ${lib}` : lib; };
 
 const ROUTES: [RegExp, string][] = [
-  [/^\/$/, ""], [/^\/books/, "Books"], [/^\/book\//, "Book"], [/^\/bundle\//, "Series"], [/^\/read\//, "Reading"],
+  [/^\/$/, ""], [/^\/books/, "Books"], [/^\/book\//, "Book"], [/^\/bundle\//, "Series"], [/^\/authors/, "Authors"], [/^\/author\//, "Author"], [/^\/read\//, "Reading"],
   [/^\/me$/, "Me"], [/^\/stats/, "Reading stats"], [/^\/year/, "Your year in reading"], [/^\/achievements/, "Achievements"],
   [/^\/notes/, "Notes & highlights"], [/^\/offline/, "Saved for offline"], [/^\/settings/, "Settings"], [/^\/sessions/, "Devices & sign-ins"],
   [/^\/requests/, "Book requests"], [/^\/upload/, "Upload books"], [/^\/change-password/, "Change password"],

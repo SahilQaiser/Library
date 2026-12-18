@@ -1,0 +1,178 @@
+import { Hono } from "hono";
+import type { AppEnv } from "../env";
+import { now } from "../auth/session";
+import { requireAdmin, requireReady } from "../auth/middleware";
+import { canSeeSql } from "../access";
+import { changeDetail, logActivity, type Change } from "../activity";
+
+// One page per author. A page exists for every author name on a book (made when the book is added or edited);
+// an admin adds details by hand or fetches them from Open Library and Wikipedia. Members only see an author who has
+// at least one book they may see, so a restricted book never reveals its author.
+export const authors = new Hono<AppEnv>();
+authors.use("*", requireReady);
+
+/** Make sure each name has a page. Never throws: a failure here must not stop a book from being saved. */
+export async function ensureAuthors(db: D1Database, names: string[]): Promise<void> {
+  const list = [...new Set(names.map((n) => String(n).trim().slice(0, 200)).filter(Boolean))].slice(0, 40);
+  if (!list.length) return;
+  try {
+    const t = now();
+    await db.batch(list.map((n) => db.prepare("INSERT OR IGNORE INTO authors (id, name, created_at) VALUES (?,?,?)").bind(crypto.randomUUID(), n, t)));
+  } catch (e) { console.error("ensureAuthors failed", e); }
+}
+
+const UA = { "user-agent": "library-app/1.0 (self-hosted ebook library)", accept: "application/json" };
+const timeout = () => AbortSignal.timeout(7000);
+const clean = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+const longText = (v: unknown, n: number) => String(v ?? "").replace(/\r/g, "").replace(/<[^>]*>/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, n);
+const match = "EXISTS (SELECT 1 FROM json_each(b.authors) j WHERE trim(j.value) = a.name COLLATE NOCASE)";
+
+const shape = (r: any) => ({
+  id: r.id, name: r.name, bio: r.bio ?? null, born: r.born ?? null, died: r.died ?? null, website: r.website ?? null,
+  hasPhoto: !!r.photo_key, photoV: Number(r.photo_v ?? 0), source: r.source ?? null, sourceUrl: r.source_url ?? null,
+});
+
+/** Everyone with a book the viewer can see. */
+authors.get("/", async (c) => {
+  const acc = canSeeSql(c.get("user"), "b");
+  const { results } = await c.env.DB.prepare(
+    `SELECT a.id, a.name, a.photo_key, a.photo_v, (a.bio IS NOT NULL AND a.bio != '') AS has_bio,
+            (SELECT COUNT(*) FROM books b WHERE b.status = 'ready' AND ${acc.sql} AND ${match}) AS books
+       FROM authors a ORDER BY a.name COLLATE NOCASE`,
+  ).bind(...acc.args).all<any>();
+  return c.json({ authors: results.filter((r) => r.books > 0).map((r) => ({ id: r.id, name: r.name, books: r.books, hasPhoto: !!r.photo_key, photoV: Number(r.photo_v ?? 0), hasBio: !!r.has_bio })) });
+});
+
+authors.get("/:id", async (c) => {
+  const acc = canSeeSql(c.get("user"), "b");
+  const r = await c.env.DB.prepare(
+    `SELECT a.*, (SELECT COUNT(*) FROM books b WHERE b.status = 'ready' AND ${acc.sql} AND ${match}) AS books FROM authors a WHERE a.id = ?`,
+  ).bind(...acc.args, c.req.param("id")).first<any>();
+  if (!r || (r.books === 0 && c.get("user").role !== "admin")) return c.json({ error: "Not found" }, 404);
+  return c.json({ author: { ...shape(r), books: r.books } });
+});
+
+authors.get("/:id/photo", async (c) => {
+  const r = await c.env.DB.prepare("SELECT photo_key FROM authors WHERE id = ?").bind(c.req.param("id")).first<{ photo_key: string | null }>();
+  if (!r?.photo_key) return c.body(null, 404);
+  const obj = await c.env.BUCKET.get(r.photo_key);
+  if (!obj) return c.body(null, 404);
+  const h = new Headers();
+  obj.writeHttpMetadata(h);
+  h.set("cache-control", "private, max-age=31536000, immutable");
+  h.set("x-content-type-options", "nosniff");
+  return new Response(obj.body, { headers: h });
+});
+
+// ---- admin: fetch details from outside ----
+const WIKI_WRITERISH = /writer|author|novelist|poet|scholar|historian|philosoph|journalist|essayist|theolog|playwright|translator|professor|scientist|economist|biograph|critic|cleric|jurist|physician/i;
+interface Details { bio: string | null; born: string | null; died: string | null; website: string | null; photoUrl: string | null; source: string; sourceUrl: string | null }
+
+async function wikiSummary(lang: string, title: string) {
+  const r = await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`, { headers: UA, signal: timeout() });
+  if (!r.ok) return null;
+  const s: any = await r.json();
+  if (s.type !== "standard" || !s.extract) return null;
+  return { extract: longText(s.extract, 3000), thumb: typeof s.thumbnail?.source === "string" ? s.thumbnail.source : null, url: typeof s.content_urls?.desktop?.page === "string" ? s.content_urls.desktop.page : null };
+}
+
+authors.get("/:id/lookup", requireAdmin, async (c) => {
+  const a = await c.env.DB.prepare("SELECT name FROM authors WHERE id = ?").bind(c.req.param("id")).first<{ name: string }>();
+  if (!a) return c.json({ error: "Not found" }, 404);
+  const q = encodeURIComponent(a.name);
+  const [ol, wk] = await Promise.allSettled([
+    fetch(`https://openlibrary.org/search/authors.json?q=${q}&limit=5`, { headers: UA, signal: timeout() }).then((r) => (r.ok ? r.json() : Promise.reject(new Error("ol")))),
+    fetch(`https://en.wikipedia.org/w/rest.php/v1/search/title?q=${q}&limit=4`, { headers: UA, signal: timeout() }).then((r) => (r.ok ? r.json() : Promise.reject(new Error("wk")))),
+  ]);
+  const out: { key: string; name: string; note: string; source: string }[] = [];
+  if (ol.status === "fulfilled") for (const d of ((ol.value as any).docs ?? []).slice(0, 5)) {
+    if (!/^OL\d+A$/.test(d.key ?? "")) continue;
+    const dates = [d.birth_date, d.death_date].filter(Boolean).join(" – ");
+    out.push({ key: d.key, name: clean(d.name, 200), source: "Open Library", note: [dates, d.top_work && `known for “${clean(d.top_work, 100)}”`, d.work_count && `${d.work_count} works`].filter(Boolean).join(" · ") });
+  }
+  if (wk.status === "fulfilled") for (const p of ((wk.value as any).pages ?? []).slice(0, 4)) {
+    if (!p.key || !WIKI_WRITERISH.test(p.description ?? "")) continue;
+    out.push({ key: `wiki:${p.key}`, name: clean(p.title, 200), source: "Wikipedia", note: clean(p.description, 160) });
+  }
+  if (!out.length && ol.status === "rejected" && wk.status === "rejected") return c.json({ error: "The lookup services aren't answering right now. Please try again in a moment." }, 502);
+  return c.json({ results: out });
+});
+
+authors.get("/:id/lookup/details", requireAdmin, async (c) => {
+  const key = c.req.query("key") ?? "";
+  try {
+    if (key.startsWith("wiki:")) {
+      const s = await wikiSummary("en", key.slice(5).replace(/_/g, " "));
+      if (!s) return c.json({ error: "Wikipedia has no summary for that page" }, 404);
+      return c.json({ details: { bio: s.extract, born: null, died: null, website: null, photoUrl: s.thumb, source: "Wikipedia", sourceUrl: s.url } satisfies Details });
+    }
+    if (!/^OL\d+A$/.test(key)) return c.json({ error: "Invalid key" }, 400);
+    const r = await fetch(`https://openlibrary.org/authors/${key}.json`, { headers: UA, signal: timeout() });
+    if (!r.ok) return c.json({ error: "Open Library has no record for that author" }, 404);
+    const o: any = await r.json();
+    let bio = longText(typeof o.bio === "string" ? o.bio : o.bio?.value, 4000) || null;
+    let photoUrl: string | null = Array.isArray(o.photos) && o.photos.some((p: number) => p > 0) ? `https://covers.openlibrary.org/a/olid/${key}-L.jpg` : null;
+    let source = "Open Library", sourceUrl: string | null = `https://openlibrary.org/authors/${key}`;
+    const w = /^https?:\/\/([a-z]{2,3})\.wikipedia\.org\/wiki\/([^?#]+)/.exec(String(o.wikipedia ?? ""));
+    if (w && (!bio || !photoUrl)) {
+      const s = await wikiSummary(w[1]!, decodeURIComponent(w[2]!)).catch(() => null);
+      if (s) {
+        if (!bio) { bio = s.extract; source = "Wikipedia"; sourceUrl = s.url ?? sourceUrl; } else source = "Open Library and Wikipedia";
+        if (!photoUrl) photoUrl = s.thumb;
+      }
+    }
+    const link = (o.links ?? []).find((l: any) => /^https?:\/\//.test(l?.url ?? ""));
+    return c.json({ details: { bio, born: clean(o.birth_date, 40) || null, died: clean(o.death_date, 40) || null, website: link ? clean(link.url, 300) : null, photoUrl, source, sourceUrl } satisfies Details });
+  } catch {
+    return c.json({ error: "The lookup service didn't answer. Please try again." }, 502);
+  }
+});
+
+const PHOTO_HOSTS = new Set(["covers.openlibrary.org", "upload.wikimedia.org"]);
+async function fetchPhoto(url: string): Promise<{ bytes: ArrayBuffer; type: string } | null> {
+  let u: URL;
+  try { u = new URL(url); } catch { return null; }
+  if (u.protocol !== "https:" || !PHOTO_HOSTS.has(u.hostname)) return null;
+  const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(10000) });
+  const type = r.headers.get("content-type")?.split(";")[0] ?? "";
+  if (!r.ok || !/^image\/(jpeg|png|webp)$/.test(type)) return null;
+  const bytes = await r.arrayBuffer();
+  return bytes.byteLength > 0 && bytes.byteLength <= 3 * 1024 * 1024 ? { bytes, type } : null;
+}
+
+const safeUrl = (v: unknown) => { const s = clean(v, 300); return /^https?:\/\/[^\s]+$/.test(s) ? s : null; };
+
+authors.patch("/:id", requireAdmin, async (c) => {
+  const id = c.req.param("id");
+  const old = await c.env.DB.prepare("SELECT * FROM authors WHERE id = ?").bind(id).first<any>();
+  if (!old) return c.json({ error: "Not found" }, 404);
+  const b = await c.req.json<any>().catch(() => ({}));
+  const next = {
+    bio: "bio" in b ? longText(b.bio, 5000) || null : old.bio,
+    born: "born" in b ? clean(b.born, 40) || null : old.born,
+    died: "died" in b ? clean(b.died, 40) || null : old.died,
+    website: "website" in b ? (b.website ? safeUrl(b.website) : null) : old.website,
+    source: "source" in b ? clean(b.source, 60) || null : old.source,
+    source_url: "sourceUrl" in b ? (b.sourceUrl ? safeUrl(b.sourceUrl) : null) : old.source_url,
+  };
+  if ("website" in b && b.website && !next.website) return c.json({ error: "The website must start with http:// or https://" }, 400);
+  let photoKey: string | null = old.photo_key, photoV: number = old.photo_v, photoNote = "";
+  let stale: string | null = null;
+  if (b.removePhoto) { stale = old.photo_key; photoKey = null; photoV = old.photo_v + 1; photoNote = "photo removed"; }
+  else if (typeof b.photoUrl === "string" && b.photoUrl) {
+    const p = await fetchPhoto(b.photoUrl).catch(() => null);
+    if (!p) return c.json({ error: "Couldn't fetch that photo. The rest was not saved; try again without it." }, 502);
+    photoV = old.photo_v + 1;
+    const key = `authors/${id}-${photoV}`;
+    await c.env.BUCKET.put(key, p.bytes, { httpMetadata: { contentType: p.type } });
+    stale = old.photo_key; photoKey = key; photoNote = "photo changed";
+  }
+  await c.env.DB.prepare("UPDATE authors SET bio=?, born=?, died=?, website=?, source=?, source_url=?, photo_key=?, photo_v=?, updated_at=? WHERE id=?")
+    .bind(next.bio, next.born, next.died, next.website, next.source, next.source_url, photoKey, photoV, now(), id).run();
+  if (stale && stale !== photoKey) c.executionCtx.waitUntil(c.env.BUCKET.delete(stale).catch(() => {}));
+  const ch: Change[] = [];
+  for (const [f, a, z] of [["bio", old.bio, next.bio], ["born", old.born, next.born], ["died", old.died, next.died], ["website", old.website, next.website]] as const) if ((a ?? "") !== (z ?? "")) ch.push({ f, a, b: z });
+  if (photoNote) ch.push({ f: "photo", a: null, b: photoNote });
+  if (ch.length) void logActivity(c, "author.edit", { type: "author", id, label: old.name }, changeDetail(ch));
+  return c.json({ ok: true });
+});

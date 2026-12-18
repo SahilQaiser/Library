@@ -382,7 +382,7 @@ admin.get("/popular", async (c) => {
 
 // ---- activity log: what people changed, and who signed in ----
 const PAGE = 50;
-const GROUPS = ["book", "user", "category", "bundle", "request", "storage"];
+const GROUPS = ["book", "user", "author", "category", "bundle", "request", "storage"];
 
 admin.get("/activity", async (c) => {
   const group = c.req.query("group") ?? "", actor = c.req.query("actor") ?? "", cur = (c.req.query("before") ?? "").split(":");

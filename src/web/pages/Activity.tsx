@@ -15,13 +15,13 @@ const VERB: Record<string, string> = {
   "book.upload": "uploaded", "book.edit": "edited", "book.delete": "deleted", "book.cover": "changed the cover of", "book.bulk_edit": "edited", "book.approve": "approved", "book.recommend": "changed the recommendation of", "book.access": "changed who can see",
   "book.categories": "set the categories of", "book.bulk_categories": "changed categories on",
   "user.create": "created the user", "user.invite": "made an invite link for", "user.join": "joined with an invite link:", "user.update": "updated the user", "user.reset_password": "reset the password of", "user.view_reading": "looked at what this person is reading:", "members.view": "looked at the member insights", "feedback.delete": "deleted",
-  "category.create": "created the category", "category.rename": "renamed a category to", "category.delete": "deleted the category", "category.merge": "merged categories into",
+  "author.edit": "edited the author", "category.create": "created the category", "category.rename": "renamed a category to", "category.delete": "deleted the category", "category.merge": "merged categories into",
   "bundle.create": "created the bundle", "bundle.edit": "edited the bundle", "bundle.delete": "deleted the bundle",
   "bundle.volumes": "changed the volumes of", "bundle.access": "changed who can see the bundle", "bundle.apply_visibility": "applied visibility to every volume of",
   "request.update": "answered the request for", "storage.purge": "cleared",
 };
 const NOUN: Record<string, string> = { book: "book", bundle: "bundle", user: "", category: "", request: "", books: "", storage: "" };
-const GROUPS = [["", "Everything"], ["book", "Books"], ["user", "Users"], ["category", "Categories"], ["bundle", "Bundles"], ["request", "Requests"], ["storage", "Storage"]] as const;
+const GROUPS = [["", "Everything"], ["book", "Books"], ["user", "Users"], ["author", "Authors"], ["category", "Categories"], ["bundle", "Bundles"], ["request", "Requests"], ["storage", "Storage"]] as const;
 
 /** When you last looked at this list (kept on this device). Entries after that get a "New" tag. The very first visit marks nothing. */
 function useLastLooked(key: string) {
