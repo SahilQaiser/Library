@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { ensureAuthors } from "./authors";
+import { canonAuthors, ensureAuthors } from "./authors";
 import type { AppEnv } from "../env";
 import { now } from "../auth/session";
 import { requireAdmin, requireReady, requireUploader } from "../auth/middleware";
@@ -227,7 +227,7 @@ books.post("/", requireUploader, async (c) => {
   // uploads are public by default; only admins can choose a different visibility at upload time
   const visibility: Visibility = c.get("user").role === "admin" && VISIBILITIES.includes(b.visibility) ? b.visibility : "public";
   const title = String(b.title ?? "").trim().slice(0, 500) || "Untitled";
-  const authors = Array.isArray(b.authors) ? b.authors.map((a: unknown) => String(a).slice(0, 200)).slice(0, 20) : [];
+  const authors = await canonAuthors(c.env.DB, Array.isArray(b.authors) ? b.authors.map((a: unknown) => String(a).slice(0, 200)).slice(0, 20) : []);
   const t = now();
   const id = existing?.id ?? crypto.randomUUID();
   const key = `books/${sha}.${format}`;
@@ -332,6 +332,7 @@ books.post("/:id/commit", requireUploader, async (c) => {
   if (!head || head.size !== row.size_bytes) return c.json({ error: "File not uploaded correctly" }, 400);
   // the details may have been corrected while the file was uploading; apply them as the book is published
   const b = await c.req.json<any>().catch(() => ({}));
+  if (Array.isArray(b.authors)) { b.authors = await canonAuthors(c.env.DB, b.authors.map((n: unknown) => String(n).trim().slice(0, 200)).filter(Boolean)); await ensureAuthors(c.env.DB, b.authors); }
   const { sets, vals } = metaUpdates(b);
   if (c.get("user").role === "admin" && VISIBILITIES.includes(b.visibility)) { sets.push("visibility = ?"); vals.push(b.visibility); }
   // an admin's upload is published; anyone else's waits for an admin to approve it
@@ -437,8 +438,8 @@ books.post("/bulk-edit", requireUploader, async (c) => {
     if (!VISIBILITIES.includes(visibility)) return c.json({ error: "Invalid visibility" }, 400);
   }
   const authorsMode = b.authors?.mode === "add" ? "add" : b.authors?.mode === "set" ? "set" : null;
-  const names: string[] = authorsMode && Array.isArray(b.authors?.names)
-    ? [...new Set<string>(b.authors.names.map((n: unknown) => String(n).trim().slice(0, 200)).filter(Boolean))].slice(0, 20) : [];
+  const names: string[] = await canonAuthors(c.env.DB, authorsMode && Array.isArray(b.authors?.names)
+    ? [...new Set<string>(b.authors.names.map((n: unknown) => String(n).trim().slice(0, 200)).filter(Boolean))].slice(0, 20) : []);
   if (authorsMode === "add" && !names.length) return c.json({ error: "Enter at least one author to add" }, 400);
   const series = b.series === undefined ? undefined : text(b.series?.name, 300); // undefined = leave alone, null = clear
   const startAt = Number.isFinite(Number(b.series?.startAt)) ? Number(b.series.startAt) : 1;
@@ -554,6 +555,7 @@ books.patch("/:id", async (c) => {
   if (!own || !(await canSeeBook(c.env.DB, c.get("user"), c.req.param("id")))) return c.json({ error: "Not found" }, 404);
   if (!canManage(c, own.uploaded_by)) return c.json({ error: "You can only edit books you uploaded" }, 403);
   const b = await c.req.json<any>().catch(() => ({}));
+  if (Array.isArray(b.authors)) b.authors = await canonAuthors(c.env.DB, b.authors.map((n: unknown) => String(n).trim().slice(0, 200)).filter(Boolean));
   const { sets, vals } = metaUpdates(b);
   if (!sets.length) return c.json({ error: "Nothing to update" }, 400);
   const before = await c.env.DB.prepare(`SELECT ${EDIT_COLS} FROM books WHERE id = ?`).bind(c.req.param("id")).first<any>(); // for the activity log: what it was

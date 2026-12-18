@@ -21,6 +21,29 @@ export async function ensureAuthors(db: D1Database, names: string[]): Promise<vo
   } catch (e) { console.error("ensureAuthors failed", e); }
 }
 
+const ci = (s: string) => s.trim().replace(/[A-Z]/g, (m) => m.toLowerCase()); // same rule as the database's NOCASE: plain A-Z only
+
+/** Swap any merged-away spelling for the author's real name, so a merged duplicate doesn't come back with the next upload. */
+export async function canonAuthors(db: D1Database, names: string[]): Promise<string[]> {
+  const list = names.map((n) => String(n).trim()).filter(Boolean);
+  if (!list.length) return names;
+  try {
+    const { results } = await db.prepare(`SELECT al.name AS alias, a.name AS canon FROM author_aliases al JOIN authors a ON a.id = al.author_id WHERE al.name IN (${list.map(() => "?").join(",")})`).bind(...list).all<{ alias: string; canon: string }>();
+    if (!results.length) return names;
+    const map = new Map(results.map((r) => [ci(r.alias), r.canon]));
+    const seen = new Set<string>();
+    return list.map((n) => map.get(ci(n)) ?? n).filter((n) => !seen.has(ci(n)) && !!seen.add(ci(n)));
+  } catch (e) { console.error("canonAuthors failed", e); return names; }
+}
+
+/** Spellings that probably mean the same person: ignoring case, accents, dots and spaces, and "Last, First" order. */
+const sameKey = (n: string) => {
+  let s = n.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+  const parts = s.split(",");
+  if (parts.length === 2 && parts[0]!.trim() && parts[1]!.trim()) s = `${parts[1]} ${parts[0]}`;
+  return s.replace(/[^\p{L}\p{N}]/gu, "");
+};
+
 const UA = { "user-agent": "library-app/1.0 (self-hosted ebook library)", accept: "application/json" };
 const timeout = () => AbortSignal.timeout(7000);
 const clean = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
@@ -41,6 +64,15 @@ authors.get("/", async (c) => {
        FROM authors a ORDER BY a.name COLLATE NOCASE`,
   ).bind(...acc.args).all<any>();
   return c.json({ authors: results.filter((r) => r.books > 0).map((r) => ({ id: r.id, name: r.name, books: r.books, hasPhoto: !!r.photo_key, photoV: Number(r.photo_v ?? 0), hasBio: !!r.has_bio })) });
+});
+
+authors.get("/duplicates/suggest", requireAdmin, async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT a.id, a.name, (SELECT COUNT(*) FROM books b WHERE b.status = 'ready' AND ${match}) AS books FROM authors a`,
+  ).all<{ id: string; name: string; books: number }>();
+  const groups = new Map<string, { id: string; name: string; books: number }[]>();
+  for (const r of results) { if (r.books === 0) continue; const k = sameKey(r.name); if (!k) continue; (groups.get(k) ?? groups.set(k, []).get(k)!).push(r); }
+  return c.json({ groups: [...groups.values()].filter((g) => g.length > 1).map((g) => g.sort((x, y) => y.books - x.books || x.name.localeCompare(y.name))) });
 });
 
 authors.get("/:id", async (c) => {
@@ -175,4 +207,40 @@ authors.patch("/:id", requireAdmin, async (c) => {
   if (photoNote) ch.push({ f: "photo", a: null, b: photoNote });
   if (ch.length) void logActivity(c, "author.edit", { type: "author", id, label: old.name }, changeDetail(ch));
   return c.json({ ok: true });
+});
+
+/** Merge this author into another: the books show the other spelling, details only fill what the other page lacks, and the old spelling is remembered. */
+authors.post("/:id/merge", requireAdmin, async (c) => {
+  const from = c.req.param("id");
+  const b = await c.req.json<any>().catch(() => ({}));
+  const into = String(b.into ?? "");
+  if (!into || into === from) return c.json({ error: "Choose another author to merge into" }, 400);
+  const a = await c.env.DB.prepare("SELECT * FROM authors WHERE id = ?").bind(from).first<any>();
+  const t = await c.env.DB.prepare("SELECT * FROM authors WHERE id = ?").bind(into).first<any>();
+  if (!a || !t) return c.json({ error: "Not found" }, 404);
+  const { results } = await c.env.DB.prepare(
+    "SELECT id, authors FROM books WHERE json_valid(authors) AND EXISTS (SELECT 1 FROM json_each(books.authors) j WHERE trim(j.value) = ? COLLATE NOCASE)",
+  ).bind(a.name).all<{ id: string; authors: string }>();
+  const when = now();
+  const stmts: D1PreparedStatement[] = [];
+  for (const r of results) {
+    const seen = new Set<string>();
+    const list = (JSON.parse(r.authors) as string[]).map((n) => (ci(n) === ci(a.name) ? t.name : n)).filter((n) => !seen.has(ci(n)) && !!seen.add(ci(n)));
+    stmts.push(c.env.DB.prepare("UPDATE books SET authors = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(list), when, r.id));
+  }
+  const takePhoto = !t.photo_key && !!a.photo_key;
+  stmts.push(
+    c.env.DB.prepare("UPDATE author_aliases SET author_id = ? WHERE author_id = ?").bind(into, from),
+    c.env.DB.prepare("INSERT OR REPLACE INTO author_aliases (name, author_id) VALUES (?,?)").bind(a.name, into),
+    c.env.DB.prepare(
+      `UPDATE authors SET bio = COALESCE(NULLIF(bio, ''), ?), born = COALESCE(born, ?), died = COALESCE(died, ?), website = COALESCE(website, ?),
+         source = CASE WHEN (bio IS NULL OR bio = '') AND ? IS NOT NULL THEN ? ELSE source END, source_url = CASE WHEN (bio IS NULL OR bio = '') AND ? IS NOT NULL THEN ? ELSE source_url END,
+         photo_key = COALESCE(photo_key, ?), photo_v = photo_v + ?, updated_at = ? WHERE id = ?`,
+    ).bind(a.bio, a.born, a.died, a.website, a.bio, a.source, a.bio, a.source_url, a.photo_key, takePhoto ? 1 : 0, when, into),
+    c.env.DB.prepare("DELETE FROM authors WHERE id = ?").bind(from), // last, so a failed attempt can simply be repeated
+  );
+  for (let i = 0; i < stmts.length; i += 100) await c.env.DB.batch(stmts.slice(i, i + 100));
+  if (a.photo_key && !takePhoto) c.executionCtx.waitUntil(c.env.BUCKET.delete(a.photo_key).catch(() => {}));
+  void logActivity(c, "author.merge", { type: "author", id: into, label: t.name }, `merged “${a.name}” into it (${results.length} book${results.length === 1 ? "" : "s"})`);
+  return c.json({ ok: true, books: results.length });
 });

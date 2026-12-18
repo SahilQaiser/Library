@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -31,6 +31,17 @@ export default function Author() {
   const booksQ = useQuery({
     queryKey: ["books", "author", a?.name], enabled: !!a,
     queryFn: () => api<{ books: Book[] }>(`/api/books?author=${encodeURIComponent(a!.name)}&sort=title&limit=500`),
+  });
+  const nav = useNavigate();
+  const [merging, setMerging] = useState(false);
+  const [into, setInto] = useState("");
+  const others = useQuery({ queryKey: ["authors"], queryFn: () => api<{ authors: { id: string; name: string; books: number }[] }>("/api/authors"), enabled: admin && merging });
+  const target = others.data?.authors.find((x) => x.id !== id && x.name.toLowerCase() === into.trim().toLowerCase());
+  const merge = useMutation({
+    mutationFn: (to: string) => api<{ books: number }>(`/api/authors/${id}/merge`, { method: "POST", json: { into: to } }),
+    onMutate: () => { setError(""); },
+    onSuccess: (_r, to) => { for (const k of ["author", "authors", "books", "book", "activity"]) qc.invalidateQueries({ queryKey: [k] }); nav(`/author/${to}`); },
+    onError: (e: Error) => { setError(e.message); focusSoon("author-merge-err"); },
   });
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ bio: "", born: "", died: "", website: "" });
@@ -92,10 +103,28 @@ export default function Author() {
               {a.source && (a.sourceUrl ? <a href={a.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-muted hover:underline">Source: {a.source} ↗</a> : <span className="text-muted">Source: {a.source}</span>)}
             </p>
           )}
-          {admin && !editing && <button className="btn-ghost tap mt-4" onClick={open}>Edit details</button>}
+          {admin && !editing && <div className="mt-4 flex flex-wrap gap-2"><button className="btn-ghost tap" onClick={open}>Edit details</button><button className="btn-ghost tap" aria-expanded={merging} onClick={() => { setMerging((m) => !m); setInto(""); setError(""); focusSoon("author-merge-into"); }}>Merge into another author…</button></div>}
         </div>
       </header>
       <p role="status" className="text-sm text-muted empty:hidden">{msg}</p>
+
+      {admin && merging && !editing && (
+        <form className="card space-y-3 p-4 sm:p-5" aria-labelledby="author-merge-h" onSubmit={(e) => {
+          e.preventDefault();
+          if (!target) { setError("Choose a name from the list."); focusSoon("author-merge-err"); return; }
+          confirmThen(`Merge “${a.name}” into “${target.name}”?\n\nThe ${a.books} ${a.books === 1 ? "book" : "books"} by “${a.name}” will show “${target.name}” as the author, and this page goes away. Details here only fill in what “${target.name}” is missing.\n\nIf “${a.name}” is typed on a book again, it will be changed to “${target.name}”.`, () => merge.mutate(target.id), { confirmLabel: "Merge", danger: true });
+        }}>
+          <h2 id="author-merge-h" className="font-serif text-lg font-bold">Merge into another author</h2>
+          <p className="text-sm text-muted">Use this when the same person is spelled two ways. Pick the spelling you want to keep.</p>
+          <div>
+            <label htmlFor="author-merge-into" className="block text-sm font-medium">Keep this author</label>
+            <input id="author-merge-into" list="author-merge-list" className="input mt-1 w-full" autoComplete="off" placeholder="Start typing a name" value={into} onChange={(e) => setInto(e.target.value)} />
+            <datalist id="author-merge-list">{(others.data?.authors ?? []).filter((x) => x.id !== id).map((x) => <option key={x.id} value={x.name} />)}</datalist>
+          </div>
+          <p id="author-merge-err" tabIndex={-1} role="alert" className="text-sm text-red-700 empty:hidden dark:text-red-400">{error}</p>
+          <div className="flex gap-3"><button className="btn tap" disabled={merge.isPending}>{merge.isPending ? "Merging…" : "Merge"}</button><button type="button" className="btn-ghost tap" onClick={() => setMerging(false)}>Cancel</button></div>
+        </form>
+      )}
 
       {admin && editing && (
         <form className="card space-y-4 p-4 sm:p-5" aria-labelledby="author-edit-h" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
