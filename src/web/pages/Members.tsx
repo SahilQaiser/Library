@@ -15,7 +15,8 @@ interface M {
 type FbStatus = "new" | "planned" | "done" | "archived";
 interface Fb { id: string; question: string; answer: string; at: number; who: string; status: FbStatus; note: string | null }
 const FB_LABEL: Record<FbStatus, string> = { new: "New", planned: "Planned", done: "Done", archived: "Archived" };
-interface Data { members: M[]; feedback: Fb[] }
+interface Week { start: string; seconds: number; readers: number; finished: number; joined: number }
+interface Data { members: M[]; feedback: Fb[]; trend: Week[] }
 
 const hours = (s: number) => (s <= 0 ? "0" : s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : `${(s / 3600).toFixed(s >= 36000 ? 0 : 1)} h`);
 const who = (m: M) => m.name || m.email;
@@ -37,6 +38,27 @@ function stage(m: M): { label: string; tone: "good" | "warn" | "plain" } {
   if (m.finished > 0 && within(m, WEEK)) return { label: "Reading regularly", tone: "good" };
   if (m.finished > 0) return { label: "Has finished a book", tone: "plain" };
   return { label: "Getting started", tone: "plain" };
+}
+
+/** One measure, week by week: twelve bars, the latest on the right, with the same numbers as text underneath for screen readers. */
+function Trend({ title, weeks, pick, show, note }: { title: string; weeks: Week[]; pick: (w: Week) => number; show: (n: number) => string; note?: string }) {
+  const vals = weeks.map(pick);
+  const max = Math.max(...vals, 1);
+  const cur = vals[vals.length - 1] ?? 0, prev = vals[vals.length - 2] ?? 0;
+  const dayName = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  const change = cur === prev ? "same as the week before" : `${cur > prev ? "up" : "down"} from ${show(prev)} the week before`;
+  return (
+    <li className="card p-4">
+      <div className="flex items-baseline justify-between gap-3"><h3 className="text-sm font-bold">{title}</h3><span className="text-xs text-muted">last 12 weeks</span></div>
+      <p className="mt-1"><strong className="font-serif text-2xl tabular-nums">{show(cur)}</strong> <span className="text-sm text-muted">this week, {change}</span></p>
+      <div className="mt-3 flex h-16 items-end gap-1" aria-hidden>
+        {vals.map((v, i) => <div key={i} className="flex h-full min-w-0 flex-1 items-end" title={`Week from ${dayName(weeks[i]!.start)}: ${show(v)}`}><div className={`w-full rounded-t-[2px] ${i === vals.length - 1 ? "bg-accent" : "bg-accent/55"}`} style={{ height: `${v ? Math.max(5, (v / max) * 100) : 0}%` }} /></div>)}
+      </div>
+      <div aria-hidden className="mt-1 flex justify-between text-xs text-muted"><span>{dayName(weeks[0]?.start ?? "")}</span><span>now</span></div>
+      {note && <p className="mt-1 text-xs text-muted">{note}</p>}
+      <ul className="sr-only">{weeks.map((w, i) => <li key={w.start}>Week from {dayName(w.start)}: {show(vals[i]!)}</li>)}</ul>
+    </li>
+  );
 }
 
 /** The answers members sent: sort them, add a private note, archive or delete. */
@@ -151,6 +173,19 @@ export default function Members() {
             {tile("Active this month", String(live.filter((m) => within(m, MONTH)).length), `${pct(live.filter((m) => within(m, MONTH)).length)}% of members`)}
             {tile("Reading this week", String(live.filter((m) => m.seconds7 >= 60).length), `${hours(live.reduce((a, m) => a + m.seconds7, 0))} in total`)}
           </div>
+
+          {d.trend.length > 0 && (
+            <section aria-labelledby="trend-h">
+              <h2 id="trend-h" className="border-b border-line pb-2 font-serif text-lg font-bold">Week by week</h2>
+              <p className="mt-2 text-sm text-muted">Group totals for each of the last twelve weeks (a week is seven days ending today). With a small group, one person being away for a week moves these a lot, so look at the direction over several weeks, not one bar.</p>
+              <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+                <Trend title="Members reading" weeks={d.trend} pick={(w) => w.readers} show={String} note="People who read for at least a minute that week." />
+                <Trend title="Time read" weeks={d.trend} pick={(w) => w.seconds} show={hours} />
+                <Trend title="Books finished" weeks={d.trend} pick={(w) => w.finished} show={String} />
+                <Trend title="New members" weeks={d.trend} pick={(w) => w.joined} show={String} />
+              </ul>
+            </section>
+          )}
 
           <section aria-labelledby="funnel-h">
             <h2 id="funnel-h" className="border-b border-line pb-2 font-serif text-lg font-bold">From joining to reading regularly</h2>

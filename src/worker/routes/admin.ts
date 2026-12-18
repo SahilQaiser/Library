@@ -264,9 +264,27 @@ admin.get("/members", async (c) => {
     counts("SELECT user_id, COUNT(*) AS n FROM smart_collections GROUP BY user_id"),
     c.env.DB.prepare("SELECT f.id, f.question, f.answer, f.created_at, f.status, f.admin_note, u.name, u.email FROM member_feedback f JOIN users u ON u.id = f.user_id ORDER BY f.created_at DESC LIMIT 300").all<any>().catch(() => ({ results: [] as any[] })), // before the migration exists
   ]);
+  // the last 12 weeks, newest last: each week is 7 days ending today minus 7 x its distance back. Group totals only.
+  const WEEKS = 12, DAY = 86400_000, today = new Date(); today.setUTCHours(0, 0, 0, 0);
+  const weekStart = (i: number) => new Date(today.getTime() - ((i + 1) * 7 - 1) * DAY); // i = 0 is the latest week
+  const firstDay = weekStart(WEEKS - 1).toISOString().slice(0, 10);
+  const startSec = Math.floor(weekStart(WEEKS - 1).getTime() / 1000);
+  const [daily, finishedRows] = await Promise.all([
+    c.env.DB.prepare("SELECT user_id, day, SUM(seconds) AS s FROM reading_time WHERE day >= ? GROUP BY user_id, day").bind(firstDay).all<{ user_id: string; day: string; s: number }>(),
+    c.env.DB.prepare("SELECT updated_at FROM progress WHERE percent >= 0.98 AND locator != '' AND updated_at >= ?").bind(startSec).all<{ updated_at: number }>(),
+  ]);
+  const weekOfDay = (d: string) => { const n = Math.floor((today.getTime() - new Date(`${d}T00:00:00Z`).getTime()) / DAY); return n < 0 ? -1 : Math.floor(n / 7); }; // 0 = latest week
+  const weekOfSec = (t: number) => { const n = Math.floor((today.getTime() + DAY - t * 1000) / DAY); return n < 0 ? -1 : Math.floor(n / 7); };
+  const weeks = Array.from({ length: WEEKS }, (_, i) => ({ start: weekStart(i).toISOString().slice(0, 10), seconds: 0, readers: 0, finished: 0, joined: 0, who: new Map<string, number>() }));
+  for (const r of daily.results) { const w = weekOfDay(r.day); if (w >= 0 && w < WEEKS) { weeks[w]!.seconds += r.s; weeks[w]!.who.set(r.user_id, (weeks[w]!.who.get(r.user_id) ?? 0) + r.s); } }
+  for (const r of finishedRows.results) { const w = weekOfSec(r.updated_at); if (w >= 0 && w < WEEKS) weeks[w]!.finished++; }
+  for (const u of users.results as any[]) { const w = weekOfSec(u.created_at); if (w >= 0 && w < WEEKS) weeks[w]!.joined++; }
+  const trend = weeks.map((w) => ({ start: w.start, seconds: w.seconds, readers: [...w.who.values()].filter((s) => s >= 60).length, finished: w.finished, joined: w.joined })).reverse(); // oldest first
+
   const by = <T extends { user_id: string }>(rows: T[]) => new Map(rows.map((r) => [r.user_id, r]));
   const T = by(time.results), S = by(started.results), N = by(sess.results), H = by(high.results);
   return c.json({
+    trend,
     members: users.results.map((u: any) => {
       const tm = T.get(u.id), st = S.get(u.id), se = N.get(u.id), hi = H.get(u.id);
       const last = Math.max(se?.last ?? 0, st?.last ?? 0) || null;
