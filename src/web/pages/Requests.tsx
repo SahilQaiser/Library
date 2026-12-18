@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
-interface Req { id: string; title: string; author: string | null; note: string | null; status: "open" | "added" | "declined"; adminNote: string | null; createdAt: number; requester?: string; bookId: string | null; bookTitle: string | null }
+interface Req { id: string; title: string; author: string | null; note: string | null; status: "open" | "added" | "declined"; adminNote: string | null; createdAt: number; requester?: string; bookId: string | null; bookTitle: string | null; matches?: { id: string; title: string; authors: string[] }[] }
 
 const badge: Record<Req["status"], string> = {
   open: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
@@ -38,6 +38,11 @@ export default function Requests() {
   const [reason, setReason] = useState("");
   const [filter, setFilter] = useState<"open" | Req["status"] | "all">("open");
   const [search, setSearch] = useState("");
+  const [formOpen, setFormOpen] = useState(!isAdmin || !!params.get("title")); // an admin mostly answers; asking for a book is one click away
+  const [order, setOrder] = useState<"most" | "oldest" | "newest">("most");
+  const [sel, setSel] = useState<Set<string>>(new Set()); // admin: ticked cards (by their first request)
+  const [bulkDeclining, setBulkDeclining] = useState(false);
+  const [bulkReason, setBulkReason] = useState("");
 
   // Opening this page counts as having seen the answers (Home mentions answers you haven't seen yet).
   useEffect(() => { try { localStorage.setItem("requests.seen", String(Math.floor(Date.now() / 1000))); } catch { /* private mode */ } }, []);
@@ -65,7 +70,7 @@ export default function Requests() {
     mutationFn: async (v: { ids: string[]; status?: Req["status"]; adminNote?: string; bookId?: string; title?: string; author?: string; note?: string; done: string }) => {
       for (const id of v.ids) await api(`/api/requests/${id}`, { method: "PATCH", json: { status: v.status, adminNote: v.adminNote, bookId: v.bookId, title: v.title, author: v.author, note: v.note } });
     },
-    onMutate: start, onSuccess: (_r, v) => { setPicking(null); setEditing(null); setDeclining(null); say(v.done); }, onError: oops,
+    onMutate: start, onSuccess: (_r, v) => { setPicking(null); setEditing(null); setDeclining(null); setSel(new Set()); setBulkDeclining(false); say(v.done); }, onError: oops,
   });
   // for the admin's "which book is it?" list
   const pickTerm = picking ? rows0(list.data?.requests, picking)?.title ?? "" : "";
@@ -86,17 +91,25 @@ export default function Requests() {
   const groups: Req[][] = [];
   if (adminView) { const at = new Map<string, Req[]>(); for (const r of shown) { const k = keyOf(r); const g = at.get(k); if (g) g.push(r); else { const n = [r]; at.set(k, n); groups.push(n); } } }
   else for (const r of shown) groups.push([r]);
+  const firstAt = (g: Req[]) => Math.min(...g.map((x) => x.createdAt));
+  const lastAt = (g: Req[]) => Math.max(...g.map((x) => x.createdAt));
+  if (adminView) groups.sort((a, b) => order === "most" ? b.length - a.length || firstAt(a) - firstAt(b) : order === "oldest" ? firstAt(a) - firstAt(b) : lastAt(b) - lastAt(a));
+  const chosen = groups.filter((g) => sel.has(g[0]!.id));
+  const chosenIds = chosen.flatMap((g) => g.map((x) => x.id));
+  const people = chosenIds.length;
+  const toggleSel = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   return (
     <div className="mx-auto max-w-3xl space-y-8">
       <div>
-        <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Request a book</h1>
-        <p className="mt-1 max-w-prose text-sm text-muted">Can’t find your favorite book? Tell us what you’re looking for and the library admins will try to add it.</p>
+        <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">{isAdmin ? "Book requests" : "Request a book"}</h1>
+        <p className="mt-1 max-w-prose text-sm text-muted">{isAdmin ? "What members have asked for, and your answers. Requests for the same book are grouped together." : "Can’t find your favorite book? Tell us what you’re looking for and the library admins will try to add it."}</p>
+        {isAdmin && !formOpen && <button className="btn-ghost tap mt-2" aria-expanded={false} onClick={() => { setFormOpen(true); focusSoon("req-title"); }}>Ask for a book myself</button>}
       </div>
 
-      <form onSubmit={submit} className="card space-y-3 p-5">
+      {formOpen && <form onSubmit={submit} className="card space-y-3 p-5">
         <label className="block text-sm"><span className="text-muted">Title</span>
-          <input className="input mt-1" value={title} maxLength={200} required onChange={(e) => { setTitle(e.target.value); setSent(false); }} /></label>
+          <input id="req-title" className="input mt-1" value={title} maxLength={200} required onChange={(e) => { setTitle(e.target.value); setSent(false); }} /></label>
         <div role="status" className={found.length ? "rounded-md border border-accent/40 bg-accent/10 p-3 text-sm" : "sr-only"}>
           {found.length > 0 && (
             <>
@@ -117,8 +130,9 @@ export default function Requests() {
           <button className="btn" disabled={create.isPending || !title.trim()}>{create.isPending ? "Sending…" : "Send request"}</button>
           <span role="status" className={sent ? "text-sm text-green-700 dark:text-green-400" : "sr-only"}>{sent ? "Request sent. Thank you!" : ""}</span>
           {create.isError && <span role="alert" className="text-sm text-red-700 dark:text-red-400">{(create.error as Error).message}</span>}
+          {isAdmin && <button type="button" className="btn-ghost ml-auto" onClick={() => setFormOpen(false)}>Hide</button>}
         </div>
-      </form>
+      </form>}
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -140,7 +154,36 @@ export default function Requests() {
               ))}
             </div>
             <input className="input !w-auto min-w-0 flex-1 !py-1.5 text-sm sm:max-w-xs" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search title, author or person" aria-label="Search requests" />
+            <label className="flex items-center gap-2 text-sm text-muted">Order
+              <select className="input !w-auto !py-1.5" value={order} onChange={(e) => setOrder(e.target.value as typeof order)}>
+                <option value="most">Asked by most people</option><option value="oldest">Waiting longest</option><option value="newest">Newest first</option>
+              </select>
+            </label>
             <span role="status" className="text-sm text-muted">{filter !== "all" || q ? `${groups.length} shown` : ""}</span>
+          </div>
+        )}
+        {adminView && groups.length > 1 && (
+          <p className="text-sm"><button className="text-link underline" onClick={() => setSel(chosen.length === groups.length ? new Set() : new Set(groups.map((g) => g[0]!.id)))}>{chosen.length === groups.length ? "Clear selection" : "Select all shown"}</button></p>
+        )}
+        {adminView && chosen.length > 0 && (
+          <div className="sticky top-2 z-10 space-y-2 rounded-lg border border-line bg-surface p-3 text-sm shadow-md" role="group" aria-label="Selected requests">
+            <div className="flex flex-wrap items-center gap-2">
+              <span aria-live="polite" className="font-medium">{chosen.length} {chosen.length === 1 ? "book" : "books"} selected ({people} {people === 1 ? "request" : "requests"})</span>
+              <button className="btn !py-1.5" disabled={busy} onClick={() => confirmThen(`Mark ${chosen.length} ${chosen.length === 1 ? "book" : "books"} as added?\n\n${chosen.slice(0, 8).map((g) => `• ${g[0]!.title}`).join("\n")}${chosen.length > 8 ? `\n…and ${chosen.length - 8} more` : ""}\n\nNo book is linked. To link one, answer each request on its own.`, () => answer.mutate({ ids: chosenIds, status: "added", done: `Marked ${chosen.length} ${chosen.length === 1 ? "book" : "books"} as added.` }), { confirmLabel: "Mark as added" })}>Mark as added</button>
+              <button className="btn-ghost !py-1.5" disabled={busy} aria-expanded={bulkDeclining} onClick={() => { setBulkDeclining((v) => !v); setBulkReason(""); }}>Can’t add…</button>
+              <button className="btn-ghost !py-1.5" disabled={busy} onClick={() => answer.mutate({ ids: chosenIds, status: "open", done: `Reopened ${chosen.length} ${chosen.length === 1 ? "book" : "books"}.` })}>Reopen</button>
+              <button className="btn-ghost !py-1.5" onClick={() => { setSel(new Set()); setBulkDeclining(false); }}>Clear</button>
+            </div>
+            {bulkDeclining && (
+              <div className="space-y-2 rounded-md border border-line bg-sunken/50 p-3">
+                <p className="font-medium">Why can’t they be added? <span className="font-normal text-muted">Everyone who asked will see this.</span></p>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Common reasons">
+                  {REASONS.map((t) => <button key={t} type="button" aria-pressed={bulkReason === t} className={`tap rounded-full border px-3 py-1 text-left text-sm ${bulkReason === t ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`} onClick={() => setBulkReason(t)}>{t}</button>)}
+                </div>
+                <textarea className="input" rows={2} value={bulkReason} maxLength={500} aria-label="Reason shown to the requesters (optional)" placeholder="Or write your own (optional)" onChange={(e) => setBulkReason(e.target.value)} />
+                <button className="btn !py-1.5" disabled={busy} onClick={() => answer.mutate({ ids: chosenIds, status: "declined", adminNote: bulkReason, done: `Marked ${chosen.length} ${chosen.length === 1 ? "book" : "books"} as not available.` })}>Can’t add these {chosen.length}</button>
+              </div>
+            )}
           </div>
         )}
         {list.isLoading ? <RowsSkeleton cover={false} /> : list.isError && !list.data ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">Couldn’t load the requests. Check your connection. <button className="ml-2 underline" onClick={() => void list.refetch()}>Try again</button></p>
@@ -150,13 +193,27 @@ export default function Requests() {
             {groups.map((g) => { const r = g[0]!; const ids = g.map((x) => x.id); const many = g.length > 1; return (
               <li key={r.id} className="space-y-2 p-3 text-sm">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
+                  {adminView && <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-[var(--c-accent)]" checked={sel.has(r.id)} onChange={() => toggleSel(r.id)} aria-label={`Select “${r.title}”${many ? ` (${g.length} people)` : ""}`} />}
+                  <div className="min-w-0 flex-1">
                     <div className="font-medium">{r.title}{r.author ? <span className="font-normal text-muted"> · {r.author}</span> : null}</div>
                     {r.note && <p className="mt-0.5 whitespace-pre-line text-muted">{r.note}</p>}
                     <div className="mt-0.5 text-xs text-muted">{many ? <><strong className="font-medium text-ink">{g.length} people asked for this</strong> · {g.map((x) => x.requester).filter(Boolean).join(", ")} · first on {new Date(Math.min(...g.map((x) => x.createdAt)) * 1000).toLocaleDateString()}</> : <>{r.requester ? `${r.requester} · ` : ""}{new Date(r.createdAt * 1000).toLocaleDateString()}</>}</div>
                   </div>
                   <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${badge[r.status]}`}>{label[r.status]}</span>
                 </div>
+                {adminView && r.status === "open" && picking !== r.id && !!r.matches?.length && (
+                  <div className="rounded-md border border-accent/40 bg-accent/10 p-2">
+                    <p className="font-medium">This may already be in the library:</p>
+                    <ul className="mt-1 space-y-1">
+                      {r.matches.map((m) => (
+                        <li key={m.id} className="flex flex-wrap items-center gap-2">
+                          <Link to={`/book/${m.id}`} dir="auto" className="text-link hover:underline">{m.title}</Link><span className="text-muted">· {m.authors.join(", ") || "Unknown author"}</span>
+                          <button className="btn-ghost !py-1" disabled={busy} aria-label={`Mark “${r.title}” as added and link “${m.title}”`} onClick={() => answer.mutate({ ids, status: "added", bookId: m.id, done: `Marked “${r.title}” as added${many ? ` for ${g.length} people` : ""} and linked “${m.title}”.` })}>It’s this one</button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 {r.status === "added" && r.bookId && <p><Link to={`/book/${r.bookId}`} dir="auto" className="font-medium text-link hover:underline">Open “{r.bookTitle}”</Link></p>}
                 {r.adminNote && <p className="rounded bg-sunken px-2 py-1 text-muted">Admin: {r.adminNote}</p>}
                 {picking === r.id && (
@@ -201,6 +258,7 @@ export default function Requests() {
                 {view === "all" && isAdmin ? (
                   <div className="flex flex-wrap items-center gap-2 [&>button]:min-h-10 [&>button]:rounded-md [&>button]:border [&>button]:border-line [&>button]:px-3 [&>button]:text-sm">
                     {r.status === "open" && <Link to={`/upload?request=${ids.join(",")}`} className="inline-flex min-h-10 items-center rounded-md border border-line px-3 text-sm text-link hover:underline" aria-label={`Add the book “${r.title}”${many ? ` for all ${g.length} people` : ""}: upload it`}>Add this book</Link>}
+                    {!many && <button className="text-link hover:underline" disabled={busy} aria-label={`Edit the wording of “${r.title}”`} aria-expanded={editing === r.id} onClick={() => { setDraft({ title: r.title, author: r.author ?? "", note: r.note ?? "" }); setEditing(editing === r.id ? null : r.id); }}>Edit wording</button>}
                     {r.status !== "added" && <button className="text-link hover:underline" disabled={busy} aria-label={`Mark “${r.title}” as added`} aria-expanded={picking === r.id} onClick={() => { setPickBook(""); setPicking(picking === r.id ? null : r.id); }}>Mark as added…</button>}
                     {r.status !== "declined" && <button className="text-link hover:underline" disabled={busy} aria-label={`Decline “${r.title}”`} aria-expanded={declining === r.id} onClick={() => { setReason(r.adminNote ?? ""); setDeclining(declining === r.id ? null : r.id); }}>Can’t add…</button>}
                     {r.status !== "open" && <button className="text-muted hover:underline" disabled={busy} aria-label={`Reopen “${r.title}”`} onClick={() => answer.mutate({ ids, status: "open", done: `Reopened “${r.title}”${many ? ` for ${g.length} people` : ""}.` })}>Reopen{many ? ` all ${g.length}` : ""}</button>}

@@ -3,7 +3,7 @@ import type { AppEnv } from "../env";
 import { now } from "../auth/session";
 import { requireReady } from "../auth/middleware";
 import { canSeeBook } from "../access";
-import { labelOf, logActivity } from "../activity";
+import { changeDetail, labelOf, logActivity, type Change } from "../activity";
 
 // Book requests: members ask, admins answer. A member only ever sees their own.
 export const requests = new Hono<AppEnv>();
@@ -37,6 +37,13 @@ requests.get("/", async (c) => {
   for (const r of results as any[]) {
     const linked = r.book_id && r.book_status === "ready" && (me.role === "admin" || (await canSeeBook(c.env.DB, me, r.book_id))) ? { id: r.book_id as string, title: r.book_title as string } : null;
     out.push(shape(r, all, linked));
+  }
+  // for an admin's queue: books already in the library whose title contains the requested one (a hint that it may be answered already)
+  if (all) {
+    const titles = [...new Set(out.filter((r) => r.status === "open").map((r) => r.title.trim().toLowerCase()))].filter((t) => t.length >= 4).slice(0, 60);
+    const found = titles.length ? await c.env.DB.batch(titles.map((t) => c.env.DB.prepare("SELECT id, title, authors FROM books WHERE status = 'ready' AND title LIKE ? ESCAPE '\\' ORDER BY added_at DESC LIMIT 2").bind(`%${t.replace(/[\\%_]/g, (m: string) => "\\" + m)}%`))) : [];
+    const byTitle = new Map(titles.map((t, i) => [t, (found[i]?.results ?? []).map((b: any) => ({ id: b.id as string, title: b.title as string, authors: JSON.parse(b.authors || "[]") as string[] }))]));
+    for (const r of out) if (r.status === "open") (r as any).matches = byTitle.get(r.title.trim().toLowerCase()) ?? [];
   }
   return c.json({ requests: out });
 });
@@ -93,7 +100,7 @@ requests.patch("/:id", async (c) => {
   const me = c.get("user");
   const admin = me.role === "admin";
   const id = c.req.param("id");
-  const row = await c.env.DB.prepare("SELECT user_id, status FROM book_requests WHERE id = ?").bind(id).first<{ user_id: string; status: string }>();
+  const row = await c.env.DB.prepare("SELECT user_id, status, title, author, note FROM book_requests WHERE id = ?").bind(id).first<{ user_id: string; status: string; title: string; author: string | null; note: string | null }>();
   if (!row || (!admin && row.user_id !== me.id)) return c.json({ error: "Not found" }, 404);
   const b = await c.req.json<any>().catch(() => ({}));
   const sets: string[] = [];
@@ -122,7 +129,13 @@ requests.patch("/:id", async (c) => {
   sets.push("updated_at = ?"); vals.push(now());
   const res = await c.env.DB.prepare(`UPDATE book_requests SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
   if (!res.meta.changes) return c.json({ error: "Not found" }, 404);
-  if (admin) void logActivity(c, "request.update", { type: "request", id, label: await labelOf(c, "book_requests", id) }, b.status ?? (b.bookId ? "linked a book" : "note"));
+  if (admin) {
+    const reworded: Change[] = [];
+    if (b.title !== undefined && clip(b.title, 200) !== row.title) reworded.push({ f: "title", a: row.title, b: clip(b.title, 200) });
+    if (b.author !== undefined && clip(b.author, 200) !== row.author) reworded.push({ f: "author", a: row.author, b: clip(b.author, 200) });
+    if (b.note !== undefined && clip(b.note, 1000) !== row.note) reworded.push({ f: "note", a: row.note, b: clip(b.note, 1000) });
+    void logActivity(c, "request.update", { type: "request", id, label: await labelOf(c, "book_requests", id) }, reworded.length ? changeDetail(reworded) : b.status ?? (b.bookId ? "linked a book" : "note"));
+  }
   return c.json({ ok: true });
 });
 
