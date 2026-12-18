@@ -4,6 +4,7 @@ import { now } from "../auth/session";
 import { requireAdmin, requireReady } from "../auth/middleware";
 import { canSeeSql } from "../access";
 import { changeDetail, labelOf, logActivity } from "../activity";
+import { languageKey, languageLabel } from "../lang";
 
 // Categories are admin-managed. Counts only include books the viewer may see, so a restricted book
 // never reveals itself (even by number) through a category.
@@ -25,6 +26,29 @@ categories.get("/", async (c) => {
     `SELECT COUNT(*) AS n FROM books b WHERE b.status = 'ready' AND ${acc.sql} AND NOT EXISTS (SELECT 1 FROM book_categories bc WHERE bc.book_id = b.id)`,
   ).bind(...acc.args).first<{ n: number }>();
   return c.json({ categories: results, uncategorized: un?.n ?? 0 });
+});
+
+/** A look inside one category: its newest books and which languages they are in (only books the viewer may see). */
+categories.get("/:id/peek", async (c) => {
+  const acc = canSeeSql(c.get("user"), "b");
+  const { results } = await c.env.DB.prepare(
+    `SELECT b.id, b.title, b.authors, b.language, b.cover_v, CASE WHEN b.cover_key IS NULL THEN 0 ELSE 1 END AS has_cover
+       FROM book_categories bc JOIN books b ON b.id = bc.book_id AND b.status = 'ready' AND ${acc.sql}
+      WHERE bc.category_id = ? ORDER BY b.added_at DESC LIMIT 500`,
+  ).bind(...acc.args, c.req.param("id")).all<any>();
+  const langs = new Map<string, { label: string; count: number }>();
+  let unset = 0;
+  for (const r of results) {
+    const key = languageKey(r.language);
+    if (!key) { unset++; continue; }
+    const cur = langs.get(key);
+    if (cur) cur.count++; else langs.set(key, { label: languageLabel(key, r.language ?? undefined), count: 1 });
+  }
+  return c.json({
+    total: results.length, unset,
+    languages: [...langs.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
+    books: results.slice(0, 6).map((r) => ({ id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[], hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0) })),
+  });
 });
 
 categories.post("/", requireAdmin, async (c) => {

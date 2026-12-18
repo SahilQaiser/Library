@@ -1,13 +1,41 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { confirmThen, askPrompt } from "../lib/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Category } from "../lib/api";
 import { RowsSkeleton } from "../components/Skeleton";
+import Cover from "../components/Cover";
 
 const focusSoon = (id: string) => window.setTimeout(() => document.getElementById(id)?.focus(), 50);
 const MANY = 8; // from this many categories on, the list gets a filter box
 const books = (n: number) => `${n.toLocaleString()} book${n === 1 ? "" : "s"}`;
+
+type Peek = { total: number; unset: number; languages: { label: string; count: number }[]; books: { id: string; title: string; authors: string[]; hasCover: boolean; coverV: number }[] };
+/** Names that probably mean the same category: the same letters once punctuation, "&" and a plural ending are ignored. */
+const stem = (n: string) => n.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/&/g, "and").replace(/[^\p{L}\p{N}]/gu, "").replace(/ies$/, "y").replace(/s$/, "");
+const SHOW = [["all", "All"], ["empty", "Empty"], ["one", "1 book"], ["few", "2–3 books"]] as const;
+const inShow = (s: string, n: number) => s === "all" || (s === "empty" && n === 0) || (s === "one" && n === 1) || (s === "few" && n >= 2 && n <= 3);
+
+function Inside({ id, name }: { id: string; name: string }) {
+  const p = useQuery({ queryKey: ["categories", "peek", id], queryFn: () => api<Peek>(`/api/categories/${id}/peek`) });
+  if (p.isLoading) return <p className="mt-1 rounded-md bg-sunken p-2 text-muted" role="status">Looking inside…</p>;
+  if (p.isError || !p.data) return <p role="alert" className="mt-1 rounded-md bg-sunken p-2 text-red-700 dark:text-red-400">Couldn’t look inside. <button className="underline" onClick={() => void p.refetch()}>Try again</button></p>;
+  const d = p.data;
+  if (!d.total) return <p className="mt-1 rounded-md bg-sunken p-2 text-muted">No books in “{name}”.</p>;
+  return (
+    <div className="mt-1 space-y-2 rounded-md bg-sunken p-2">
+      <p className="text-muted">{d.languages.length ? d.languages.map((l) => `${l.label} ${l.count}`).join(" · ") : "No language set on these books."}{d.unset && d.languages.length ? ` · no language ${d.unset}` : ""}</p>
+      <ul className="flex flex-wrap gap-3" aria-label={`Newest books in ${name}`}>
+        {d.books.map((b) => (
+          <li key={b.id} className="w-16 sm:w-20">
+            <Link to={`/book/${b.id}`} className="block" title={`${b.title}${b.authors.length ? ` by ${b.authors.join(", ")}` : ""}`}><Cover book={b} /><span dir="auto" className="mt-1 line-clamp-2 text-xs leading-tight text-link hover:underline">{b.title}</span></Link>
+          </li>
+        ))}
+      </ul>
+      {d.total > d.books.length && <p className="text-xs text-muted">The newest {d.books.length} of {d.total}. <Link to={`/books?category=${encodeURIComponent(id)}`} className="text-link hover:underline">See all {d.total}</Link></p>}
+    </div>
+  );
+}
 
 export default function Categories() {
   const qc = useQueryClient();
@@ -17,6 +45,9 @@ export default function Categories() {
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<"name" | "most" | "fewest">("name");
+  const [open, setOpen] = useState<string | null>(null); // the category being looked inside
+  const [show, setShow] = useState<(typeof SHOW)[number][0]>("all");
+  const [notDupes, setNotDupes] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("cats-not-dupes") || "[]"); } catch { return []; } });
   const [merging, setMerging] = useState<string | null>(null); // the category whose "merge into" row is open
   const [target, setTarget] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -59,14 +90,24 @@ export default function Categories() {
   const submit = (e: FormEvent) => { e.preventDefault(); if (name.trim()) add.mutate(name); };
   const all = q.data?.categories ?? [];
   const empty = all.filter((c) => (c.count ?? 0) === 0);
+  const similar = useMemo(() => {
+    const g = new Map<string, Category[]>();
+    for (const c of all) { const k = stem(c.name); if (k) (g.get(k) ?? g.set(k, []).get(k)!).push(c); }
+    return [...g.values()].filter((x) => x.length > 1).map((x) => x.sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || a.name.localeCompare(b.name))).filter((x) => !notDupes.includes(x.map((c) => c.id).sort().join("+")));
+  }, [all, notDupes]);
+  const notThese = (g: Category[]) => { const next = [...notDupes, g.map((c) => c.id).sort().join("+")]; setNotDupes(next); try { localStorage.setItem("cats-not-dupes", JSON.stringify(next)); } catch { /* private mode */ } };
+  const top = [...all].sort((a, b) => (b.count ?? 0) - (a.count ?? 0)).filter((c) => (c.count ?? 0) > 0).slice(0, 6);
+  const topMax = Math.max(1, ...top.map((c) => c.count ?? 0));
+  const shownCount = (s: string) => all.filter((c) => inShow(s, c.count ?? 0)).length;
   const list = all
+    .filter((c) => inShow(show, c.count ?? 0))
     .filter((c) => !filter.trim() || c.name.toLowerCase().includes(filter.trim().toLowerCase()))
     .sort((a, b) => sort === "most" ? (b.count ?? 0) - (a.count ?? 0) || a.name.localeCompare(b.name) : sort === "fewest" ? (a.count ?? 0) - (b.count ?? 0) || a.name.localeCompare(b.name) : a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   const busy = add.isPending || rename.isPending || del.isPending || merge.isPending || clearEmpty.isPending;
   const none = q.data?.uncategorized ?? 0;
 
   return (
-    <div className="mx-auto max-w-xl space-y-6">
+    <div className="mx-auto max-w-2xl space-y-6">
       <h1 className="font-serif text-2xl font-bold sm:text-xl sm:font-semibold">Categories</h1>
       <p className="text-sm text-muted">Only admins create categories. Admins and each book’s uploader can assign them to a book (on the book’s page, or while uploading).</p>
       <form className="space-y-1" onSubmit={submit}>
@@ -106,6 +147,50 @@ export default function Categories() {
           )}
         </div>
       )}
+      {q.data && similar.length > 0 && (
+        <section className="space-y-2 rounded-lg border border-line bg-surface p-3 text-sm" aria-labelledby="sim-h">
+          <h2 id="sim-h" className="font-semibold">Possibly the same category</h2>
+          <p className="text-muted">These names are very alike (capital letters, dashes or a plural ending apart). Merging moves the books into the one you keep. Names that mean the same thing in different words, like “Sci-Fi” and “Science Fiction”, aren’t caught here; use Merge on the list for those.</p>
+          <ul className="space-y-2">
+            {similar.map((g) => (
+              <li key={g.map((c) => c.id).join("+")} className="rounded-md border border-line p-2">
+                <p>{g.map((c, i) => <span key={c.id}>{i > 0 && " · "}<strong>{c.name}</strong> <span className="text-muted">({c.count ?? 0})</span></span>)}</p>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {g.slice(1).map((o) => (
+                    <button key={o.id} className="btn-ghost !py-1" disabled={busy} onClick={() => confirmThen(`Merge “${o.name}” into “${g[0]!.name}”?\n\nEvery book in “${o.name}” (${books(o.count ?? 0)}) is put in “${g[0]!.name}”, and “${o.name}” is deleted. This can’t be undone.`, () => merge.mutate({ id: o.id, into: g[0]!.id, from: o.name, to: g[0]!.name }), { confirmLabel: "Merge", danger: true })}>Merge “{o.name}” into “{g[0]!.name}”</button>
+                  ))}
+                  <button className="tap text-xs text-muted underline" onClick={() => notThese(g)}>These are different</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {q.data && all.length >= 3 && (
+        <section aria-labelledby="shape-h" className="rounded-lg border border-line bg-surface p-3 text-sm">
+          <h2 id="shape-h" className="font-semibold">Where the books are</h2>
+          {top.length === 0 ? <p className="mt-1 text-muted">No book is in a category yet.</p> : (
+            <ul className="mt-2 space-y-1.5">
+              {top.map((c) => (
+                <li key={c.id} className="flex items-center gap-3">
+                  <span className="w-32 shrink-0 truncate sm:w-44" title={c.name}>{c.name}</span>
+                  <span aria-hidden className="h-2 flex-1 overflow-hidden rounded bg-line"><span className="block h-2 bg-accent" style={{ width: `${Math.max(3, Math.round(((c.count ?? 0) / topMax) * 100))}%` }} /></span>
+                  <span className="w-10 shrink-0 text-right tabular-nums text-muted">{c.count}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-muted">{shownCount("empty")} empty · {shownCount("one")} with one book · {shownCount("few")} with two or three{none > 0 ? ` · ${books(none)} in no category` : ""}.</p>
+        </section>
+      )}
+      {q.data && all.length >= 3 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-sm" role="group" aria-label="Show categories with">
+          <span className="mr-1 text-muted">Show</span>
+          {SHOW.filter(([v]) => v === "all" || v === show || shownCount(v) > 0).map(([v, text]) => (
+            <button key={v} aria-pressed={show === v} onClick={() => setShow(v)} className={`tap rounded-full border px-3 py-1 ${show === v ? "border-accent bg-accent text-on-accent" : "border-line bg-surface hover:bg-sunken"}`}>{text}{v !== "all" ? ` (${shownCount(v)})` : ""}</button>
+          ))}
+        </div>
+      )}
       {q.data && (
         <ul className="divide-y divide-line rounded-lg border border-line bg-surface" aria-label="Categories">
           {list.map((c) => (
@@ -119,6 +204,7 @@ export default function Categories() {
                   {c.count === 1 && <span className="ml-1 text-xs text-muted">only one book</span>}
                 </span>
                 <span className="flex shrink-0 flex-wrap justify-end gap-1">
+                  {(c.count ?? 0) > 0 && <button className="tap rounded px-2 text-link hover:underline" aria-expanded={open === c.id} aria-label={`Look inside ${c.name}`} onClick={() => setOpen(open === c.id ? null : c.id)}>{open === c.id ? "Hide" : "Look inside"}</button>}
                   <button id={`cat-rename-${c.id}`} className="tap rounded px-2 text-link hover:underline" disabled={busy} aria-label={`Rename ${c.name}`}
                     onClick={async () => { const n = await askPrompt(`Rename “${c.name}” to:`, c.name); if (n?.trim() && n.trim() !== c.name) rename.mutate({ id: c.id, from: c.name, name: n }); }}>Rename</button>
                   {all.length > 1 && <button className="tap rounded px-2 text-link hover:underline" disabled={busy} aria-expanded={merging === c.id} aria-label={`Merge ${c.name} into another category`}
@@ -129,6 +215,7 @@ export default function Categories() {
                       () => del.mutate({ id: c.id, name: c.name }), { confirmLabel: "Delete category", danger: true })}>Delete</button>
                 </span>
               </div>
+              {open === c.id && (c.count ?? 0) > 0 && <Inside id={c.id} name={c.name} />}
               {merging === c.id && (
                 <div className="mt-1 flex flex-wrap items-center gap-2 rounded-md bg-sunken p-2">
                   <label className="flex min-w-0 flex-1 items-center gap-2"><span className="shrink-0">Merge into</span>
@@ -144,7 +231,7 @@ export default function Categories() {
               )}
             </li>
           ))}
-          {!list.length && <li className="px-3 py-4 text-sm text-muted">No categories yet. Add one above.</li>}
+          {!list.length && <li className="px-3 py-4 text-sm text-muted">{all.length ? "No category matches." : "No categories yet. Add one above."}</li>}
         </ul>
       )}
     </div>
