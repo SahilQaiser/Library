@@ -5,7 +5,7 @@ import { customFamily, ensureCustomFont, useCustomFonts, CUSTOM_PREFIX } from ".
 import { CARD_SHAPES, CARD_STYLES, MEDIUM, FONTS, contrast, drawQuoteCard, type CardStyle, type FontId, type QuoteInfo, type Tweaks } from "../lib/quoteCard";
 
 /** The person's own changes on top of a design: remembered on this device. (A photo is never remembered.) */
-type Own = { font?: FontId; sizeMul?: number; align?: "start" | "center"; bg?: string; fg?: string; dim?: number; photoX?: number; photoY?: number };
+type Own = { font?: FontId; footerFont?: FontId; footer?: string; sizeMul?: number; align?: "start" | "center"; bg?: string; fg?: string; dim?: number; photoX?: number; photoY?: number };
 const readOwn = (): Own => { try { return JSON.parse(localStorage.getItem("quote.own") || "{}") as Own; } catch { return {}; } };
 const remember = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 
@@ -29,6 +29,16 @@ function Segmented<T extends string | number | undefined>({ label, value, option
   );
 }
 
+/** Ready-made footers for the bottom of the picture. {name} is the library's name. */
+const FOOTERS = [
+  { id: "name", text: "{name}" },
+  { id: "shared", text: "Shared from {name}" },
+  { id: "read", text: "Read in {name}" },
+  { id: "quote", text: "A quote from {name}" },
+  { id: "none", text: "" },
+] as const;
+const footerText = (id: string | undefined, name: string) => { const f = FOOTERS.find((x) => x.id === id) ?? FOOTERS[0]; return f.text.replace("{name}", name); };
+
 const swatchBg = (s: CardStyle) => (Array.isArray(s.bg) ? `linear-gradient(135deg, ${s.bg[0]}, ${s.bg[1]})` : s.bg);
 const firstColour = (b: string | [string, string]) => (Array.isArray(b) ? b[0] : b);
 const MAX_PHOTO = 2200;
@@ -44,7 +54,6 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
   const area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { const h = window.setTimeout(() => setTextDone(text.replace(/\s+/g, " ").trim()), 300); return () => clearTimeout(h); }, [text]);
   useEffect(() => { const h = window.setTimeout(() => setSpeaker(speakerText.replace(/\s+/g, " ").trim()), 300); return () => clearTimeout(h); }, [speakerText]);
-  const quote = useMemo(() => ({ ...given, text: textDone || given.text, footer: libraryName, speaker: speaker || undefined }), [given, textDone, libraryName, speaker]);
   const keepSelected = () => { const a = area.current; if (!a || a.selectionEnd <= a.selectionStart) return; setText(a.value.slice(a.selectionStart, a.selectionEnd).trim()); setHasSel(false); };
   const [step, setStep] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -56,9 +65,11 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
   const style = CARD_STYLES.find((s) => s.id === styleId) ?? CARD_STYLES[0]!;
   const [own, setOwn] = useState<Own>(readOwn);
   const customFonts = useCustomFonts();
+  const quote = useMemo(() => ({ ...given, text: textDone || given.text, footer: footerText(own.footer, libraryName) || undefined, speaker: speaker || undefined }), [given, textDone, libraryName, speaker, own.footer]);
   const customIds = customFonts.map((f) => `${CUSTOM_PREFIX}${f.id}`).join(",");
   // an admin may have removed a font someone chose earlier: then the design's own font is used
-  const fontGone = !!own.font && own.font.startsWith(CUSTOM_PREFIX) && !customIds.split(",").includes(own.font);
+  const gone = (f: FontId | undefined) => !!f && f.startsWith(CUSTOM_PREFIX) && !customIds.split(",").includes(f);
+  const fontGone = gone(own.font), footGone = gone(own.footerFont);
   useEffect(() => { for (const f of customFonts) void ensureCustomFont(`${CUSTOM_PREFIX}${f.id}`); }, [customIds]); // so the buttons show each font
   const [photo, setPhoto] = useState<ImageBitmap | null>(null);
   const [photoErr, setPhotoErr] = useState("");
@@ -84,7 +95,7 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
 
   // colours are redrawn a moment after the last change, not on every step of a colour picker
   const [settled, setSettled] = useState<Tweaks>({ ...own, photo });
-  useEffect(() => { const h = window.setTimeout(() => setSettled({ ...own, font: fontGone ? undefined : own.font, photo }), 180); return () => clearTimeout(h); }, [own, photo, fontGone]);
+  useEffect(() => { const h = window.setTimeout(() => setSettled({ ...own, font: fontGone ? undefined : own.font, footerFont: footGone ? undefined : own.footerFont, photo }), 180); return () => clearTimeout(h); }, [own, photo, fontGone, footGone]);
 
   const [blob, setBlob] = useState<Blob | null>(null);
   const [url, setUrl] = useState("");
@@ -140,6 +151,8 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
     return /^#[0-9a-f]{6}$/i.test(bg) && /^#[0-9a-f]{6}$/i.test(fg) && contrast(bg, fg) < 4.5;
   }, [own.bg, own.fg, style, photo]);
 
+  const mainFont: FontId = own.font && !fontGone ? own.font : style.font ?? "serif";
+  const footFont: FontId = own.footerFont && !footGone ? own.footerFont : mainFont;
   const story = shape.id === "story";
   const STEPS = ["Your quote", "Design and size", "Text", "Share"] as const;
   const last = STEPS.length - 1;
@@ -223,15 +236,24 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
 
         {step === 2 && (
           <div className="space-y-3 text-sm">
-            <Segmented label="Font" value={fontGone ? undefined : own.font} onChange={(v) => change({ font: v })}
-              options={[{ v: undefined, name: "Default" }, ...FONTS.map((f) => ({ v: f.id as FontId | undefined, name: f.name, css: f.css })),
-                ...customFonts.map((f) => ({ v: `${CUSTOM_PREFIX}${f.id}` as FontId | undefined, name: f.name, css: customFamily(`${CUSTOM_PREFIX}${f.id}`) }))]} />
+            <Segmented label="Font" value={mainFont} onChange={(v) => change({ font: v })}
+              options={[...FONTS.map((f) => ({ v: f.id as FontId, name: f.name, css: f.css })),
+                ...customFonts.map((f) => ({ v: `${CUSTOM_PREFIX}${f.id}` as FontId, name: f.name, css: customFamily(`${CUSTOM_PREFIX}${f.id}`) }))]} />
             <Segmented label="Size" value={own.sizeMul} onChange={(v) => change({ sizeMul: v })}
               options={[{ v: 0.8, name: "Smaller" }, { v: undefined, name: "Auto" }, { v: 1.2, name: "Larger" }]} />
             <Segmented label="Align" value={own.align} onChange={(v) => change({ align: v })}
               options={[{ v: undefined, name: "Default" }, { v: "start" as const, name: "⇤ Side" }, { v: "center" as const, name: "↔ Centre" }]} />
             <label className="flex items-center gap-2 text-muted">Text colour <input type="color" aria-label="Text colour" className="h-9 w-12 rounded border border-line bg-transparent" value={own.fg ?? "#111111"} onChange={(e) => change({ fg: e.target.value })} />
               {own.fg && <button className="text-link underline" onClick={() => change({ fg: undefined })}>Use the design’s</button>}</label>
+            <div className="space-y-3 border-t border-line pt-3">
+              <p className="font-semibold">Footer</p>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Footer text">
+                {FOOTERS.map((f) => <Chip key={f.id} on={(own.footer ?? "name") === f.id} onClick={() => change({ footer: f.id === "name" ? undefined : f.id })}>{f.id === "none" ? "No footer" : footerText(f.id, libraryName)}</Chip>)}
+              </div>
+              {(own.footer ?? "name") !== "none" && <Segmented label="Footer font" value={footFont} onChange={(v) => change({ footerFont: v })}
+                options={[...FONTS.map((f) => ({ v: f.id as FontId, name: f.name, css: f.css })),
+                  ...customFonts.map((f) => ({ v: `${CUSTOM_PREFIX}${f.id}` as FontId, name: f.name, css: customFamily(`${CUSTOM_PREFIX}${f.id}`) }))]} />}
+            </div>
             {lowContrast && <p role="alert" className="text-amber-800 dark:text-amber-300">These colours are hard to tell apart, so the quote may be hard to read.</p>}
             {hasOwn && <button className="btn-ghost !py-1.5" onClick={reset}>Reset all customisations</button>}
           </div>

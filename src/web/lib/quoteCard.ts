@@ -59,7 +59,7 @@ export const CARD_SHAPES: CardShape[] = [
 
 /** What a person can change on top of a design. Anything left out follows the design. */
 export interface Tweaks {
-  font?: FontId; sizeMul?: number; align?: "start" | "center"; bg?: string; fg?: string;
+  font?: FontId; footerFont?: FontId; sizeMul?: number; align?: "start" | "center"; bg?: string; fg?: string;
   photo?: ImageBitmap | null; photoX?: number; photoY?: number; dim?: number; // a photo from their own device behind the quote, darkened by `dim` (0..1)
 }
 
@@ -95,9 +95,11 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
   try { // the card's fonts load only when used, so ask for every weight and style the card draws before drawing
     const want = tw.font ?? style.font ?? "serif";
     if (isCustomId(want)) await ensureCustomFont(want);
-    const fam = familyFor(want, "serif");
+    const wantFoot = tw.footerFont ?? want;
+    if (isCustomId(wantFoot)) await ensureCustomFont(wantFoot);
+    const fam = familyFor(want, "serif"), footFam = familyFor(wantFoot, "serif");
     const text = `${info.text} ${info.title} ${info.authors.join(" ")} ${info.where ?? ""} ${info.speaker ?? ""} ${info.footer ?? ""}`;
-    await Promise.all([fam, FONTS[0]!.css].flatMap((f) => ["", "bold ", "italic ", "italic bold "].map((v) => (document as any).fonts.load(`${v}40px ${f}`, text))));
+    await Promise.all([...new Set([fam, footFam, FONTS[0]!.css])].flatMap((f) => ["", "bold ", "italic ", "italic bold "].map((v) => (document as any).fonts.load(`${v}40px ${f}`, text))));
   } catch { /* draw with what is there */ }
   const canvas = document.createElement("canvas");
   const CARD_H = shape.h;
@@ -108,6 +110,7 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
   const rtl = rtlText(info.text);
   const photo = tw.photo ?? null;
   const family = familyFor(tw.font, style.font ?? "serif");
+  const footFamily = familyFor(tw.footerFont ?? tw.font ?? style.font ?? "serif", "serif"); // the footer may have a font of its own
   const center = (tw.align ?? style.align ?? "start") === "center";
   // colours: the design's, then the person's own; over a photo the text is white unless they chose otherwise
   const fg = tw.fg ?? (photo ? "#ffffff" : style.fg);
@@ -198,11 +201,11 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
   if (info.footer) {
     const icon = await loadIcon();
     const fy = baseTop + 238, s = 44, gap = 16;
-    const name = shorten(info.footer, `28px ${family}`);
+    const name = shorten(info.footer, `28px ${footFamily}`);
     const w = ctx.measureText(name).width, total = (icon ? s + gap : 0) + w;
     let left = center ? (CARD_W - total) / 2 : rtl ? CARD_W - pad - total : pad;
     if (icon) { ctx.save(); ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.roundRect(left, fy - s + 8, s, s, 10); ctx.clip(); ctx.drawImage(icon, left, fy - s + 8, s, s); ctx.restore(); left += s + gap; }
-    ctx.direction = "ltr"; ctx.textAlign = "left"; ctx.font = `28px ${family}`; ctx.fillStyle = muted;
+    ctx.direction = "ltr"; ctx.textAlign = "left"; ctx.font = `28px ${footFamily}`; ctx.fillStyle = muted;
     ctx.fillText(name, left, fy);
   }
   return new Promise((res) => canvas.toBlob(res, "image/png"));
