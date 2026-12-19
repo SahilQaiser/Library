@@ -16,6 +16,7 @@ function LinkList({ links, showBook, invalidate }: { links: GLink[]; showBook: b
   const [err, setErr] = useState("");
   const end = useMutation({ mutationFn: (id: string) => api(`/api/guest/sessions/${id}`, { method: "DELETE" }), onSuccess: () => { setErr(""); invalidate(); }, onError: (e: Error) => setErr(e.message) });
   const revoke = useMutation({ mutationFn: (id: string) => api(`/api/guest/links/${id}`, { method: "DELETE" }), onSuccess: () => { setErr(""); invalidate(); }, onError: (e: Error) => setErr(e.message) });
+  const forget = useMutation({ mutationFn: (id: string) => api(`/api/guest/links/${id}/record`, { method: "DELETE" }), onSuccess: () => { setErr(""); invalidate(); }, onError: (e: Error) => setErr(e.message) });
   if (!links.length) return <p className="text-sm text-muted">No guest links yet.</p>;
   return (
     <ul className="space-y-3">
@@ -27,6 +28,7 @@ function LinkList({ links, showBook, invalidate }: { links: GLink[]; showBook: b
               {showBook && <span className="font-medium">{l.bookTitle}</span>}
               {l.note && <span className="text-muted">{showBook ? " · " : ""}“{l.note}”</span>}
             </div>
+            {l.status !== "active" && <button type="button" className="btn-ghost !py-1 text-sm" disabled={forget.isPending} onClick={() => forget.mutate(l.id)}>Remove from list</button>}
             {l.status === "active" && <button type="button" className="btn-ghost !py-1 text-sm" disabled={revoke.isPending}
               onClick={async () => { if (await askConfirm(`Stop this link and sign out ${l.sessions.length ? `the ${l.sessions.length} ${l.sessions.length === 1 ? "guest" : "guests"} reading now` : "any guest"}? What they saved is deleted.`, { confirmLabel: "Revoke link", danger: true })) revoke.mutate(l.id); }}>Revoke link</button>}
           </div>
@@ -110,7 +112,14 @@ export function GuestAdmin() {
     onSuccess: () => { setErr(""); void qc.invalidateQueries({ queryKey: ["guest-admin"] }); void qc.invalidateQueries({ queryKey: ["guest-status"] }); void qc.invalidateQueries({ queryKey: ["guest-links"] }); },
     onError: (e: Error) => setErr(e.message),
   });
+  const clear = useMutation({
+    mutationFn: () => api<{ removed: number }>("/api/guest/admin/clear-finished", { method: "POST", json: {} }),
+    onSuccess: (r) => { setErr(""); setNote(r.removed ? `Cleared ${r.removed} finished ${r.removed === 1 ? "link" : "links"}.` : "Nothing to clear."); void qc.invalidateQueries({ queryKey: ["guest-admin"] }); void qc.invalidateQueries({ queryKey: ["guest-links"] }); },
+    onError: (e: Error) => setErr(e.message),
+  });
+  const [note, setNote] = useState("");
   const d = q.data;
+  const finished = d?.links.filter((l) => l.status !== "active").length ?? 0;
   const live = d?.links.reduce((n, l) => n + l.sessions.length, 0) ?? 0;
   return (
     <section className="card space-y-3 p-5">
@@ -122,6 +131,12 @@ export function GuestAdmin() {
           <span className="font-medium">{d.enabled ? "Guest sharing is on" : "Guest sharing is off"}</span></label>
         {d.enabled && <>
           <p className="text-sm text-muted">{live} {live === 1 ? "guest" : "guests"} active now · {d.links.filter((l) => l.status === "active").length} active {d.links.filter((l) => l.status === "active").length === 1 ? "link" : "links"}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="btn-ghost !py-1.5 text-sm" disabled={!finished || clear.isPending}
+              onClick={async () => { if (await askConfirm(`Remove ${finished} expired or revoked ${finished === 1 ? "link" : "links"} from the list? Active links are not touched. The Activity log keeps its record.`, { confirmLabel: "Clear", danger: true })) clear.mutate(); }}>Clear finished links{finished ? ` (${finished})` : ""}</button>
+            <span className="text-xs text-muted">Finished links also disappear on their own 30 days after they end.</span>
+            {note && <span role="status" className="text-xs text-muted">{note}</span>}
+          </div>
           <LinkList links={d.links} showBook invalidate={() => { void qc.invalidateQueries({ queryKey: ["guest-admin"] }); void qc.invalidateQueries({ queryKey: ["guest-links"] }); }} />
         </>}
       </>}
