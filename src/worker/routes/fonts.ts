@@ -3,13 +3,19 @@ import type { AppEnv } from "../env";
 import { now } from "../auth/session";
 import { requireAdmin, requireReady } from "../auth/middleware";
 
-// Fonts for the quote pictures. An admin uploads TrueType files; everyone signed in can use them.
+// Fonts for the quote pictures. An admin uploads TrueType or OpenType files; everyone signed in can use them.
 export const fonts = new Hono<AppEnv>();
 fonts.use("*", requireReady);
 
 const MAX_BYTES = 3 * 1024 * 1024;
 const MAX_FONTS = 12;
-const isTtf = (b: Uint8Array) => b.length > 12 && ((b[0] === 0 && b[1] === 1 && b[2] === 0 && b[3] === 0) || (b[0] === 0x74 && b[1] === 0x72 && b[2] === 0x75 && b[3] === 0x65)); // 00 01 00 00, or "true"
+/** What kind of font file this is, from its first four bytes: TrueType (00 01 00 00, or "true") or OpenType with CFF outlines ("OTTO"). */
+const fontType = (b: Uint8Array): "font/ttf" | "font/otf" | null => {
+  if (b.length <= 12) return null;
+  if ((b[0] === 0 && b[1] === 1 && b[2] === 0 && b[3] === 0) || (b[0] === 0x74 && b[1] === 0x72 && b[2] === 0x75 && b[3] === 0x65)) return "font/ttf";
+  if (b[0] === 0x4f && b[1] === 0x54 && b[2] === 0x54 && b[3] === 0x4f) return "font/otf";
+  return null;
+};
 const cleanName = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
 const WEIGHT = /^(regular|bold)$/;
 
@@ -40,10 +46,11 @@ fonts.put("/:id/:weight", requireAdmin, async (c) => {
   const len = Number(c.req.header("content-length"));
   if (!len || len > MAX_BYTES) return c.json({ error: "The font file must be under 3 MB" }, 400);
   const bytes = new Uint8Array(await c.req.arrayBuffer());
-  if (bytes.length > MAX_BYTES || !isTtf(bytes)) return c.json({ error: "That isn't a TrueType (.ttf) font file" }, 400);
+  const type = bytes.length > MAX_BYTES ? null : fontType(bytes);
+  if (!type) return c.json({ error: "That isn't a TrueType or OpenType (.ttf or .otf) font file" }, 400);
   const v = old.v + 1;
   const key = `fonts/${id}-${weight}-${v}`;
-  await c.env.BUCKET.put(key, bytes, { httpMetadata: { contentType: "font/ttf" } });
+  await c.env.BUCKET.put(key, bytes, { httpMetadata: { contentType: type } });
   const col = weight === "bold" ? "bold_key" : "regular_key";
   await c.env.DB.prepare(`UPDATE quote_fonts SET ${col} = ?, v = ? WHERE id = ?`).bind(key, v, id).run();
   const stale = weight === "bold" ? old.bold_key : old.regular_key;
@@ -59,7 +66,7 @@ fonts.get("/:id/:weight", async (c) => {
   const obj = key ? await c.env.BUCKET.get(key) : null;
   if (!obj) return c.json({ error: "Not found" }, 404);
   // the address carries ?v=, so a replaced file is a new address and the old one can be kept for good
-  return new Response(obj.body, { headers: { "content-type": "font/ttf", "cache-control": "private, max-age=31536000, immutable" } });
+  return new Response(obj.body, { headers: { "content-type": obj.httpMetadata?.contentType ?? "font/ttf", "cache-control": "private, max-age=31536000, immutable" } });
 });
 
 fonts.delete("/:id", requireAdmin, async (c) => {

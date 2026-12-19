@@ -22,9 +22,9 @@ export default function QuoteFontsAdmin() {
 
   const pick = (f: File | undefined, set: (f: File | null) => void) => {
     setErr(""); if (!f) return;
-    if (!/\.ttf$/i.test(f.name)) return setErr("Use a TrueType font file ending in .ttf.");
+    if (!/\.(ttf|otf)$/i.test(f.name)) return setErr("Use a font file ending in .ttf or .otf.");
     if (f.size > MAX) return setErr("That file is over 3 MB.");
-    set(f); if (!name) setName(f.name.replace(/\.ttf$/i, "").replace(/[-_]+/g, " ").trim().slice(0, 40));
+    set(f); if (!name) setName(f.name.replace(/\.(ttf|otf)$/i, "").replace(/[-_]+/g, " ").trim().slice(0, 40));
   };
   const add = async () => {
     if (!regular || !name.trim()) return;
@@ -52,7 +52,7 @@ export default function QuoteFontsAdmin() {
   return (
     <section className="card space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-serif text-lg font-bold">Quote fonts</h2><span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs text-muted">Admin · everyone</span></div>
-      <p className="text-sm text-muted">Upload TrueType (.ttf) fonts for the pictures people make from quotes. Only use fonts you’re allowed to share. A bold file is optional.</p>
+      <p className="text-sm text-muted">Upload TrueType or OpenType (.ttf or .otf) fonts for the pictures people make from quotes. Only use fonts you’re allowed to share. A bold file is optional.</p>
       {fonts.length > 0 && (
         <ul className="divide-y divide-line rounded-lg border border-line">
           {fonts.map((f) => (
@@ -67,11 +67,11 @@ export default function QuoteFontsAdmin() {
       <div className="space-y-3">
         <label className="block text-sm"><span className="text-muted">Font name</span><input className="input mt-1" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="For example: Playfair" /></label>
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <label className="btn-ghost cursor-pointer !py-1.5">{regular ? "Change regular file" : "Choose regular .ttf"}<input type="file" accept=".ttf,font/ttf" className="sr-only" onChange={(e) => { pick(e.target.files?.[0], setRegular); e.target.value = ""; }} /></label>
+          <label className="btn-ghost cursor-pointer !py-1.5">{regular ? "Change regular file" : "Choose regular font"}<input type="file" accept=".ttf,.otf,font/ttf,font/otf" className="sr-only" onChange={(e) => { pick(e.target.files?.[0], setRegular); e.target.value = ""; }} /></label>
           <span className="text-muted">{regular?.name ?? "Required"}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <label className="btn-ghost cursor-pointer !py-1.5">{bold ? "Change bold file" : "Choose bold .ttf"}<input type="file" accept=".ttf,font/ttf" className="sr-only" onChange={(e) => { pick(e.target.files?.[0], setBold); e.target.value = ""; }} /></label>
+          <label className="btn-ghost cursor-pointer !py-1.5">{bold ? "Change bold file" : "Choose bold font"}<input type="file" accept=".ttf,.otf,font/ttf,font/otf" className="sr-only" onChange={(e) => { pick(e.target.files?.[0], setBold); e.target.value = ""; }} /></label>
           <span className="text-muted">{bold?.name ?? "Optional"}</span>
         </div>
         <button className="btn" disabled={busy || !regular || !name.trim()} onClick={() => void add()}>{busy ? "Adding…" : "Add font"}</button>
