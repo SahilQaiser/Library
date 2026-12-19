@@ -8,10 +8,12 @@ import BookEditor from "./BookEditor";
 import CategoryPicker from "./CategoryPicker";
 import RecommendPanel from "./RecommendPanel";
 import ReplaceFile from "./ReplaceFile";
+import ShareBook from "./ShareBook";
 import { fmtBytes } from "../pages/Storage";
 
 export type ManageTab = "overview" | "details" | "cover" | "file" | "access" | "more";
 const LABELS: Record<ManageTab, string> = { overview: "Overview", details: "Details", cover: "Cover", file: "File", access: "Access", more: "More" };
+const SHARING = "Sharing"; // what the Access tab is called for the person who uploaded the book (not an admin)
 const VIS: Record<string, string> = { public: "Everyone", premium: "Premium members", private: "Specific people" };
 const day = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 
@@ -41,14 +43,15 @@ export default function ManageBook({ book, tab, setTab, onDelete, deleting }: { 
   const { user } = useAuth();
   const admin = user?.role === "admin";
   const [formKey, setFormKey] = useState(0); // a new key throws away unsaved edits
-  const tabs: ManageTab[] = ["overview", "details", "cover", "file", ...(admin ? (["access"] as const) : []), "more"];
+  const mine = !admin && !!book.canEdit; // the uploader of this book: may share it with people
+  const tabs: ManageTab[] = ["overview", "details", "cover", "file", ...(admin || mine ? (["access"] as const) : []), "more"];
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const onKey = (e: KeyboardEvent) => {
     const i = tabs.indexOf(tab);
     const next = e.key === "ArrowRight" ? tabs[(i + 1) % tabs.length] : e.key === "ArrowLeft" ? tabs[(i - 1 + tabs.length) % tabs.length] : e.key === "Home" ? tabs[0] : e.key === "End" ? tabs[tabs.length - 1] : null;
     if (next) { e.preventDefault(); setTab(next!); refs.current[next!]?.focus(); }
   };
-  const shown = tab === "access" && !admin ? "overview" : tab;
+  const shown = tab === "access" && !admin && !mine ? "overview" : tab;
   const panel = "pt-4";
   const row = (k: string, v: React.ReactNode) => <div className="flex justify-between gap-4 border-b border-line py-1.5 last:border-0"><dt className="text-muted">{k}</dt><dd className="min-w-0 text-right">{v}</dd></div>;
 
@@ -57,13 +60,13 @@ export default function ManageBook({ book, tab, setTab, onDelete, deleting }: { 
       <div role="tablist" aria-label="Manage this book" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1" onKeyDown={onKey}>
         {tabs.map((t) => (
           <button key={t} ref={(el) => { refs.current[t] = el; }} type="button" role="tab" id={`mb-tab-${t}`} aria-selected={shown === t} aria-controls={`mb-panel-${t}`} tabIndex={shown === t ? 0 : -1}
-                  className={`shrink-0 rounded-md px-3 py-2 text-sm ${shown === t ? "bg-accent font-medium text-on-accent" : "text-muted hover:bg-sunken"}`} onClick={() => setTab(t)}>{LABELS[t]}</button>
+                  className={`shrink-0 rounded-md px-3 py-2 text-sm ${shown === t ? "bg-accent font-medium text-on-accent" : "text-muted hover:bg-sunken"}`} onClick={() => setTab(t)}>{t === "access" && mine ? SHARING : LABELS[t]}</button>
         ))}
       </div>
 
       <div role="tabpanel" id="mb-panel-overview" aria-labelledby="mb-tab-overview" hidden={shown !== "overview"} className={`${panel} space-y-6`}>
         <dl className="max-w-prose text-sm">
-          {row("Who can see it", <>{VIS[book.visibility ?? "public"]}{admin && <> · <button type="button" className="text-link underline" onClick={() => setTab("access")}>change</button></>}</>)}
+          {row("Who can see it", <>{mine && book.visibility === "private" ? "Only you and people you chose" : VIS[book.visibility ?? "public"]}{(admin || mine) && <> · <button type="button" className="text-link underline" onClick={() => setTab("access")}>change</button></>}</>)}
           {admin && row("Recommended", book.recommended ? "Yes" : "No")}
           {row("Categories", (book.categories ?? []).length ? (book.categories ?? []).map((c) => c.name).join(", ") : <span className="text-muted">none</span>)}
           {row("File", <>{book.format.toUpperCase()} · {fmtBytes(book.sizeBytes)} · <button type="button" className="text-link underline" onClick={() => setTab("file")}>manage</button></>)}
@@ -92,9 +95,9 @@ export default function ManageBook({ book, tab, setTab, onDelete, deleting }: { 
         <ReplaceFile book={book} />
       </div>
 
-      {admin && (
+      {(admin || mine) && (
         <div role="tabpanel" id="mb-panel-access" aria-labelledby="mb-tab-access" hidden={shown !== "access"} className={panel}>
-          <AccessPanel key={`access-${book.id}`} id={book.id} />
+          {admin ? <AccessPanel key={`access-${book.id}`} id={book.id} /> : shown === "access" && <ShareBook key={`share-${book.id}`} book={book} />}
         </div>
       )}
 
