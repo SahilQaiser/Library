@@ -31,6 +31,8 @@ function hintsOf(f: Form): string[] {
   return out;
 }
 
+import QuotaBar from "../components/QuotaBar";
+
 const MAX = 100 * 1024 * 1024; // Workers free-plan request body limit
 
 function put(url: string, body: Blob, onProgress?: (p: number) => void): Promise<void> {
@@ -208,6 +210,7 @@ export default function Upload() {
     if (it.coverEdited && it.cover) { try { await putCover(bookId, it.cover); } catch { /* publish with the extracted cover */ } }
     try {
       await api(`/api/books/${bookId}/commit`, { method: "POST", json: { ...meta, ...(it.format === "pdf" ? { twoPage: !!it.twoPage } : {}), visibility: visRef.current } });
+      void qc.invalidateQueries({ queryKey: ["quota"] });
     } catch (e: any) {
       void api(`/api/books/${bookId}`, { method: "DELETE" }).catch(() => {});
       patch(id, { status: "error", msg: e.message });
@@ -283,7 +286,15 @@ export default function Upload() {
         </div>
       )}
       <p role="status" className={reqNote ? `rounded-lg p-3 text-sm ${reqNote.ok ? "bg-green-500/10 text-green-800 dark:text-green-300" : "bg-red-500/10 text-red-800 dark:text-red-300"}` : "sr-only"}>{reqNote?.text ?? ""}</p>
-      {!isAdmin && <p className="max-w-prose text-sm text-muted">An admin checks each book you upload before it is published. Until then only you and the admins can see it. You can edit or delete your own uploads from each book’s page.</p>}
+      {!isAdmin && !user?.globalUploads && <p className="max-w-prose text-sm text-muted">An admin checks each book you upload before it is published. Until then only you and the admins can see it. You can edit or delete your own uploads from each book’s page.</p>}
+      {!isAdmin && <QuotaBar />}
+      {!isAdmin && user?.globalUploads && <label className="flex flex-wrap items-center gap-3 text-sm">
+        <span className="text-muted">Who can see these books</span>
+        <select className="input !w-auto" value={visibility} onChange={(e) => { setVisibility(e.target.value); visRef.current = e.target.value; }}>
+          <option value="public">Everyone</option>
+          <option value="private">🔒 Only me (admins can still see it)</option>
+        </select>
+      </label>}
       {isAdmin && <label className="flex flex-wrap items-center gap-3 text-sm">
         <span className="text-muted">Who can see these books</span>
         <select className="input !w-auto" value={visibility} onChange={(e) => { setVisibility(e.target.value); visRef.current = e.target.value; }}>

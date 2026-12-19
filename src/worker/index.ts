@@ -26,6 +26,7 @@ import { lookup } from "./routes/lookup";
 import { authors } from "./routes/authors";
 import { fonts } from "./routes/fonts";
 import { research } from "./routes/research";
+import { quota } from "./routes/quota";
 
 const app = new Hono<AppEnv>();
 
@@ -71,6 +72,7 @@ app.route("/api/lookup", lookup);
 app.route("/api/authors", authors);
 app.route("/api/fonts", fonts);
 app.route("/api/research", research);
+app.route("/api/quota", quota);
 app.route("/", share); // shared-link pages and public covers: before `files`, whose login check would turn them away
 app.route("/", files); // /files/:id, /covers/:id
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));

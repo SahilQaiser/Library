@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { RowsSkeleton } from "../components/Skeleton";
-import { confirmThen } from "../lib/dialog";
+import { askPrompt, confirmThen } from "../lib/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -8,8 +8,9 @@ import { Link, useSearchParams } from "react-router-dom";
 import Invites from "../components/Invites";
 import { ago } from "../lib/device";
 import UserReading from "../components/UserReading";
+import { fmtBytes } from "./Storage";
 
-interface Row { id: string; email: string; name: string | null; role: "admin" | "member"; premium: boolean; can_upload: boolean; research_search: boolean; uploads: number; disabled: boolean; must_change_password: boolean; created_at: number; last_active: number | null; }
+interface Row { id: string; email: string; name: string | null; role: "admin" | "member"; premium: boolean; can_upload: boolean; research_search: boolean; uploads: number; quota_bytes: number | null; used_bytes: number; quota_request: boolean; quota_note: string | null; disabled: boolean; must_change_password: boolean; created_at: number; last_active: number | null; }
 
 const joined = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const DORMANT_DAYS = 30;
@@ -22,6 +23,7 @@ const VIEWS: { id: string; label: string; test: (u: Row) => boolean }[] = [
   { id: "online", label: "Online now", test: online },
   { id: "temp", label: "Temporary password", test: (u) => !u.disabled && u.must_change_password },
   { id: "noupload", label: "Can’t upload", test: (u) => u.role === "member" && !u.can_upload },
+  { id: "space", label: "Asked for more space", test: (u) => u.quota_request },
   { id: "dormant", label: "Not active for a month", test: dormant },
   { id: "disabled", label: "Disabled", test: (u) => u.disabled },
 ];
@@ -38,7 +40,7 @@ const genPassword = () => {
 export default function Users() {
   const { user: me } = useAuth();
   const qc = useQueryClient();
-  const users = useQuery({ queryKey: ["users"], queryFn: () => api<{ users: Row[] }>("/api/admin/users"), refetchInterval: 60_000 }); // refreshed every minute while you look, so "online" stays honest
+  const users = useQuery({ queryKey: ["users"], queryFn: () => api<{ users: Row[]; defaultQuota: number; globalUploads: boolean }>("/api/admin/users"), refetchInterval: 60_000 }); // refreshed every minute while you look, so "online" stays honest
   const [form, setForm] = useState({ email: "", name: "", role: "member", tempPassword: genPassword() });
   const [notice, setNotice] = useState<{ text: string; password?: string } | null>(null);
   const [copied, setCopied] = useState<boolean | null>(null); // null: not tried, true: copied, false: the browser refused
@@ -74,7 +76,7 @@ export default function Users() {
     onError: (e: any) => { setError(e.message); setNotice(null); },
   });
   const patch = useMutation({
-    mutationFn: ({ id, done: _done, ...b }: { id: string; done: string; role?: string; disabled?: boolean; premium?: boolean; canUpload?: boolean; researchSearch?: boolean }) => api(`/api/admin/users/${id}`, { method: "PATCH", json: b }),
+    mutationFn: ({ id, done: _done, ...b }: { id: string; done: string; role?: string; disabled?: boolean; premium?: boolean; canUpload?: boolean; researchSearch?: boolean; quotaMb?: number | null; declineQuota?: boolean }) => api(`/api/admin/users/${id}`, { method: "PATCH", json: b }),
     onMutate: () => { clear(); },
     onSuccess: (_r, v) => { setOk(v.done); reload(); },
     onError: (e: any) => setError(e.message),
@@ -87,11 +89,22 @@ export default function Users() {
   });
 
   const uploadsInfo = (u: Row) =>
-    u.role === "admin" || u.can_upload
+    u.role === "admin" || u.can_upload || users.data?.globalUploads
       ? (u.uploads > 0
           ? <Link to={`/books?uploader=${u.id}`} className="text-link hover:underline" title="Show this person's uploads">{u.uploads} {u.uploads === 1 ? "book" : "books"}</Link>
           : <span className="text-muted">{u.role === "admin" ? "—" : "none yet"}</span>)
       : <span className="text-muted">can't upload</span>;
+  const limitOf = (u: Row) => u.quota_bytes ?? users.data?.defaultQuota ?? 0;
+  const spaceInfo = (u: Row) => u.role === "admin" ? null : (
+    <span className={`block text-xs ${u.used_bytes > limitOf(u) ? "text-red-700 dark:text-red-400" : "text-muted"}`}>{fmtBytes(u.used_bytes)} of {fmtBytes(limitOf(u))}{u.quota_bytes == null ? "" : " (custom)"}
+      {u.quota_request && <span className="ml-1.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-700 dark:text-amber-400" title={u.quota_note ?? undefined}>asked for more space{u.quota_note ? `: “${u.quota_note}”` : ""}</span>}</span>);
+  const setLimit = async (u: Row) => {
+    const v = await askPrompt(`Storage limit for ${u.email} in MB (now ${Math.round(limitOf(u) / 1048576)} MB). Leave empty for the default of ${Math.round((users.data?.defaultQuota ?? 0) / 1048576)} MB.`, u.quota_bytes == null ? "" : String(Math.round(u.quota_bytes / 1048576)));
+    if (v === null) return;
+    const n = v.trim() === "" ? null : Number(v);
+    if (n !== null && (!Number.isFinite(n) || n < 0)) { setError("Enter a number of megabytes."); return; }
+    patch.mutate({ id: u.id, quotaMb: n, done: n === null ? `${u.email} is back on the default limit.` : `${u.email} can now store ${n} MB.` });
+  };
   const statusInfo = (u: Row) =>
     u.disabled ? <span className="text-red-700 dark:text-red-400">disabled</span>
       : u.must_change_password ? <span className="text-amber-700 dark:text-amber-400">temp password</span> : <span>active</span>;
@@ -101,6 +114,8 @@ export default function Users() {
   const actions = (u: Row) => (
     <div id={`manage-${u.id}`} role="group" aria-label={`Manage ${u.email}`} className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
       {u.id !== me?.id && u.role === "member" && <button className={act} disabled={busy} onClick={() => patch.mutate({ id: u.id, canUpload: !u.can_upload, done: u.can_upload ? `Uploads stopped for ${u.email}.` : `Uploads allowed for ${u.email}.` })}>{u.can_upload ? "Stop uploads" : "Allow uploads"}</button>}
+      {u.role === "member" && <button className={act} disabled={busy} onClick={() => void setLimit(u)}>Set storage limit</button>}
+      {u.role === "member" && u.quota_request && <button className={act} disabled={busy} onClick={() => patch.mutate({ id: u.id, declineQuota: true, done: `Declined the storage request from ${u.email}.` })}>Decline storage request</button>}
       {u.id !== me?.id && <button className={act} disabled={busy} onClick={() => patch.mutate({ id: u.id, researchSearch: !u.research_search, done: u.research_search ? `Saving search history stopped for ${u.email}.` : `Search history is now saved for ${u.email}. They are told in Settings and in the reader.` })}>{u.research_search ? "Stop saving searches" : "Save searches (research)"}</button>}
       {u.id !== me?.id && u.role === "member" && <button className={act} disabled={busy} onClick={() => patch.mutate({ id: u.id, premium: !u.premium, done: u.premium ? `Premium removed from ${u.email}.` : `${u.email} is now premium.` })}>{u.premium ? "Remove premium" : "Make premium"}</button>}
       {u.id !== me?.id && <button className={act} disabled={busy} onClick={() => confirmThen(u.role === "admin" ? `Make ${u.email} a regular member?` : `Make ${u.email} an admin? Admins can manage everything.`, () => patch.mutate({ id: u.id, role: u.role === "admin" ? "member" : "admin", done: u.role === "admin" ? `${u.email} is now a member.` : `${u.email} is now an admin.` }), { confirmLabel: u.role === "admin" ? "Make member" : "Make admin", danger: false })}>{u.role === "admin" ? "Make member" : "Make admin"}</button>}
@@ -198,7 +213,7 @@ export default function Users() {
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
               <span>{u.role}{premiumBadge(u)}</span>
               <span>·</span>
-              <span>{uploadsInfo(u)}</span>
+              <span>{uploadsInfo(u)}{spaceInfo(u)}</span>
             </div>
             <div className="mt-1 text-xs"><Presence u={u} /><span className="text-muted"> · Joined {joined(u.created_at)}</span></div>
             <div className="mt-3">{manage(u)}</div>
@@ -218,7 +233,7 @@ export default function Users() {
                 <tr className={`border-t border-line ${openId === u.id ? "bg-sunken/50" : ""}`}>
                   <td className="p-3"><div className="font-medium">{u.name || u.email}{u.id === me?.id && <span className="font-normal text-muted"> (you)</span>}</div>{u.name && <div className="text-muted">{u.email}</div>}<div className="text-xs text-muted">Joined {joined(u.created_at)}</div></td>
                   <td className="pr-4">{u.role}{premiumBadge(u)}</td>
-                  <td className="pr-4">{uploadsInfo(u)}</td>
+                  <td className="pr-4">{uploadsInfo(u)}{spaceInfo(u)}</td>
                   <td className="pr-4"><Presence u={u} /></td>
                   <td>{statusInfo(u)}</td>
                   <td className="whitespace-nowrap p-3 text-right">{manage(u)}</td>

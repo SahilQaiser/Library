@@ -18,7 +18,8 @@ export interface AuthUser {
   role: "admin" | "member";
   mustChangePassword: boolean;
   premium: boolean;
-  canUpload: boolean; // admins, or members an admin has allowed to upload
+  canUpload: boolean; // admins, members an admin has allowed to upload, or everyone while open uploads are on
+  globalUploads: boolean; // the admin's "allow uploads for everyone" switch (experimental)
 }
 
 export type AppEnv = {
