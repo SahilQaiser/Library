@@ -6,7 +6,7 @@ import { customFamily, ensureCustomFont, useCustomFonts, CUSTOM_PREFIX } from ".
 import { CARD_SHAPES, CARD_STYLES, MEDIUM, FONTS, contrast, drawQuoteCard, type CardStyle, type FontId, type QuoteInfo, type Tweaks } from "../lib/quoteCard";
 
 /** The person's own changes on top of a design: remembered on this device. (A photo is never remembered.) */
-type Own = { font?: FontId; footerFont?: FontId; footer?: string; sizeMul?: number; align?: "start" | "center"; bg?: string; fg?: string; dim?: number; photoX?: number; photoY?: number };
+type Own = { font?: FontId; footerFont?: FontId; footer?: string; source?: string; sizeMul?: number; align?: "start" | "center"; bg?: string; fg?: string; dim?: number; photoX?: number; photoY?: number };
 const readOwn = (): Own => { try { return JSON.parse(localStorage.getItem("quote.own") || "{}") as Own; } catch { return {}; } };
 /** Kept on this device and in the account, so the same look is there on the next device. */
 const remember = (k: string, v: string) => setPref(k, v);
@@ -41,6 +41,15 @@ const FOOTERS = [
 ] as const;
 const footerText = (id: string | undefined, name: string) => { const f = FOOTERS.find((x) => x.id === id) ?? FOOTERS[0]; return f.text.replace("{name}", name); };
 
+/** What the footer block (book, author, place in the book) shows. The page ones only appear when the passage knows its place. */
+const SOURCES = [
+  { id: "all", name: "Everything", show: {} },
+  { id: "ba", name: "Book and author", show: { where: false } },
+  { id: "bw", name: "Book and page", show: { authors: false }, needsWhere: true },
+  { id: "b", name: "Book only", show: { authors: false, where: false } },
+  { id: "none", name: "None", show: { title: false, authors: false, where: false } },
+] as const;
+
 const swatchBg = (s: CardStyle) => (Array.isArray(s.bg) ? `linear-gradient(135deg, ${s.bg[0]}, ${s.bg[1]})` : s.bg);
 const firstColour = (b: string | [string, string]) => (Array.isArray(b) ? b[0] : b);
 const MAX_PHOTO = 2200;
@@ -58,6 +67,16 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
   useEffect(() => { const h = window.setTimeout(() => setSpeaker(speakerText.replace(/\s+/g, " ").trim()), 300); return () => clearTimeout(h); }, [speakerText]);
   const keepSelected = () => { const a = area.current; if (!a || a.selectionEnd <= a.selectionStart) return; setText(a.value.slice(a.selectionStart, a.selectionEnd).trim()); setHasSel(false); };
   const [step, setStep] = useState(0);
+  const [big, setBig] = useState(false);
+  const closeBig = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!big) return;
+    closeBig.current?.focus();
+    // Escape closes the big view only, not the whole sheet beneath it
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopImmediatePropagation(); setBig(false); } };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [big]);
   const heading = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
   useEffect(() => { if (first.current) { first.current = false; return; } heading.current?.focus(); }, [step]);
@@ -67,7 +86,7 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
   const style = CARD_STYLES.find((s) => s.id === styleId) ?? CARD_STYLES[0]!;
   const [own, setOwn] = useState<Own>(readOwn);
   const customFonts = useCustomFonts();
-  const quote = useMemo(() => ({ ...given, text: textDone || given.text, footer: footerText(own.footer, libraryName) || undefined, speaker: speaker || undefined }), [given, textDone, libraryName, speaker, own.footer]);
+  const quote = useMemo(() => ({ ...given, text: textDone || given.text, show: (SOURCES.find((x) => x.id === own.source) ?? SOURCES[0]).show, footer: footerText(own.footer, libraryName) || undefined, speaker: speaker || undefined }), [given, textDone, libraryName, speaker, own.footer, own.source]);
   const customIds = customFonts.map((f) => `${CUSTOM_PREFIX}${f.id}`).join(",");
   // an admin may have removed a font someone chose earlier: then the design's own font is used
   const gone = (f: FontId | undefined) => !!f && f.startsWith(CUSTOM_PREFIX) && !customIds.split(",").includes(f);
@@ -163,9 +182,13 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
   const shareBtn = canShare && <button key="share" className={story ? "btn-ghost flex-1" : "btn flex-1"} disabled={!blob} onClick={() => void share()}>Share</button>;
   const copyBtn = canCopy && <button key="copy" className={canShare || story ? "btn-ghost flex-1" : "btn flex-1"} disabled={!blob} onClick={() => void copy()}>{justDid === "copy" ? "Copied ✓" : "Copy"}</button>;
 
+  const pic = url ? <img src={url} alt={`Quote card: “${quote.text}”${quote.speaker ? `, said by ${quote.speaker}` : ""}, ${quote.title}`} className={`mx-auto w-auto max-w-full rounded-lg border border-line shadow-sm transition-opacity ${busy ? "opacity-50" : ""}`}
+    style={{ maxHeight: step === last ? "48dvh" : "30dvh" }} /> : null;
   const preview = failed ? <p role="alert" className="py-10 text-center text-sm text-red-700 dark:text-red-400">Couldn’t make the picture on this device.</p>
-    : url ? <img src={url} alt={`Quote card: “${quote.text}”${quote.speaker ? `, said by ${quote.speaker}` : ""}, ${quote.title}`}
-        className={`mx-auto w-auto max-w-full rounded-lg border border-line shadow-sm transition-opacity ${step === last ? "max-h-[48dvh]" : "max-h-[30dvh]"} ${busy ? "opacity-50" : ""}`} />
+    : pic ? <div>
+        <button className="block w-full" onClick={() => setBig(true)} aria-label="Preview the picture full size">{pic}</button>
+        <p className="mt-1 text-center text-xs text-muted">Tap the picture to preview it full size</p>
+      </div>
     : <div className={`mx-auto ${story ? "aspect-[9/16]" : "aspect-[4/5]"} h-[30dvh] animate-pulse rounded-lg bg-sunken`} aria-hidden />;
 
   return (
@@ -183,6 +206,12 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
             </div>
             <button className="tap mx-auto flex text-sm text-link underline disabled:opacity-50" disabled={!canNext} onClick={() => setStep(last)}>Skip to share with my last look</button>
           </div>}>
+      {big && url && (
+        <div role="dialog" aria-modal="true" aria-label="Preview of your picture" className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-black/90 p-3" onClick={() => setBig(false)}>
+          <button ref={closeBig} className="tap absolute right-3 top-3 rounded-full bg-white/15 px-3 text-lg text-white" onClick={() => setBig(false)} aria-label="Close preview">✕</button>
+          <img src={url} alt="" className={`max-h-full max-w-full rounded-md object-contain transition-opacity ${busy ? "opacity-60" : ""}`} />
+        </div>
+      )}
       {/* where you are: stays in view with the picture while the choices scroll beneath */}
       <div className="sticky top-0 z-10 -mx-5 bg-surface px-5 pb-3 pt-1">
         <div className="mb-2 flex gap-1" aria-hidden>{STEPS.map((n, i) => <span key={n} className={`h-1 flex-1 rounded-full ${i <= step ? "bg-accent" : "bg-line"}`} />)}</div>
@@ -252,12 +281,17 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
               {own.fg && <button className="text-link underline" onClick={() => change({ fg: undefined })}>Use the design’s</button>}</label>
             <div className="space-y-3 border-t border-line pt-3">
               <p className="font-semibold">Footer</p>
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Footer text">
-                {FOOTERS.map((f) => <Chip key={f.id} on={(own.footer ?? "name") === f.id} onClick={() => change({ footer: f.id === "name" ? undefined : f.id })}>{f.id === "none" ? "No footer" : footerText(f.id, libraryName)}</Chip>)}
+              <p className="text-muted">The book, author and page shown at the bottom.</p>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="What the footer shows">
+                {SOURCES.filter((x) => !("needsWhere" in x) || given.where).map((x) => <Chip key={x.id} on={(own.source ?? "all") === x.id} onClick={() => change({ source: x.id === "all" ? undefined : x.id })}>{x.name}</Chip>)}
               </div>
-              {(own.footer ?? "name") !== "none" && <Segmented label="Footer font" value={footFont} onChange={(v) => change({ footerFont: v })}
+              <Segmented label="Footer font" value={footFont} onChange={(v) => change({ footerFont: v })}
                 options={[...FONTS.map((f) => ({ v: f.id as FontId, name: f.name, css: f.css })),
-                  ...customFonts.map((f) => ({ v: `${CUSTOM_PREFIX}${f.id}` as FontId, name: f.name, css: customFamily(`${CUSTOM_PREFIX}${f.id}`) }))]} />}
+                  ...customFonts.map((f) => ({ v: `${CUSTOM_PREFIX}${f.id}` as FontId, name: f.name, css: customFamily(`${CUSTOM_PREFIX}${f.id}`) }))]} />
+              <p className="pt-1 text-muted">Line under it with your library’s name</p>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Library line">
+                {FOOTERS.map((f) => <Chip key={f.id} on={(own.footer ?? "name") === f.id} onClick={() => change({ footer: f.id === "name" ? undefined : f.id })}>{f.id === "none" ? "None" : footerText(f.id, libraryName)}</Chip>)}
+              </div>
             </div>
             {lowContrast && <p role="alert" className="text-amber-800 dark:text-amber-300">These colours are hard to tell apart, so the quote may be hard to read.</p>}
             {hasOwn && <button className="btn-ghost !py-1.5" onClick={reset}>Reset all customisations</button>}

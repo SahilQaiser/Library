@@ -14,7 +14,7 @@ import "@fontsource/courier-prime/latin-700-italic.css";
 import "@fontsource/caveat/latin-400.css";
 import "@fontsource/caveat/latin-700.css";
 /** Draws a quote as a shareable picture (done in the browser; nothing is sent anywhere). */
-export interface QuoteInfo { text: string; title: string; authors: string[]; where?: string; footer?: string; speaker?: string }
+export interface QuoteInfo { text: string; title: string; authors: string[]; where?: string; show?: { title?: boolean; authors?: boolean; where?: boolean }; footer?: string; speaker?: string }
 export type FontId = "serif" | "sans" | "mono" | "hand" | `custom:${string}`;
 /** A font the admin uploaded, once it has been loaded; anything else follows the design. */
 const familyFor = (id: FontId | undefined, fallback: FontId): string => {
@@ -154,10 +154,13 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
     kept[n - 1] = last.trimEnd() + "…";
     return kept;
   };
-  const titleLines = lineCap(`bold 44px ${family}`, info.title, 3);
-  const authorLines = info.authors.length ? lineCap(`36px ${family}`, info.authors.join(", "), 2) : [];
+  // the source block at the bottom: which parts to show (all by default), drawn in the footer's font
+  const showTitle = info.show?.title !== false, showAuthors = info.show?.authors !== false && info.authors.length > 0, showWhere = info.show?.where !== false && !!info.where;
+  const hasSource = showTitle || showAuthors || showWhere;
+  const titleLines = showTitle ? lineCap(`bold 44px ${footFamily}`, info.title, 3) : [];
+  const authorLines = showAuthors ? lineCap(`36px ${footFamily}`, info.authors.join(", "), 2) : [];
   const baseTop = CARD_H - 290 - shape.safeBottom;
-  const srcTop = baseTop - (titleLines.length - 1) * 54 - Math.max(0, authorLines.length - 1) * 46;
+  const srcTop = hasSource ? baseTop - Math.max(0, titleLines.length - 1) * 54 - Math.max(0, authorLines.length - 1) * 46 - (showTitle || showAuthors ? 0 : 20) : baseTop + 110;
   const top = (showMark ? 340 : 220) + shape.safeTop, bottom = srcTop - 50, maxH = bottom - top - (info.speaker ? 90 : 0); // room under the quote for "— Dumbledore"
   const weight = style.bold ? "bold " : "";
   const mul = tw.sizeMul ?? 1;
@@ -188,14 +191,16 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
   }
 
   // the source: book, author, where in the book
-  ctx.fillStyle = accent; ctx.fillRect(center ? (CARD_W - 90) / 2 : rtl ? CARD_W - pad - 90 : pad, srcTop, 90, 6);
   const shorten = (s: string, font: string) => { ctx.font = font; let t = s; while (t.length > 1 && ctx.measureText(t).width > max) t = t.slice(0, -1); return t === s ? s : t.trimEnd() + "…"; };
-  ctx.fillStyle = fg; ctx.font = `bold 44px ${family}`;
-  let by = srcTop + 16;
-  for (const l of titleLines) { by += 54; ctx.fillText(l, x, by); }
-  ctx.fillStyle = muted; ctx.font = `36px ${family}`;
-  for (const l of authorLines) { by += l === authorLines[0] ? 54 : 46; ctx.fillText(l, x, by); }
-  if (info.where) { by += 50; ctx.fillText(shorten(info.where, `30px ${family}`), x, by); }
+  if (hasSource) {
+    ctx.fillStyle = accent; ctx.fillRect(center ? (CARD_W - 90) / 2 : rtl ? CARD_W - pad - 90 : pad, srcTop, 90, 6);
+    ctx.fillStyle = fg; ctx.font = `bold 44px ${footFamily}`;
+    let by = srcTop + 16;
+    for (const l of titleLines) { by += 54; ctx.fillText(l, x, by); }
+    ctx.fillStyle = muted; ctx.font = `36px ${footFamily}`;
+    for (const l of authorLines) { by += l === authorLines[0] ? 54 : 46; ctx.fillText(l, x, by); }
+    if (showWhere) { by += 50; ctx.fillText(shorten(info.where!, `30px ${footFamily}`), x, by); }
+  }
 
   // a small mark at the bottom: the library's icon and the name its owner gave it
   if (info.footer) {
