@@ -1,3 +1,4 @@
+import AiNote from "../components/AiNote";
 import AiDescribe from "../components/AiDescribe";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -10,7 +11,7 @@ import { toWebp } from "../lib/extract";
 import { CoverGridSkeleton, RowsSkeleton } from "../components/Skeleton";
 import BookCard from "../components/BookCard";
 
-export interface AuthorInfo { id: string; name: string; bio: string | null; born: string | null; died: string | null; website: string | null; hasPhoto: boolean; photoV: number; source: string | null; sourceUrl: string | null; books: number }
+export interface AuthorInfo { id: string; name: string; bio: string | null; born: string | null; died: string | null; website: string | null; bioAi?: boolean; hasPhoto: boolean; photoV: number; source: string | null; sourceUrl: string | null; books: number }
 interface Candidate { key: string; name: string; note: string; source: string }
 interface Details { bio: string | null; born: string | null; died: string | null; website: string | null; photoUrl: string | null; source: string; sourceUrl: string | null }
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
@@ -49,6 +50,7 @@ export default function Author() {
   const [form, setForm] = useState({ bio: "", born: "", died: "", website: "" });
   const [photoUrl, setPhotoUrl] = useState<string | null>(null); // a fetched photo waiting to be saved
   const [removePhoto, setRemovePhoto] = useState(false);
+  const [bioAi, setBioAi] = useState(false); // the bio is still an AI draft
   const [src, setSrc] = useState<{ source: string | null; sourceUrl: string | null }>({ source: null, sourceUrl: null });
   const [found, setFound] = useState<Candidate[] | null>(null);
   const [msg, setMsg] = useState("");
@@ -57,6 +59,7 @@ export default function Author() {
 
   const open = () => {
     if (!a) return;
+    setBioAi(!!a.bioAi);
     setForm({ bio: a.bio ?? "", born: a.born ?? "", died: a.died ?? "", website: a.website ?? "" });
     setSrc({ source: a.source, sourceUrl: a.sourceUrl }); setPhotoUrl(null); setRemovePhoto(false); setFound(null); setMsg(""); setError(""); setEditing(true);
     focusSoon("author-bio");
@@ -71,6 +74,7 @@ export default function Author() {
     mutationFn: (key: string) => api<{ details: Details }>(`/api/authors/${id}/lookup/details?key=${encodeURIComponent(key)}`),
     onMutate: () => { setError(""); setMsg(""); },
     onSuccess: ({ details: d }) => {
+      if (d.bio) setBioAi(false);
       setForm((f) => ({ bio: d.bio ?? f.bio, born: d.born ?? f.born, died: d.died ?? f.died, website: d.website ?? f.website }));
       setSrc({ source: d.source, sourceUrl: d.sourceUrl }); setPhotoUrl(d.photoUrl); setRemovePhoto(false); setFound(null);
       setMsg(`Filled in from ${d.source}. Check it, change anything that’s wrong, then Save.`); focusSoon("author-bio");
@@ -89,7 +93,7 @@ export default function Author() {
     onError: fail,
   });
   const save = useMutation({
-    mutationFn: () => api(`/api/authors/${id}`, { method: "PATCH", json: { ...form, source: src.source ?? "", sourceUrl: src.sourceUrl ?? "", ...(photoUrl ? { photoUrl } : {}), ...(removePhoto ? { removePhoto: true } : {}) } }),
+    mutationFn: () => api(`/api/authors/${id}`, { method: "PATCH", json: { ...form, bioAi, source: src.source ?? "", sourceUrl: src.sourceUrl ?? "", ...(photoUrl ? { photoUrl } : {}), ...(removePhoto ? { removePhoto: true } : {}) } }),
     onMutate: () => { setError(""); setMsg(""); },
     onSuccess: () => { setEditing(false); setMsg("Saved."); for (const k of ["author", "authors", "activity"]) qc.invalidateQueries({ queryKey: [k] }); },
     onError: fail,
@@ -108,7 +112,7 @@ export default function Author() {
           <h1 dir="auto" className="font-serif text-3xl font-bold leading-tight sm:text-4xl">{a.name}</h1>
           {dates && <p className="mt-1 text-muted">{dates}</p>}
           <p className="mt-1 text-sm text-muted">{a.books.toLocaleString()} {a.books === 1 ? "book" : "books"} in this library</p>
-          {!editing && a.bio && <p dir="auto" className="mt-4 max-w-prose whitespace-pre-line leading-relaxed">{a.bio}</p>}
+          {!editing && a.bio && <><p dir="auto" className="mt-4 max-w-prose whitespace-pre-line leading-relaxed">{a.bio}</p>{a.bioAi && <AiNote className="mt-1" />}</>}
           {!editing && !a.bio && <p className="mt-4 text-sm text-muted">{admin ? "No details yet. Use Edit details to add some, or fetch them from Open Library and Wikipedia." : "No details have been added for this author yet."}</p>}
           {!editing && (a.website || a.source) && (
             <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -157,7 +161,7 @@ export default function Author() {
             </ul>
           )}
           <div>
-            <div className="flex flex-wrap items-center justify-between gap-2"><label htmlFor="author-bio" className="block text-sm font-medium">About the author</label><AiDescribe kind="author" name={a?.name ?? ""} current={form.bio} facts={(booksQ.data?.books ?? []).length ? `Books by this author in the library: ${(booksQ.data?.books ?? []).slice(0, 12).map((x) => x.title).join("; ")}` : ""} onText={(t) => setForm((f) => ({ ...f, bio: t }))} /></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><label htmlFor="author-bio" className="block text-sm font-medium">About the author</label><AiDescribe kind="author" name={a?.name ?? ""} current={form.bio} facts={(booksQ.data?.books ?? []).length ? `Books by this author in the library: ${(booksQ.data?.books ?? []).slice(0, 12).map((x) => x.title).join("; ")}` : ""} onText={(t) => { setBioAi(true); setForm((f) => ({ ...f, bio: t })); }} /></div>
             <textarea id="author-bio" className="input mt-1 min-h-40 w-full" maxLength={5000} dir="auto" value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">

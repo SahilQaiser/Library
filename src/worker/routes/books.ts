@@ -36,7 +36,7 @@ const MIME: Record<Format, string> = {
 const MAX_UPLOAD = 100 * 1024 * 1024; // free-plan request body limit
 const STALE_PENDING_SECONDS = 15 * 60; // an unfinished upload nobody has touched for this long may be taken over
 
-const COLS = `id, title, authors, series, series_index, description, language, publisher, format, size_bytes,
+const COLS = `id, title, authors, series, series_index, description, description_ai, language, publisher, format, size_bytes,
   CASE WHEN cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, cover_v, two_page, recommended, approved, added_at, visibility, uploaded_by`;
 
 const EDIT_COLS = "title, authors, series, series_index, language, publisher, description, two_page";
@@ -58,7 +58,7 @@ function diffBook(before: any, after: any): Change[] {
 
 export const shape = (r: any) => ({
   id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[],
-  series: r.series, seriesIndex: r.series_index, description: r.description,
+  series: r.series, seriesIndex: r.series_index, description: r.description, descriptionAi: !!r.description_ai && !!r.description,
   language: r.language, publisher: r.publisher, format: r.format as Format,
   sizeBytes: r.size_bytes, hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0), twoPage: !!r.two_page, recommended: !!r.recommended, approved: r.approved === undefined ? true : !!r.approved, addedAt: r.added_at, visibility: (r.visibility ?? "public") as Visibility,
   ...(r.percent !== undefined ? { percent: r.percent } : {}),
@@ -561,6 +561,8 @@ function metaUpdates(b: any) {
   for (const f of ["series", "description", "language", "publisher"] as const) {
     if (typeof b[f] === "string" || b[f] === null) { sets.push(`${f} = ?`); vals.push(b[f]?.trim().slice(0, CAPS[f]) || null); }
   }
+  // "written with AI" is kept only when the editor says the text is still the AI's draft
+  if (typeof b.description === "string" || b.description === null) { sets.push("description_ai = ?"); vals.push(b.descriptionAi === true && b.description?.trim() ? 1 : 0); }
   if (b.seriesIndex === null || Number.isFinite(b.seriesIndex)) { sets.push("series_index = ?"); vals.push(b.seriesIndex); }
   if (typeof b.twoPage === "boolean") { sets.push("two_page = ?"); vals.push(b.twoPage ? 1 : 0); }
   return { sets, vals };

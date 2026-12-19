@@ -1,3 +1,4 @@
+import AiNote from "../components/AiNote";
 import { useEffect, useRef, useState } from "react";
 import { usePageTitle } from "../lib/pageTitle";
 import { StatusIcon } from "../components/StatusIcon";
@@ -223,6 +224,7 @@ export default function BookDetail() {
           {desc && (
             <div className="mt-6 max-w-prose">
               <p className={`whitespace-pre-line leading-relaxed ${long && !more ? "line-clamp-6" : ""}`}>{desc}</p>
+              {b.descriptionAi && <AiNote className="mt-1" />}
               {long && <button className="mt-1 text-sm text-link hover:underline" aria-expanded={more} onClick={() => setMore((v) => !v)}>{more ? "Show less" : "…more"}</button>}
             </div>
           )}

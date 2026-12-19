@@ -1295,3 +1295,32 @@ test("AI descriptions: admins only; needs a name and a Gemini key", async () => 
   assert.equal((await send("member", "POST", "/api/ai-cover/describe", { kind: "book", name: "X" })).status, 403);
   assert.equal((await send("admin", "POST", "/api/ai-cover/describe", { kind: "book", name: "X" })).status, 503, "no key in tests");
 });
+
+test("AI descriptions are marked for readers and the mark goes when the text is replaced or cleared", async () => {
+  await db.prepare(`INSERT INTO books (id, sha256, status, title, sort_title, authors, format, size_bytes, r2_key, uploaded_by, added_at, updated_at, visibility)
+    VALUES ('zxai-1','zxai-1','ready','Zxai one','zxai one','["Zxai Writer"]','epub',5,'books/zxai-1',NULL,1,1,'public')`).run();
+  const book = async () => (await (await get("member", "/api/books/zxai-1")).json()).book;
+  assert.equal((await send("admin", "PATCH", "/api/books/zxai-1", { description: "Drafted.", descriptionAi: true })).status, 200);
+  assert.equal((await book()).descriptionAi, true, "readers see the mark");
+  await send("admin", "PATCH", "/api/books/zxai-1", { description: "Typed by hand." });
+  assert.equal((await book()).descriptionAi, false, "replacing the text without the flag clears it");
+  await send("admin", "PATCH", "/api/books/zxai-1", { description: "", descriptionAi: true });
+  assert.equal((await book()).descriptionAi, false, "no text, no mark");
+  // author bio
+  const au = await db.prepare("SELECT id FROM authors WHERE name = 'Zxai Writer'").first() ?? { id: "zxai-a" };
+  if (au.id === "zxai-a") await db.prepare("INSERT INTO authors (id, name, created_at) VALUES ('zxai-a','Zxai Writer',1)").run();
+  assert.equal((await send("admin", "PATCH", `/api/authors/${au.id}`, { bio: "A bio.", bioAi: true })).status, 200);
+  assert.equal((await (await get("member", `/api/authors/${au.id}`)).json()).author.bioAi, true);
+  await send("admin", "PATCH", `/api/authors/${au.id}`, { bio: "Edited.", bioAi: false });
+  assert.equal((await (await get("member", `/api/authors/${au.id}`)).json()).author.bioAi, false);
+  // bundle
+  const bn = (await (await send("admin", "POST", "/api/bundles", { title: "Zxai Bundle", bookIds: ["zxai-1"] })).json());
+  const ref = bn.id ?? bn.ref;
+  await send("admin", "PATCH", `/api/bundles/${ref}`, { description: "Drafted bundle.", descriptionAi: true });
+  assert.equal((await (await get("member", `/api/bundles/${ref}`)).json()).bundle.descriptionAi, true);
+  await send("admin", "PATCH", `/api/bundles/${ref}`, { description: "Mine." });
+  assert.equal((await (await get("member", `/api/bundles/${ref}`)).json()).bundle.descriptionAi, false);
+  await db.prepare("DELETE FROM bundles WHERE title = 'Zxai Bundle'").run();
+  await db.prepare("DELETE FROM books WHERE id = 'zxai-1'").run();
+  await db.prepare("DELETE FROM authors WHERE name = 'Zxai Writer'").run();
+});

@@ -23,6 +23,7 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
     description: book.description ?? "",
   });
   const [twoPage, setTwoPage] = useState(!!book.twoPage);
+  const [aiDesc, setAiDesc] = useState(!!book.descriptionAi); // the description is still an AI draft
   const [cats, setCats] = useState<string[]>(() => (book.categories ?? []).map((c) => c.id));
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
 
@@ -39,6 +40,7 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
           language: f.language.trim() || null,
           publisher: f.publisher.trim() || null,
           description: f.description.trim() || null,
+          descriptionAi: aiDesc,
           ...(book.format === "pdf" ? { twoPage } : {}),
         },
       });
@@ -90,7 +92,7 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
           {coverMsg && <p role="status" className={`text-xs ${coverMsg.ok ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>{coverMsg.text}</p>}
         </div>
       </div>
-      <MetadataLookup title={f.title} authors={f.authors} onPick={(d) => setF((x) => ({ ...x, title: d.title || x.title, authors: d.authors.length ? d.authors.join(", ") : x.authors, publisher: d.publisher ?? x.publisher, language: d.language ?? x.language, description: d.description ?? x.description, series: d.series ?? x.series, seriesIndex: d.seriesIndex != null ? String(d.seriesIndex) : x.seriesIndex }))} />
+      <MetadataLookup title={f.title} authors={f.authors} onPick={(d) => { if (d.description) setAiDesc(false); setF((x) => ({ ...x, title: d.title || x.title, authors: d.authors.length ? d.authors.join(", ") : x.authors, publisher: d.publisher ?? x.publisher, language: d.language ?? x.language, description: d.description ?? x.description, series: d.series ?? x.series, seriesIndex: d.seriesIndex != null ? String(d.seriesIndex) : x.seriesIndex })); }} />
       <label className={field}><span className="text-muted">Title</span><input className="input" value={f.title} onChange={set("title")} maxLength={500} required /></label>
       <label className={field}><span className="text-muted">Authors (comma separated)</span><input className="input" value={f.authors} onChange={set("authors")} /></label>
       <div className="grid grid-cols-3 gap-3">
@@ -110,8 +112,8 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
       )}
       <CategoryPicker value={cats} onChange={setCats} />
       <label className={field}><span className="flex flex-wrap items-center justify-between gap-2"><span className="text-muted">Description</span>
-        <AiDescribe kind="book" name={f.title} current={f.description} facts={[f.authors && `Author: ${f.authors}`, f.series && `Series: ${f.series}`, f.publisher && `Publisher: ${f.publisher}`, f.language && `Language: ${f.language}`, f.description && `Existing text: ${f.description}`].filter(Boolean).join(". ")} onText={(t) => setF((x) => ({ ...x, description: t }))} /></span>
-        <textarea className="input min-h-28" value={f.description} onChange={set("description")} /></label>
+        <AiDescribe kind="book" name={f.title} current={f.description} facts={[f.authors && `Author: ${f.authors}`, f.series && `Series: ${f.series}`, f.publisher && `Publisher: ${f.publisher}`, f.language && `Language: ${f.language}`, f.description && `Existing text: ${f.description}`].filter(Boolean).join(". ")} onText={(t) => { setAiDesc(true); setF((x) => ({ ...x, description: t })); }} /></span>
+        <textarea className="input min-h-28" value={f.description} onChange={set("description")} />{aiDesc && f.description.trim() && <span className="block text-xs text-muted">Marked “written with AI” for readers. <button type="button" className="underline" onClick={() => setAiDesc(false)}>Remove the mark</button> if you rewrote it yourself.</span>}</label>
       {save.isError && <p className="text-sm text-red-700 dark:text-red-400">{(save.error as Error).message}</p>}
       <div className="flex gap-2">
         <button className="btn" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save changes"}</button>
