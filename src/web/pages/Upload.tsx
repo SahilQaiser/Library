@@ -32,6 +32,7 @@ function hintsOf(f: Form): string[] {
 }
 
 import QuotaBar from "../components/QuotaBar";
+import AiCover from "../components/AiCover";
 
 const MAX = 100 * 1024 * 1024; // Workers free-plan request body limit
 
@@ -292,7 +293,7 @@ export default function Upload() {
         <span className="text-muted">Who can see these books</span>
         <select className="input !w-auto" value={visibility} onChange={(e) => { setVisibility(e.target.value); visRef.current = e.target.value; }}>
           <option value="public">Everyone</option>
-          <option value="private">🔒 Only me (admins can still see it)</option>
+          <option value="private">🔒 Only me</option>
         </select>
       </label>}
       {isAdmin && <label className="flex flex-wrap items-center gap-3 text-sm">
@@ -399,6 +400,11 @@ export default function Upload() {
                       setItems((xs) => xs.map((x) => { if (x.id !== i.id) return x; if (x.coverUrl) URL.revokeObjectURL(x.coverUrl); return { ...x, cover: small, coverUrl: URL.createObjectURL(small), coverEdited: true, msg: undefined }; }));
                     }} />
                   </label>
+                  {isAdmin && <AiCover title={i.form.title} authors={i.form.authors} description={i.form.description} onUse={async (blob) => {
+                    const small = await toWebp(blob);
+                    if (!small) { setItems((xs) => xs.map((x) => (x.id === i.id ? { ...x, msg: "Couldn’t read that image" } : x))); return; }
+                    setItems((xs) => xs.map((x) => { if (x.id !== i.id) return x; if (x.coverUrl) URL.revokeObjectURL(x.coverUrl); return { ...x, cover: small, coverUrl: URL.createObjectURL(small), coverEdited: true, msg: undefined }; }));
+                  }} />}
                 </div>
                 <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
                   <div className="sm:col-span-2"><MetadataLookup title={i.form.title} authors={i.form.authors} onPick={(d) => setItems((xs) => xs.map((x) => (x.id === i.id && x.form ? { ...x, form: { ...x.form, title: d.title || x.form.title, authors: d.authors.length ? d.authors.join(", ") : x.form.authors, publisher: d.publisher ?? x.form.publisher, language: d.language ?? x.form.language, description: d.description ?? x.form.description, series: d.series ?? x.form.series, seriesIndex: d.seriesIndex != null ? String(d.seriesIndex) : x.form.seriesIndex } } : x)))} /></div>

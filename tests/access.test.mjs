@@ -1282,3 +1282,11 @@ test("open uploads: off by default; on = anyone uploads without approval, can ke
   await db.prepare("UPDATE users SET quota_bytes = NULL WHERE id = ?").bind(USERS.member.id).run();
   await db.prepare("DELETE FROM books WHERE title LIKE 'Zxopen %'").run();
 });
+
+test("AI covers: admins only; without a Gemini key it says so and sends nothing", async () => {
+  assert.equal((await get("member", "/api/ai-cover/status")).status, 403);
+  assert.equal((await send("member", "POST", "/api/ai-cover", { title: "X" })).status, 403);
+  assert.equal((await get(null, "/api/ai-cover/status")).status, 401);
+  assert.deepEqual(await (await get("admin", "/api/ai-cover/status")).json(), { enabled: false });
+  assert.equal((await send("admin", "POST", "/api/ai-cover", { title: "X" })).status, 503);
+});

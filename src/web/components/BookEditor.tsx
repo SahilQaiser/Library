@@ -5,6 +5,7 @@ import { api, putCover, type Book } from "../lib/api";
 import { toWebp } from "../lib/extract";
 import { refreshOfflineCover } from "../lib/offline";
 import Cover from "./Cover";
+import AiCover from "./AiCover";
 import MetadataLookup from "./MetadataLookup";
 import CategoryPicker from "./CategoryPicker";
 
@@ -83,6 +84,7 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
             </label>
             {book.hasCover && <button type="button" className="btn-ghost !py-1.5" disabled={busy} onClick={() => confirmThen("Remove this cover? The book will show a plain title card instead.", () => dropCover.mutate())}>Remove</button>}
           </div>
+          <AiCover title={f.title} authors={f.authors} description={f.description} onUse={async (blob) => { setCoverMsg(null); try { await setCover.mutateAsync(new File([blob], "cover", { type: blob.type })); } catch { /* shown by the mutation */ } }} />
           <p className="text-xs text-muted">Any picture works. It’s shrunk on your device before it’s sent, and your original isn’t kept.</p>
           {coverMsg && <p role="status" className={`text-xs ${coverMsg.ok ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>{coverMsg.text}</p>}
         </div>

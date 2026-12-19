@@ -7,6 +7,8 @@ export interface Env {
   // optional overrides for the storage page (defaults are the Cloudflare free-plan limits)
   // optional keys for the metadata lookup (wrangler secret put ...); without it only Open Library is used
   GOOGLE_BOOKS_KEY?: string;
+  GEMINI_API_KEY?: string; // admin-only AI covers (wrangler secret put GEMINI_API_KEY)
+  GEMINI_IMAGE_MODEL?: string; // optional: override the image model
   R2_QUOTA_GB?: string;
   D1_QUOTA_MB?: string;
 }
