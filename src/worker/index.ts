@@ -24,6 +24,7 @@ import { marker } from "./routes/marker";
 import { share, editable } from "./routes/share";
 import { lookup } from "./routes/lookup";
 import { authors } from "./routes/authors";
+import { fonts } from "./routes/fonts";
 
 const app = new Hono<AppEnv>();
 
@@ -35,7 +36,7 @@ app.use("*", originCheck);
 // Write endpoints take JSON only. A plain HTML form can't send application/json, so forged form posts
 // (text/plain, urlencoded, multipart) are refused even if everything else were bypassed. The two raw-file
 // upload routes (book files and covers, author photos) are the only exceptions.
-const RAW_UPLOAD = /^\/api\/(books\/[^/]+\/(file|cover)|authors\/[^/]+\/photo)$/;
+const RAW_UPLOAD = /^\/api\/(books\/[^/]+\/(file|cover)|authors\/[^/]+\/photo|fonts\/[^/]+\/(regular|bold))$/;
 app.use("/api/*", async (c, next) => {
   const m = c.req.method;
   if ((m === "POST" || m === "PUT" || m === "PATCH" || m === "DELETE") && !RAW_UPLOAD.test(new URL(c.req.url).pathname)) {
@@ -67,6 +68,7 @@ app.route("/api/journal", journal);
 app.route("/api/marker", marker);
 app.route("/api/lookup", lookup);
 app.route("/api/authors", authors);
+app.route("/api/fonts", fonts);
 app.route("/", share); // shared-link pages and public covers: before `files`, whose login check would turn them away
 app.route("/", files); // /files/:id, /covers/:id
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));

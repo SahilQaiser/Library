@@ -1,3 +1,4 @@
+import { customFamily, ensureCustomFont, isCustomId } from "./customFonts";
 import "@fontsource/lora/latin-400.css";
 import "@fontsource/lora/latin-700.css";
 import "@fontsource/lora/latin-400-italic.css";
@@ -14,7 +15,12 @@ import "@fontsource/caveat/latin-400.css";
 import "@fontsource/caveat/latin-700.css";
 /** Draws a quote as a shareable picture (done in the browser; nothing is sent anywhere). */
 export interface QuoteInfo { text: string; title: string; authors: string[]; where?: string; footer?: string; speaker?: string }
-export type FontId = "serif" | "sans" | "mono" | "hand";
+export type FontId = "serif" | "sans" | "mono" | "hand" | `custom:${string}`;
+/** A font the admin uploaded, once it has been loaded; anything else follows the design. */
+const familyFor = (id: FontId | undefined, fallback: FontId): string => {
+  if (id && isCustomId(id)) return `${customFamily(id)}, ${FONTS[0]!.css}`;
+  return FONTS.find((f) => f.id === (id ?? fallback))?.css ?? FONTS[0]!.css;
+};
 export interface CardStyle {
   id: string; name: string; bg: string | [string, string]; fg: string; accent: string; muted: string;
   font?: FontId; bold?: boolean; align?: "start" | "center"; border?: boolean; mark?: boolean;
@@ -34,7 +40,7 @@ export const CARD_STYLES: CardStyle[] = [
   { id: "ocean", name: "Ocean", bg: ["#0f2027", "#2c5364"], fg: "#f1fbff", accent: "#7fd6f5", muted: "#a6c9d6" },
 ];
 
-export const FONTS: { id: FontId; name: string; css: string }[] = [
+export const FONTS: { id: Exclude<FontId, `custom:${string}`>; name: string; css: string }[] = [
   { id: "serif", name: "Serif", css: `Lora, Georgia, "Times New Roman", serif` },
   { id: "sans", name: "Sans", css: `Inter, "Helvetica Neue", Arial, system-ui, sans-serif` },
   { id: "mono", name: "Typewriter", css: `"Courier Prime", "Courier New", Courier, monospace` },
@@ -87,7 +93,9 @@ export const contrast = (a: string, b: string) => { const x = lum(a), y = lum(b)
 
 export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: CardShape = CARD_SHAPES[0]!, scale = 1, tw: Tweaks = {}): Promise<Blob | null> {
   try { // the card's fonts load only when used, so ask for every weight and style the card draws before drawing
-    const fam = FONTS.find((f) => f.id === (tw.font ?? style.font ?? "serif"))!.css;
+    const want = tw.font ?? style.font ?? "serif";
+    if (isCustomId(want)) await ensureCustomFont(want);
+    const fam = familyFor(want, "serif");
     const text = `${info.text} ${info.title} ${info.authors.join(" ")} ${info.where ?? ""} ${info.speaker ?? ""} ${info.footer ?? ""}`;
     await Promise.all([fam, FONTS[0]!.css].flatMap((f) => ["", "bold ", "italic ", "italic bold "].map((v) => (document as any).fonts.load(`${v}40px ${f}`, text))));
   } catch { /* draw with what is there */ }
@@ -99,7 +107,7 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
   ctx.scale(scale, scale);
   const rtl = rtlText(info.text);
   const photo = tw.photo ?? null;
-  const family = FONTS.find((f) => f.id === (tw.font ?? style.font ?? "serif"))!.css;
+  const family = familyFor(tw.font, style.font ?? "serif");
   const center = (tw.align ?? style.align ?? "start") === "center";
   // colours: the design's, then the person's own; over a photo the text is white unless they chose otherwise
   const fg = tw.fg ?? (photo ? "#ffffff" : style.fg);

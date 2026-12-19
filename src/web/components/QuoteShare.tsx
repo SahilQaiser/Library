@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLibraryName } from "../lib/libraryName";
 import Sheet from "./Sheet";
+import { customFamily, ensureCustomFont, useCustomFonts, CUSTOM_PREFIX } from "../lib/customFonts";
 import { CARD_SHAPES, CARD_STYLES, MEDIUM, FONTS, contrast, drawQuoteCard, type CardStyle, type FontId, type QuoteInfo, type Tweaks } from "../lib/quoteCard";
 
 /** The person's own changes on top of a design: remembered on this device. (A photo is never remembered.) */
@@ -45,6 +46,11 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
   const shape = CARD_SHAPES.find((s) => s.id === shapeId) ?? CARD_SHAPES[0]!;
   const style = CARD_STYLES.find((s) => s.id === styleId) ?? CARD_STYLES[0]!;
   const [own, setOwn] = useState<Own>(readOwn);
+  const customFonts = useCustomFonts();
+  const customIds = customFonts.map((f) => `${CUSTOM_PREFIX}${f.id}`).join(",");
+  // an admin may have removed a font someone chose earlier: then the design's own font is used
+  const fontGone = !!own.font && own.font.startsWith(CUSTOM_PREFIX) && !customIds.split(",").includes(own.font);
+  useEffect(() => { for (const f of customFonts) void ensureCustomFont(`${CUSTOM_PREFIX}${f.id}`); }, [customIds]); // so the buttons show each font
   const [photo, setPhoto] = useState<ImageBitmap | null>(null);
   const [more, setMore] = useState(false);
   const [photoErr, setPhotoErr] = useState("");
@@ -70,7 +76,7 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
 
   // colours are redrawn a moment after the last change, not on every step of a colour picker
   const [settled, setSettled] = useState<Tweaks>({ ...own, photo });
-  useEffect(() => { const h = window.setTimeout(() => setSettled({ ...own, photo }), 180); return () => clearTimeout(h); }, [own, photo]);
+  useEffect(() => { const h = window.setTimeout(() => setSettled({ ...own, font: fontGone ? undefined : own.font, photo }), 180); return () => clearTimeout(h); }, [own, photo, fontGone]);
 
   const [blob, setBlob] = useState<Blob | null>(null);
   const [url, setUrl] = useState("");
@@ -169,8 +175,9 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
         <button className="block text-sm text-link underline" aria-expanded={more} aria-controls="quote-more" onClick={() => setMore((v) => !v)}>{more ? "Hide customise" : "Customise font, colours or photo"}</button>
         {more && (
           <div id="quote-more" className="space-y-3 rounded-lg border border-line p-3 text-sm">
-            <Segmented label="Font" value={own.font} onChange={(v) => change({ font: v })}
-              options={[{ v: undefined, name: "Default" }, ...FONTS.map((f) => ({ v: f.id as FontId | undefined, name: f.name, css: f.css }))]} />
+            <Segmented label="Font" value={fontGone ? undefined : own.font} onChange={(v) => change({ font: v })}
+              options={[{ v: undefined, name: "Default" }, ...FONTS.map((f) => ({ v: f.id as FontId | undefined, name: f.name, css: f.css })),
+                ...customFonts.map((f) => ({ v: `${CUSTOM_PREFIX}${f.id}` as FontId | undefined, name: f.name, css: customFamily(`${CUSTOM_PREFIX}${f.id}`) }))]} />
             <Segmented label="Size" value={own.sizeMul} onChange={(v) => change({ sizeMul: v })}
               options={[{ v: 0.8, name: "Smaller" }, { v: undefined, name: "Auto" }, { v: 1.2, name: "Larger" }]} />
             <Segmented label="Align" value={own.align} onChange={(v) => change({ align: v })}

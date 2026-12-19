@@ -7,6 +7,7 @@ import { THEMES as READER_THEMES, FONTS, MARGINS, DEFAULTS, loadSettings, type S
 import { useAuth } from "../lib/auth";
 import { useTheme } from "../lib/theme";
 import { THEMES } from "../components/AccountItems";
+import QuoteFontsAdmin from "../components/QuoteFontsAdmin";
 import { PIN_MAX, PIN_MIN, TIMEOUTS, checkPin, getConfig, lockNow, removeLock, setPin, setTimeoutMinutes, validPin } from "../lib/appLock";
 
 /** A row of choices where exactly one is on. */
@@ -216,6 +217,7 @@ export default function Settings() {
 
         <p role="status" className={ok ? "text-sm text-green-700 dark:text-green-400" : "sr-only"}>{ok}</p>
       </section>
+      {user?.role === "admin" && <QuoteFontsAdmin />}
       <AccountCard />
     </div>
   );
