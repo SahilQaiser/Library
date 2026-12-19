@@ -183,21 +183,20 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
   const copyBtn = canCopy && <button key="copy" className={canShare || story ? "btn-ghost flex-1" : "btn flex-1"} disabled={!blob} onClick={() => void copy()}>{justDid === "copy" ? "Copied ✓" : "Copy"}</button>;
 
   const pic = url ? <img src={url} alt={`Quote card: “${quote.text}”${quote.speaker ? `, said by ${quote.speaker}` : ""}, ${quote.title}`} className={`mx-auto w-auto max-w-full rounded-lg border border-line shadow-sm transition-opacity ${busy ? "opacity-50" : ""}`}
-    style={{ maxHeight: step === last ? "48dvh" : "30dvh" }} /> : null;
+    style={{ maxHeight: step === last ? "min(50dvh, 460px)" : "min(24dvh, 240px)" }} /> : null;
   const preview = failed ? <p role="alert" className="py-10 text-center text-sm text-red-700 dark:text-red-400">Couldn’t make the picture on this device.</p>
     : pic ? <div>
         <button className="block w-full" onClick={() => setBig(true)} aria-label="Preview the picture full size">{pic}</button>
-        <p className="mt-1 text-center text-xs text-muted">Tap the picture to preview it full size</p>
       </div>
-    : <div className={`mx-auto ${story ? "aspect-[9/16]" : "aspect-[4/5]"} h-[30dvh] animate-pulse rounded-lg bg-sunken`} aria-hidden />;
+    : <div className={`mx-auto ${story ? "aspect-[9/16]" : "aspect-[4/5]"} h-[24dvh] animate-pulse rounded-lg bg-sunken`} aria-hidden />;
 
   return (
-    <Sheet title="Share quote" onClose={onClose}
+    <Sheet title="Share quote" onClose={onClose} tall
       footer={step === last
-        ? <div className="space-y-2">
+        ? <div className="space-y-1">
             <p role="status" className={`text-center text-sm ${msg ? "text-ink" : "text-muted"}`}>{msg || (story ? "Save it, then add it to your story from your camera roll." : busy ? "Updating…" : "")}</p>
             <div className="flex gap-2">{story ? [saveBtn, shareBtn, copyBtn] : [shareBtn, copyBtn, saveBtn]}</div>
-            <button className="btn-ghost w-full" onClick={() => setStep(step - 1)}>← Back</button>
+            <button className="tap mx-auto flex text-sm text-link underline" onClick={() => setStep(step - 1)}>← Back</button>
           </div>
         : <div className="space-y-1">
             <div className="flex gap-2">
@@ -215,12 +214,12 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
       {/* where you are: stays in view with the picture while the choices scroll beneath */}
       <div className="sticky top-0 z-10 -mx-5 bg-surface px-5 pb-3 pt-1">
         <div className="mb-2 flex gap-1" aria-hidden>{STEPS.map((n, i) => <span key={n} className={`h-1 flex-1 rounded-full ${i <= step ? "bg-accent" : "bg-line"}`} />)}</div>
-        <p className="mb-2 text-xs text-muted">Step {step + 1} of {STEPS.length}</p>
+        <p className="mb-2 flex justify-between gap-2 text-xs text-muted"><span>Step {step + 1} of {STEPS.length}</span><span>Tap the picture to enlarge</span></p>
         {step < last && preview}
       </div>
 
       <div className="space-y-4 pt-1">
-        <h3 ref={heading} tabIndex={-1} className="font-serif text-base font-bold outline-none">{["Choose your quote", "Choose a design and size", "Choose the text style", "Share your picture"][step]}</h3>
+        <h3 ref={heading} tabIndex={-1} className={`font-serif text-base font-bold outline-none ${step === last ? "sr-only" : ""}`}>{["Choose your quote", "Choose a design and size", "Choose the text style", "Share your picture"][step]}</h3>
 
         {step === 0 && <>
           <label className="block text-sm"><span className="text-muted">Edit or trim the passage. Keep only the part you want.</span>
@@ -249,7 +248,7 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
             {CARD_SHAPES.map((s) => <Chip key={s.id} on={s.id === shape.id} onClick={() => { setShapeId(s.id); remember("quote.shape", s.id); }}>{s.name}</Chip>)}
           </div>
           <div className="space-y-3 rounded-lg border border-line p-3 text-sm">
-            <label className="flex items-center gap-2 text-muted">Background colour <input type="color" aria-label="Background colour" className="h-9 w-12 rounded border border-line bg-transparent" disabled={!!photo} value={own.bg ?? "#ffffff"} onChange={(e) => change({ bg: e.target.value })} />
+            <label className="flex items-center gap-2 text-muted">Background colour <input type="color" aria-label="Background colour" className="h-11 w-14 rounded border border-line bg-transparent" disabled={!!photo} value={own.bg ?? "#ffffff"} onChange={(e) => change({ bg: e.target.value })} />
               {own.bg && !photo && <button className="text-link underline" onClick={() => change({ bg: undefined })}>Use the design’s</button>}</label>
             {photo && own.bg && <p className="text-muted">Your background colour is hidden while a photo is used.</p>}
             <div className="space-y-2 border-t border-line pt-3">
@@ -277,7 +276,7 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
               options={[{ v: 0.8, name: "Smaller" }, { v: undefined, name: "Auto" }, { v: 1.2, name: "Larger" }]} />
             <Segmented label="Align" value={own.align} onChange={(v) => change({ align: v })}
               options={[{ v: undefined, name: "Default" }, { v: "start" as const, name: "⇤ Side" }, { v: "center" as const, name: "↔ Centre" }]} />
-            <label className="flex items-center gap-2 text-muted">Text colour <input type="color" aria-label="Text colour" className="h-9 w-12 rounded border border-line bg-transparent" value={own.fg ?? "#111111"} onChange={(e) => change({ fg: e.target.value })} />
+            <label className="flex items-center gap-2 text-muted">Text colour <input type="color" aria-label="Text colour" className="h-11 w-14 rounded border border-line bg-transparent" value={own.fg ?? "#111111"} onChange={(e) => change({ fg: e.target.value })} />
               {own.fg && <button className="text-link underline" onClick={() => change({ fg: undefined })}>Use the design’s</button>}</label>
             <div className="space-y-3 border-t border-line pt-3">
               <p className="font-semibold">Footer</p>
