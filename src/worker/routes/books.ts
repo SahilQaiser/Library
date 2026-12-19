@@ -440,6 +440,56 @@ books.post("/:id/commit", requireUploader, async (c) => {
   return c.json({ ok: true, approved: published });
 });
 
+// ---- the uploader shares their own book with chosen people (admins use the access panel above) ----
+const MAX_SHARE = 50;
+const personName = (name: string | null) => name?.trim() || "A member"; // never any part of an email address
+
+async function shareTarget(c: C) {
+  const me = c.get("user");
+  const row = await c.env.DB.prepare("SELECT id, title, visibility, approved FROM books WHERE id = ? AND status = 'ready' AND uploaded_by = ?").bind(c.req.param("id"), me.id)
+    .first<{ id: string; title: string; visibility: Visibility; approved: number }>();
+  // only the uploader, only while they can still see it (an admin may have taken it away), only plain public or private books
+  if (!row || !(await canSeeBook(c.env.DB, me, row.id))) return null;
+  return row;
+}
+
+books.get("/:id/share", async (c) => {
+  const row = await shareTarget(c);
+  if (!row) return c.json({ error: "Not found" }, 404);
+  const { results } = await c.env.DB.prepare(
+    `SELECT u.id, u.name, EXISTS (SELECT 1 FROM book_access ba WHERE ba.book_id = ? AND ba.user_id = u.id) AS shared
+       FROM users u WHERE u.disabled = 0 AND u.id != ? ORDER BY u.name COLLATE NOCASE, u.email`,
+  ).bind(row.id, c.get("user").id).all<{ id: string; name: string | null; shared: number }>();
+  return c.json({ visibility: row.visibility, locked: row.visibility === "premium" || !row.approved, people: results.map((r) => ({ id: r.id, name: personName(r.name), shared: !!r.shared })) });
+});
+
+books.put("/:id/share", async (c) => {
+  const row = await shareTarget(c);
+  if (!row) return c.json({ error: "Not found" }, 404);
+  if (row.visibility === "premium") return c.json({ error: "An admin made this book premium-only. Ask them to change who can see it." }, 403);
+  if (!row.approved) return c.json({ error: "This book is still waiting for approval." }, 403);
+  const me = c.get("user");
+  const b = await c.req.json<{ visibility?: string; userIds?: unknown }>().catch(() => ({}) as any);
+  if (b.visibility !== "public" && b.visibility !== "private") return c.json({ error: "Choose everyone or only you and chosen people" }, 400);
+  let ids: string[] = [];
+  if (b.visibility === "private") {
+    const wanted = Array.isArray(b.userIds) ? [...new Set(b.userIds.map(String))].filter((u) => u !== me.id) : [];
+    if (wanted.length > MAX_SHARE) return c.json({ error: `You can share a book with up to ${MAX_SHARE} people` }, 400);
+    for (let i = 0; i < wanted.length; i += 50) {
+      const part = wanted.slice(i, i + 50);
+      const { results } = await c.env.DB.prepare(`SELECT id FROM users WHERE disabled = 0 AND id IN (${part.map(() => "?").join(",")})`).bind(...part).all<{ id: string }>();
+      ids.push(...results.map((r) => r.id));
+    }
+  }
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE books SET visibility = ?, updated_at = ? WHERE id = ?").bind(b.visibility, now(), row.id),
+    c.env.DB.prepare("DELETE FROM book_access WHERE book_id = ?").bind(row.id),
+    ...(b.visibility === "private" ? [me.id, ...ids].map((u) => c.env.DB.prepare("INSERT OR IGNORE INTO book_access (book_id, user_id) VALUES (?,?)").bind(row.id, u)) : []),
+  ]);
+  void logActivity(c, "book.access", { type: "book", id: row.id, label: row.title }, b.visibility === "private" ? `shared with ${ids.length} ${ids.length === 1 ? "person" : "people"}` : "made public by its uploader");
+  return c.json({ ok: true, shared: ids.length });
+});
+
 // ---- admin: who can see this book ----
 books.get("/:id/access", requireAdmin, async (c) => {
   const row = await c.env.DB.prepare("SELECT visibility FROM books WHERE id = ?").bind(c.req.param("id")).first<{ visibility: Visibility }>();

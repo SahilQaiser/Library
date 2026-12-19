@@ -1389,3 +1389,41 @@ test("replace a book's file: details stay, positions stay unless the format chan
   assert.equal((await send("admin", "POST", `/api/books/${BOOKS.pub.id}/replace`, { sha256: sha(body3), format: "pdf", sizeBytes: body3.length })).status, 409);
   await send("admin", "DELETE", `/api/books/${id}`);
 });
+
+test("sharing your own book: only the uploader, names only, chosen people see it, others don't", async () => {
+  await db.prepare(`INSERT INTO books (id, sha256, status, title, sort_title, authors, format, size_bytes, r2_key, uploaded_by, added_at, updated_at, visibility, approved)
+    VALUES ('zxsh-1','zxsh-1','ready','Zxsh Mine','zxsh mine','["A"]','epub',5,'books/zxsh-1',?,1,1,'private',1)`).bind(USERS.uploader.id).run();
+  await db.prepare("INSERT INTO book_access (book_id, user_id) VALUES ('zxsh-1', ?)").bind(USERS.uploader.id).run();
+  const ids = async (who) => (await (await get(who, "/api/books")).json()).books.map((b) => b.id);
+  assert.ok((await ids("uploader")).includes("zxsh-1"));
+  assert.ok(!(await ids("grantee")).includes("zxsh-1"));
+  // not the uploader: not found, even for a member who could otherwise see it
+  assert.equal((await get("grantee", "/api/books/zxsh-1/share")).status, 404);
+  assert.equal((await send("grantee", "PUT", "/api/books/zxsh-1/share", { visibility: "public" })).status, 404);
+  // the picker lists names only, never emails, and never the uploader or disabled people
+  const body = await (await get("uploader", "/api/books/zxsh-1/share")).text();
+  assert.ok(!body.includes("@") && !body.includes("example.test"), body);
+  const list = JSON.parse(body);
+  assert.ok(!list.people.some((p) => p.id === USERS.uploader.id || p.id === USERS.disabled.id));
+  // share with the grantee
+  assert.equal((await send("uploader", "PUT", "/api/books/zxsh-1/share", { visibility: "private", userIds: [USERS.grantee.id, USERS.disabled.id, "nobody"] })).status, 200);
+  assert.ok((await ids("grantee")).includes("zxsh-1"), "the chosen person sees it");
+  assert.ok(!(await ids("member")).includes("zxsh-1"), "others still don't");
+  assert.ok((await ids("uploader")).includes("zxsh-1"), "the owner keeps it");
+  assert.deepEqual((await db.prepare("SELECT user_id FROM book_access WHERE book_id = 'zxsh-1' ORDER BY user_id").all()).results.map((r) => r.user_id).sort(), [USERS.grantee.id, USERS.uploader.id].sort(), "disabled and unknown people are not added");
+  assert.equal((await send("grantee", "PUT", "/api/books/zxsh-1/share", { visibility: "public" })).status, 404, "a recipient can't re-share it");
+  // public, then back to private (nobody chosen)
+  assert.equal((await send("uploader", "PUT", "/api/books/zxsh-1/share", { visibility: "public" })).status, 200);
+  assert.ok((await ids("member")).includes("zxsh-1"));
+  assert.equal((await send("uploader", "PUT", "/api/books/zxsh-1/share", { visibility: "private", userIds: [] })).status, 200);
+  assert.ok(!(await ids("member")).includes("zxsh-1"));
+  assert.ok((await ids("uploader")).includes("zxsh-1"));
+  assert.equal((await send("uploader", "PUT", "/api/books/zxsh-1/share", { visibility: "premium" })).status, 400, "only everyone or private");
+  // an admin's premium-only choice, or taking the book away from the uploader, ends their say
+  await db.prepare("UPDATE books SET visibility = 'premium' WHERE id = 'zxsh-1'").run();
+  assert.equal((await send("uploader", "PUT", "/api/books/zxsh-1/share", { visibility: "public" })).status, 403);
+  await db.prepare("UPDATE books SET visibility = 'private' WHERE id = 'zxsh-1'").run();
+  await db.prepare("DELETE FROM book_access WHERE book_id = 'zxsh-1'").run();
+  assert.equal((await send("uploader", "PUT", "/api/books/zxsh-1/share", { visibility: "public" })).status, 404, "an admin hid it from them");
+  await db.prepare("DELETE FROM books WHERE id = 'zxsh-1'").run();
+});
