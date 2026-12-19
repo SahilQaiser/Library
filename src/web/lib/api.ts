@@ -46,8 +46,25 @@ export interface Category { id: string; name: string; count?: number; sortOrder?
 export interface Book {
   id: string; title: string; authors: string[]; series: string | null; seriesIndex: number | null;
   description: string | null; language: string | null; publisher: string | null;
-  format: "epub" | "mobi" | "azw3" | "pdf"; sizeBytes: number; hasCover: boolean; coverV?: number; twoPage?: boolean; recommended?: boolean; approved?: boolean; descriptionAi?: boolean; myRating?: number | null; addedAt: number; percent?: number; visibility?: "public" | "premium" | "private";
+  format: "epub" | "mobi" | "azw3" | "pdf"; sizeBytes: number; hasCover: boolean; coverV?: number; twoPage?: boolean; recommended?: boolean; approved?: boolean; descriptionAi?: boolean; fileV?: number; myRating?: number | null; addedAt: number; percent?: number; visibility?: "public" | "premium" | "private";
   categories?: Category[]; authorIds?: Record<string, string>; uploader?: { id?: string; name: string } | null; canEdit?: boolean; // only on the single-book response
+}
+
+/** PUT a file with upload progress (fraction 0..1). */
+export function putBlob(url: string, body: Blob, onProgress?: (p: number) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", url);
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
+    x.onload = () => {
+      if (x.status < 300) return resolve();
+      let msg = x.statusText;
+      try { msg = JSON.parse(x.responseText).error ?? msg; } catch { /* keep statusText */ }
+      reject(new ApiError(x.status, msg));
+    };
+    x.onerror = () => reject(new Error("Network error"));
+    x.send(body);
+  });
 }
 
 /** Send an (already shrunk) cover image for a book. Raw bytes, not JSON. */

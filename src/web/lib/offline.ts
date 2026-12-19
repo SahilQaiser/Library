@@ -22,13 +22,13 @@ export async function savedIds(): Promise<Set<string>> {
 /** Download a book (and its cover and details) onto this device. */
 export async function saveBook(book: Book, onProgress: (fraction: number) => void): Promise<void> {
   const cache = await caches.open(BOOKS);
-  const res = await fetch(`/files/${book.id}`, { cache: "no-store" });
+  const res = await fetch(`/files/${book.id}?download=1`, { cache: "no-store" }); // ?download=1 goes past the saved copy, to the server
   if (res.status === 401) { notifyUnauthorized(); throw new Error("Please sign in again"); }
   if (!res.ok) throw new Error("Could not download the book");
   const blob = await readWithProgress(res, book.sizeBytes, onProgress, () => false);
   if (!blob) throw new Error("Download cancelled");
   try {
-    await cache.put(`/files/${book.id}`, new Response(blob, { headers: { "content-type": res.headers.get("content-type") ?? "application/octet-stream" } }));
+    await cache.put(`/files/${book.id}`, new Response(blob, { headers: { "content-type": res.headers.get("content-type") ?? "application/octet-stream", "x-file-v": String(book.fileV ?? 0) } }));
   } catch {
     throw new Error("Not enough storage space on this device");
   }
@@ -42,6 +42,14 @@ export async function saveBook(book: Book, onProgress: (fraction: number) => voi
     `/api/bookmarks?bookId=${book.id}`, `/api/highlights?bookId=${book.id}`,
   ]);
   void navigator.storage?.persist?.(); // ask the browser not to clear saved books when space runs low
+}
+
+/** If the copy saved on this device is older than the book's current file (it was replaced), save the new one. True if it did. */
+export async function refreshStaleOffline(book: Book): Promise<boolean> {
+  if (!offlineSupported() || !navigator.onLine) return false;
+  const hit = await (await caches.open(BOOKS)).match(`/files/${book.id}`);
+  if (!hit || (hit.headers.get("x-file-v") ?? "0") === String(book.fileV ?? 0)) return false;
+  try { await saveBook(book, () => {}); return true; } catch { return false; }
 }
 
 /** Fetch these read-only API paths and keep the answers for when the network is gone. */

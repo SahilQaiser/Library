@@ -20,7 +20,7 @@ files.get("/files/:id", async (c) => {
   obj.writeHttpMetadata(h);
   h.set("etag", obj.httpEtag);
   h.set("accept-ranges", "bytes");
-  h.set("cache-control", "private, max-age=3600");
+  h.set("cache-control", "private, no-cache"); // always check: a book's file can be replaced (the ETag makes the check cheap)
   // Always a download, never rendered in the page: uploaded files are untrusted.
   h.set("content-disposition", `attachment; filename*=UTF-8''${encodeURIComponent(row.title)}.${row.format}`);
   h.set("x-content-type-options", "nosniff");
