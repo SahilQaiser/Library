@@ -1,3 +1,4 @@
+import AiNote from "../components/AiNote";
 import AiDescribe from "../components/AiDescribe";
 import { useState } from "react";
 import { StatusIcon } from "../components/StatusIcon";
@@ -17,7 +18,7 @@ import { langCode } from "../lib/language";
 
 interface Volume extends Book { label: string | null; position: number }
 interface Detail {
-  bundle: { ref: string; kind: "bundle" | "series"; title: string; description: string | null; count: number; visibility?: "public" | "premium" | "private"; editable: boolean };
+  bundle: { ref: string; kind: "bundle" | "series"; title: string; description: string | null; descriptionAi?: boolean; count: number; visibility?: "public" | "premium" | "private"; editable: boolean };
   volumes: Volume[];
   progress: { total: number; finished: number; started: number; nextBookId: string | null; percent: number };
 }
@@ -63,7 +64,7 @@ export default function Bundle() {
             {bundle.visibility && bundle.visibility !== "public" && <span className="rounded-full border border-line px-2.5 py-0.5 text-muted">{vis(bundle.visibility)}</span>}
           </div>
           <h1 className="font-serif text-3xl font-bold leading-tight sm:text-4xl">{bundle.title}</h1>
-          {bundle.description && <p className="mt-4 max-w-prose whitespace-pre-line leading-relaxed">{bundle.description}</p>}
+          {bundle.description && <><p className="mt-4 max-w-prose whitespace-pre-line leading-relaxed">{bundle.description}</p>{bundle.descriptionAi && <AiNote className="mt-1" />}</>}
 
           {progress.total > 0 && (
             <div className="mt-5 flex max-w-sm items-center gap-3">
@@ -156,6 +157,7 @@ function BundleEditor({ bundle, volumes, onClose }: { bundle: Detail["bundle"]; 
   const nav = useNavigate();
   const [title, setTitle] = useState(bundle.title);
   const [description, setDescription] = useState(bundle.description ?? "");
+  const [descAi, setDescAi] = useState(!!bundle.descriptionAi); // still an AI draft
   const [items, setItems] = useState(() => volumes.map((v) => ({ bookId: v.id, title: v.title, authors: v.authors, label: v.label ?? "" })));
   const [search, setSearch] = useState("");
   const [msg, setMsg] = useState("");
@@ -172,7 +174,7 @@ function BundleEditor({ bundle, volumes, onClose }: { bundle: Detail["bundle"]; 
   const picks = (found.data?.books ?? []).filter((b) => !items.some((i) => i.bookId === b.id));
 
   const saveDetails = useMutation({
-    mutationFn: () => api(`/api/bundles/${bundle.ref}`, { method: "PATCH", json: { title, description } }),
+    mutationFn: () => api(`/api/bundles/${bundle.ref}`, { method: "PATCH", json: { title, description, descriptionAi: descAi } }),
     onSuccess: () => ok("Details saved"), onError: fail,
   });
   const saveVolumes = useMutation({
@@ -203,9 +205,9 @@ function BundleEditor({ bundle, volumes, onClose }: { bundle: Detail["bundle"]; 
       <div className="card max-w-prose space-y-3 p-4">
         <h3 className="font-serif text-lg font-bold">Details</h3>
         <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Bundle title" maxLength={200} />
-        <div className="flex justify-end"><AiDescribe kind="bundle" name={title} current={description} facts={items.length ? `Books in it: ${items.slice(0, 15).map((i) => (i.authors?.length ? `${i.title} by ${i.authors.join(", ")}` : i.title)).join("; ")}` : ""} onText={setDescription} /></div>
+        <div className="flex justify-end"><AiDescribe kind="bundle" name={title} current={description} facts={items.length ? `Books in it: ${items.slice(0, 15).map((i) => (i.authors?.length ? `${i.title} by ${i.authors.join(", ")}` : i.title)).join("; ")}` : ""} onText={(t) => { setDescAi(true); setDescription(t); }} /></div>
         <textarea className="input min-h-24" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description (optional)" />
-        <button className="btn" disabled={!title.trim() || saveDetails.isPending || (title === bundle.title && description === (bundle.description ?? ""))} onClick={() => saveDetails.mutate()}>Save details</button>
+        <button className="btn" disabled={!title.trim() || saveDetails.isPending || (title === bundle.title && description === (bundle.description ?? "") && descAi === !!bundle.descriptionAi)} onClick={() => saveDetails.mutate()}>Save details</button>
       </div>
 
       <div className="card max-w-prose space-y-3 p-4">

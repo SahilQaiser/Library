@@ -54,12 +54,12 @@ type Volume = VBook & { position: number; label: string | null };
 const bySeries = (a: VBook, b: VBook) =>
   (a.seriesIndex ?? Infinity) - (b.seriesIndex ?? Infinity) || a.sortTitle.localeCompare(b.sortTitle);
 
-interface BundleRow { id: string; title: string; description: string | null; visibility: Visibility; members: { bookId: string; position: number; label: string | null }[] }
+interface BundleRow { id: string; title: string; description: string | null; descriptionAi: boolean; visibility: Visibility; members: { bookId: string; position: number; label: string | null }[] }
 
 async function explicitBundles(c: C, onlyId?: string): Promise<BundleRow[]> {
   const acc = canSeeBundleSql(c.get("user"), "bu");
   const rows = (await c.env.DB.prepare(
-    `SELECT bu.id, bu.title, bu.description, bu.visibility FROM bundles bu WHERE ${onlyId ? "bu.id = ? AND " : ""}${acc.sql} ORDER BY bu.sort_title`,
+    `SELECT bu.id, bu.title, bu.description, bu.description_ai, bu.visibility FROM bundles bu WHERE ${onlyId ? "bu.id = ? AND " : ""}${acc.sql} ORDER BY bu.sort_title`,
   ).bind(...(onlyId ? [onlyId] : []), ...acc.args).all<any>()).results;
   if (!rows.length) return [];
   const mem = (await c.env.DB.prepare(
@@ -67,16 +67,16 @@ async function explicitBundles(c: C, onlyId?: string): Promise<BundleRow[]> {
       WHERE ${onlyId ? "bu.id = ? AND " : ""}${acc.sql} ORDER BY bb.bundle_id, bb.position`,
   ).bind(...(onlyId ? [onlyId] : []), ...acc.args).all<any>()).results;
   return rows.map((r) => ({
-    id: r.id, title: r.title, description: r.description, visibility: r.visibility,
+    id: r.id, title: r.title, description: r.description, descriptionAi: !!r.description_ai && !!r.description, visibility: r.visibility,
     members: mem.filter((m) => m.bundle_id === r.id).map((m) => ({ bookId: m.book_id, position: m.position, label: m.label })),
   }));
 }
 
-interface Group { kind: "bundle" | "series"; ref: string; title: string; description: string | null; visibility: Visibility; volumes: Volume[] }
+interface Group { kind: "bundle" | "series"; ref: string; title: string; description: string | null; descriptionAi?: boolean; visibility: Visibility; volumes: Volume[] }
 
 function bundleGroup(b: BundleRow, vmap: Map<string, VBook>): Group {
   const volumes = b.members.filter((m) => vmap.has(m.bookId)).map((m) => ({ ...vmap.get(m.bookId)!, position: m.position, label: m.label }));
-  return { kind: "bundle", ref: b.id, title: b.title, description: b.description, visibility: b.visibility, volumes };
+  return { kind: "bundle", ref: b.id, title: b.title, description: b.description, descriptionAi: b.descriptionAi, visibility: b.visibility, volumes };
 }
 function seriesGroup(key: string, books: VBook[]): Group {
   const sorted = [...books].sort(bySeries);
@@ -230,7 +230,7 @@ bundles.get("/:ref", async (c) => {
   const s = summarize(g, admin);
   return c.json({
     bundle: {
-      ref: g.ref, kind: g.kind, title: g.title, description: g.description, count: g.volumes.length,
+      ref: g.ref, kind: g.kind, title: g.title, description: g.description, descriptionAi: !!g.descriptionAi, count: g.volumes.length,
       ...(admin && g.kind === "bundle" ? { visibility: g.visibility } : {}), editable: admin && g.kind === "bundle",
     },
     volumes: g.volumes,
@@ -267,7 +267,7 @@ bundles.patch("/:id", requireAdmin, async (c) => {
     if (!title) return c.json({ error: "Give the bundle a title" }, 400);
     sets.push("title = ?", "sort_title = ?"); vals.push(title, sortKey(title));
   }
-  if (b.description !== undefined) { sets.push("description = ?"); vals.push(b.description ? String(b.description).slice(0, 3000) : null); }
+  if (b.description !== undefined) { sets.push("description = ?", "description_ai = ?"); vals.push(b.description ? String(b.description).slice(0, 3000) : null, b.descriptionAi === true && b.description ? 1 : 0); }
   if (b.visibility !== undefined) {
     if (!VISIBILITIES.includes(b.visibility)) return c.json({ error: "Invalid visibility" }, 400);
     sets.push("visibility = ?"); vals.push(b.visibility);

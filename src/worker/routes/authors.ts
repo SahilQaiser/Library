@@ -52,7 +52,7 @@ const match = "EXISTS (SELECT 1 FROM json_each(b.authors) j WHERE trim(j.value) 
 
 const shape = (r: any) => ({
   id: r.id, name: r.name, bio: r.bio ?? null, born: r.born ?? null, died: r.died ?? null, website: r.website ?? null,
-  hasPhoto: !!r.photo_key, photoV: Number(r.photo_v ?? 0), source: r.source ?? null, sourceUrl: r.source_url ?? null,
+  bioAi: !!r.bio_ai && !!r.bio, hasPhoto: !!r.photo_key, photoV: Number(r.photo_v ?? 0), source: r.source ?? null, sourceUrl: r.source_url ?? null,
 });
 
 /** Everyone with a book the viewer can see. */
@@ -215,6 +215,7 @@ authors.patch("/:id", requireAdmin, async (c) => {
     source: "source" in b ? clean(b.source, 60) || null : old.source,
     source_url: "sourceUrl" in b ? (b.sourceUrl ? safeUrl(b.sourceUrl) : null) : old.source_url,
   };
+  const bioAi = "bio" in b ? (b.bioAi === true && next.bio ? 1 : 0) : old.bio_ai;
   if ("website" in b && b.website && !next.website) return c.json({ error: "The website must start with http:// or https://" }, 400);
   let photoKey: string | null = old.photo_key, photoV: number = old.photo_v, photoNote = "";
   let stale: string | null = null;
@@ -227,8 +228,8 @@ authors.patch("/:id", requireAdmin, async (c) => {
     await c.env.BUCKET.put(key, p.bytes, { httpMetadata: { contentType: p.type } });
     stale = old.photo_key; photoKey = key; photoNote = "photo changed";
   }
-  await c.env.DB.prepare("UPDATE authors SET bio=?, born=?, died=?, website=?, source=?, source_url=?, photo_key=?, photo_v=?, updated_at=? WHERE id=?")
-    .bind(next.bio, next.born, next.died, next.website, next.source, next.source_url, photoKey, photoV, now(), id).run();
+  await c.env.DB.prepare("UPDATE authors SET bio=?, bio_ai=?, born=?, died=?, website=?, source=?, source_url=?, photo_key=?, photo_v=?, updated_at=? WHERE id=?")
+    .bind(next.bio, bioAi, next.born, next.died, next.website, next.source, next.source_url, photoKey, photoV, now(), id).run();
   if (stale && stale !== photoKey) c.executionCtx.waitUntil(c.env.BUCKET.delete(stale).catch(() => {}));
   const ch: Change[] = [];
   for (const [f, a, z] of [["bio", old.bio, next.bio], ["born", old.born, next.born], ["died", old.died, next.died], ["website", old.website, next.website]] as const) if ((a ?? "") !== (z ?? "")) ch.push({ f, a, b: z });
@@ -261,10 +262,10 @@ authors.post("/:id/merge", requireAdmin, async (c) => {
     c.env.DB.prepare("UPDATE author_aliases SET author_id = ? WHERE author_id = ?").bind(into, from),
     c.env.DB.prepare("INSERT OR REPLACE INTO author_aliases (name, author_id) VALUES (?,?)").bind(a.name, into),
     c.env.DB.prepare(
-      `UPDATE authors SET bio = COALESCE(NULLIF(bio, ''), ?), born = COALESCE(born, ?), died = COALESCE(died, ?), website = COALESCE(website, ?),
+      `UPDATE authors SET bio_ai = CASE WHEN (bio IS NULL OR bio = '') THEN ? ELSE bio_ai END, bio = COALESCE(NULLIF(bio, ''), ?), born = COALESCE(born, ?), died = COALESCE(died, ?), website = COALESCE(website, ?),
          source = CASE WHEN (bio IS NULL OR bio = '') AND ? IS NOT NULL THEN ? ELSE source END, source_url = CASE WHEN (bio IS NULL OR bio = '') AND ? IS NOT NULL THEN ? ELSE source_url END,
          photo_key = COALESCE(photo_key, ?), photo_v = photo_v + ?, updated_at = ? WHERE id = ?`,
-    ).bind(a.bio, a.born, a.died, a.website, a.bio, a.source, a.bio, a.source_url, a.photo_key, takePhoto ? 1 : 0, when, into),
+    ).bind(a.bio_ai ?? 0, a.bio, a.born, a.died, a.website, a.bio, a.source, a.bio, a.source_url, a.photo_key, takePhoto ? 1 : 0, when, into),
     c.env.DB.prepare("DELETE FROM authors WHERE id = ?").bind(from), // last, so a failed attempt can simply be repeated
   );
   for (let i = 0; i < stmts.length; i += 100) await c.env.DB.batch(stmts.slice(i, i + 100));
