@@ -74,10 +74,13 @@ research.put("/admin", requireAdmin, async (c) => {
 
 research.get("/admin/export", requireAdmin, async (c) => {
   const userId = c.req.query("userId");
+  const limit = Math.max(1, Math.min(50000, Math.floor(Number(c.req.query("limit"))) || 50000));
+  const viewing = c.req.query("why") === "view";
   const sql = `SELECT s.at, u.email, s.book_title AS bookTitle, s.book_id AS bookId, s.query, s.hits
-                 FROM search_log s JOIN users u ON u.id = s.user_id ${userId ? "WHERE s.user_id = ?" : ""} ORDER BY s.at DESC LIMIT 50000`;
+                 FROM search_log s JOIN users u ON u.id = s.user_id ${userId ? "WHERE s.user_id = ?" : ""} ORDER BY s.at DESC LIMIT ${limit}`;
   const st = c.env.DB.prepare(sql);
   const { results } = await (userId ? st.bind(userId) : st).all();
+  void logActivity(c, "research.search", { type: "setting", id: FLAG, label: "Research: in-book search history" }, `${viewing ? "looked at" : "downloaded"} ${userId ? "one person's" : "everyone's"} saved searches`);
   return c.json({ rows: results });
 });
 

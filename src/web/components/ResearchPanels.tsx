@@ -15,10 +15,20 @@ export function ResearchAdmin() {
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["research-admin"] }); forgetResearchStatus(); };
   const toggle = useMutation({ mutationFn: (enabled: boolean) => api("/api/research/admin", { method: "PUT", json: { enabled } }), onSuccess: refresh, onError: (e: Error) => setErr(e.message) });
   const wipe = useMutation({ mutationFn: (userId?: string) => api(`/api/research/admin${userId ? `?userId=${encodeURIComponent(userId)}` : ""}`, { method: "DELETE" }), onSuccess: refresh, onError: (e: Error) => setErr(e.message) });
+  type Row = { at: number; email: string; bookTitle: string; bookId: string; query: string; hits: number };
+  const [view, setView] = useState<{ who: string | "all"; label: string; rows: Row[] | null } | null>(null);
+  const show = async (who: string | "all", label: string) => {
+    if (view?.who === who) { setView(null); return; } // tapping Show again hides it
+    setErr(""); setView({ who, label, rows: null });
+    try {
+      const { rows } = await api<{ rows: Row[] }>(`/api/research/admin/export?why=view&limit=200${who === "all" ? "" : `&userId=${encodeURIComponent(who)}`}`);
+      setView({ who, label, rows });
+    } catch (e) { setView(null); setErr(e instanceof Error ? e.message : "Couldn’t load them."); }
+  };
   const download = async (userId?: string) => {
     setErr("");
     try {
-      const { rows } = await api<{ rows: { at: number; email: string; bookTitle: string; bookId: string; query: string; hits: number }[] }>(`/api/research/admin/export${userId ? `?userId=${encodeURIComponent(userId)}` : ""}`);
+      const { rows } = await api<{ rows: Row[] }>(`/api/research/admin/export${userId ? `?userId=${encodeURIComponent(userId)}` : ""}`);
       const csv = ["time,user,book,book id,search,results", ...rows.map((r) => [new Date(r.at * 1000).toISOString(), r.email, r.bookTitle, r.bookId, r.query, r.hits].map(csvCell).join(","))].join("\r\n");
       const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" })); a.download = "book-searches.csv"; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -38,16 +48,33 @@ export function ResearchAdmin() {
               <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                 <span className="min-w-0"><span className="block truncate">{u.name || u.email}</span><span className="text-xs text-muted">{u.enabled ? "included" : "not included now"} · {u.count} saved</span></span>
                 <span className="flex gap-2">
+                  {u.count > 0 && <button className="btn-ghost !py-1.5 text-sm" aria-expanded={view?.who === u.id} onClick={() => void show(u.id, u.name || u.email)}>{view?.who === u.id ? "Hide" : "Show"}</button>}
                   {u.count > 0 && <button className="btn-ghost !py-1.5 text-sm" onClick={() => void download(u.id)}>Download</button>}
-                  {u.count > 0 && <button className="btn-ghost !py-1.5 text-sm" onClick={async () => { if (await askConfirm(`Delete the ${u.count} saved searches for ${u.email}?`, { confirmLabel: "Delete", danger: true })) wipe.mutate(u.id); }}>Delete</button>}
+                  {u.count > 0 && <button className="btn-ghost !py-1.5 text-sm" onClick={async () => { if (await askConfirm(`Delete the ${u.count} saved searches for ${u.email}?`, { confirmLabel: "Delete", danger: true })) { wipe.mutate(u.id); if (view?.who === u.id) setView(null); } }}>Delete</button>}
                 </span>
               </li>
             ))}
           </ul>
         )}
+        {view && (
+          <div className="rounded-lg border border-line p-3 text-sm" aria-live="polite">
+            <p className="mb-2 font-medium">{view.who === "all" ? "Everyone" : view.label}{view.rows && <span className="font-normal text-muted"> · latest {view.rows.length}{view.rows.length === 200 ? " (download for all of them)" : ""}</span>}</p>
+            {!view.rows ? <p className="text-muted">Loading…</p> : view.rows.length === 0 ? <p className="text-muted">Nothing saved.</p> : (
+              <ul className="max-h-72 space-y-1.5 overflow-y-auto">
+                {view.rows.map((r, i) => (
+                  <li key={i} className="border-b border-line pb-1.5 last:border-0">
+                    <span className="break-words">“{r.query}”</span> <span className="text-muted">in {r.bookTitle || "a book"} · {r.hits} result{r.hits === 1 ? "" : "s"}</span>
+                    <span className="block text-xs text-muted">{view.who === "all" ? `${r.email} · ` : ""}{when(r.at)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap gap-2">
-          <button className="btn-ghost" disabled={!d.total} onClick={() => void download()}>Download all ({d.total})</button>
-          <button className="btn-ghost" disabled={!d.total || wipe.isPending} onClick={async () => { if (await askConfirm(`Delete all ${d.total} saved searches? This can’t be undone.`, { confirmLabel: "Delete all", danger: true })) wipe.mutate(undefined); }}>Delete all</button>
+          <button className="btn-ghost" disabled={!d.total} aria-expanded={view?.who === "all"} onClick={() => void show("all", "Everyone")}>{view?.who === "all" ? "Hide all" : `Show all (${d.total})`}</button>
+          <button className="btn-ghost" disabled={!d.total} onClick={() => void download()}>Download all</button>
+          <button className="btn-ghost" disabled={!d.total || wipe.isPending} onClick={async () => { if (await askConfirm(`Delete all ${d.total} saved searches? This can’t be undone.`, { confirmLabel: "Delete all", danger: true })) { wipe.mutate(undefined); setView(null); } }}>Delete all</button>
         </div>
         {err && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{err}</p>}
       </>}
