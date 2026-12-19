@@ -1287,7 +1287,7 @@ test("AI covers: admins only; without a Gemini key it says so and sends nothing"
   assert.equal((await get("member", "/api/ai-cover/status")).status, 403);
   assert.equal((await send("member", "POST", "/api/ai-cover", { title: "X" })).status, 403);
   assert.equal((await get(null, "/api/ai-cover/status")).status, 401);
-  assert.deepEqual(await (await get("admin", "/api/ai-cover/status")).json(), { enabled: false });
+  assert.equal((await (await get("admin", "/api/ai-cover/status")).json()).enabled, false);
   assert.equal((await send("admin", "POST", "/api/ai-cover", { title: "X" })).status, 503);
 });
 
@@ -1323,4 +1323,24 @@ test("AI descriptions are marked for readers and the mark goes when the text is 
   await db.prepare("DELETE FROM bundles WHERE title = 'Zxai Bundle'").run();
   await db.prepare("DELETE FROM books WHERE id = 'zxai-1'").run();
   await db.prepare("DELETE FROM authors WHERE name = 'Zxai Writer'").run();
+});
+
+test("AI daily limits: admins set them, a limit of 0 blocks, failed requests aren't counted", async () => {
+  assert.equal((await send("member", "PUT", "/api/ai-cover/limits", { cover: 5 })).status, 403);
+  assert.equal((await send("admin", "PUT", "/api/ai-cover/limits", { cover: -1 })).status, 400);
+  const st = await (await get("admin", "/api/ai-cover/status")).json();
+  assert.deepEqual([st.cover.cap, st.cover.used, st.describe.cap], [30, 0, 200], "defaults");
+  // no Gemini key in tests, so every request fails and gives its use back
+  for (let i = 0; i < 3; i++) assert.equal((await send("admin", "POST", "/api/ai-cover", { title: "X" })).status, 503);
+  assert.equal((await (await get("admin", "/api/ai-cover/status")).json()).cover.used, 0, "failures don't count");
+  assert.equal((await send("admin", "PUT", "/api/ai-cover/limits", { cover: 0, describe: 1 })).status, 200);
+  assert.equal((await send("admin", "POST", "/api/ai-cover", { title: "X" })).status, 429, "limit 0 blocks");
+  assert.equal((await send("admin", "POST", "/api/ai-cover/describe", { kind: "book", name: "X" })).status, 503, "description limit 1 still lets a try through");
+  // a used-up day blocks the next try
+  const day = new Date().toISOString().slice(0, 10);
+  await db.prepare("INSERT OR REPLACE INTO app_flags (key, value, updated_at) VALUES (?, '1', 1)").bind(`ai.used.describe.${day}`).run();
+  const blocked = await send("admin", "POST", "/api/ai-cover/describe", { kind: "book", name: "X" });
+  assert.equal(blocked.status, 429);
+  assert.match((await blocked.json()).error, /limit of 1 descriptions/);
+  await db.prepare("DELETE FROM app_flags WHERE key LIKE 'ai.%'").run();
 });

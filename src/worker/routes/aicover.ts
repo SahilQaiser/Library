@@ -1,6 +1,7 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { AppEnv } from "../env";
 import { requireAdmin, requireReady } from "../auth/middleware";
+import { now } from "../auth/session";
 import { logActivity } from "../activity";
 
 // Admin-only: draw a book cover with Google Gemini. The key stays here (wrangler secret GEMINI_API_KEY); the browser
@@ -11,9 +12,63 @@ aicover.use("*", requireReady, requireAdmin);
 const DEFAULT_MODEL = "gemini-2.5-flash-image";
 const clip = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
-aicover.get("/status", (c) => c.json({ enabled: !!c.env.GEMINI_API_KEY }));
+// ---- daily limits: one shared count for all admins, per day (UTC), so a slip can't spend the Google credit ----
+const KINDS_CAP = { cover: { key: "ai.cap.cover", def: 30, noun: "covers" }, describe: { key: "ai.cap.describe", def: 200, noun: "descriptions" } } as const;
+type Kind = keyof typeof KINDS_CAP;
+const dayKey = (kind: Kind) => `ai.used.${kind}.${new Date().toISOString().slice(0, 10)}`;
+const num = (v: string | undefined | null, d: number) => (v != null && Number.isFinite(Number(v)) ? Math.max(0, Math.floor(Number(v))) : d);
 
-aicover.post("/", async (c) => {
+async function usage(db: D1Database, kind: Kind) {
+  const [cap, used] = await Promise.all([
+    db.prepare("SELECT value FROM app_flags WHERE key = ?").bind(KINDS_CAP[kind].key).first<{ value: string }>(),
+    db.prepare("SELECT value FROM app_flags WHERE key = ?").bind(dayKey(kind)).first<{ value: string }>(),
+  ]);
+  return { cap: num(cap?.value, KINDS_CAP[kind].def), used: num(used?.value, 0) };
+}
+
+/** Takes one of today's uses in a single statement, so two quick taps can't both slip past the limit. */
+async function takeSlot(db: D1Database, kind: Kind): Promise<boolean> {
+  const { cap } = await usage(db, kind);
+  const r = await db.prepare(
+    `INSERT INTO app_flags (key, value, updated_at) SELECT ?, '1', ? WHERE ? > 0
+     ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT), updated_at = excluded.updated_at WHERE CAST(value AS INTEGER) < ?`,
+  ).bind(dayKey(kind), now(), cap, cap).run();
+  return r.meta.changes > 0;
+}
+const giveBack = (db: D1Database, kind: Kind) =>
+  db.prepare("UPDATE app_flags SET value = CAST(MAX(CAST(value AS INTEGER) - 1, 0) AS TEXT) WHERE key = ?").bind(dayKey(kind)).run();
+
+/** Runs a Gemini request inside the daily limit. A request that fails costs nothing, so it gives its use back. */
+async function limited(c: Context<AppEnv>, kind: Kind, run: (c: Context<AppEnv>) => Promise<Response>): Promise<Response> {
+  if (!(await takeSlot(c.env.DB, kind))) {
+    const { cap } = await usage(c.env.DB, kind);
+    return c.json({ error: `Today’s limit of ${cap} ${KINDS_CAP[kind].noun} is used up. It starts again tomorrow (UTC), or an admin can raise it in Settings.` }, 429);
+  }
+  let res: Response;
+  try { res = await run(c); } catch (e) { await giveBack(c.env.DB, kind); throw e; }
+  if (res.status >= 400) await giveBack(c.env.DB, kind);
+  return res;
+}
+
+aicover.get("/status", async (c) => {
+  const [cover, describe] = await Promise.all([usage(c.env.DB, "cover"), usage(c.env.DB, "describe")]);
+  return c.json({ enabled: !!c.env.GEMINI_API_KEY, cover, describe });
+});
+
+aicover.put("/limits", async (c) => {
+  const b = await c.req.json<{ cover?: number; describe?: number }>().catch(() => ({}) as any);
+  for (const kind of ["cover", "describe"] as const) {
+    const v = b[kind];
+    if (v === undefined) continue;
+    if (!Number.isInteger(v) || v < 0 || v > 100000) return c.json({ error: "Enter a whole number from 0 to 100000." }, 400);
+    await c.env.DB.prepare("INSERT INTO app_flags (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+      .bind(KINDS_CAP[kind].key, String(v), now()).run();
+  }
+  void logActivity(c, "ai.limits", { type: "setting", id: "ai.limits", label: "AI daily limits" }, `covers ${b.cover ?? "unchanged"}, descriptions ${b.describe ?? "unchanged"}`);
+  return c.json({ ok: true });
+});
+
+const makeCover = async (c: Context<AppEnv>): Promise<Response> => {
   const key = c.env.GEMINI_API_KEY;
   if (!key) return c.json({ error: "Gemini isn’t set up. Add the GEMINI_API_KEY secret." }, 503);
   const b = await c.req.json<{ title?: string; authors?: string; description?: string; hint?: string }>().catch(() => ({}) as any);
@@ -49,14 +104,15 @@ aicover.post("/", async (c) => {
   const bin = Uint8Array.from(atob(img.data), (ch) => ch.charCodeAt(0));
   void logActivity(c, "book.cover", { type: "setting", id: null, label: title }, "generated a cover with Gemini (not saved yet)");
   return new Response(bin, { headers: { "content-type": img.mimeType ?? img.mime_type ?? "image/png", "cache-control": "no-store" } });
-});
+};
+aicover.post("/", (c) => limited(c, "cover", makeCover));
 
 // ---- descriptions (books, authors, bundles) ----
 // Text only, a small fraction of the cost of a cover. The draft goes back to the admin's editing box and is saved only if they save it.
 const TEXT_MODEL = "gemini-flash-lite-latest";
 const KINDS = { book: "a book", author: "an author", bundle: "a bundle (a collection of books read together)" } as const;
 
-aicover.post("/describe", async (c) => {
+const makeDescription = async (c: Context<AppEnv>): Promise<Response> => {
   const key = c.env.GEMINI_API_KEY;
   if (!key) return c.json({ error: "Gemini isn’t set up. Add the GEMINI_API_KEY secret." }, 503);
   const b = await c.req.json<{ kind?: string; name?: string; facts?: string; hint?: string }>().catch(() => ({}) as any);
@@ -92,4 +148,5 @@ aicover.post("/describe", async (c) => {
   const text = ((data?.candidates?.[0]?.content?.parts ?? []) as any[]).map((p) => (typeof p.text === "string" ? p.text : "")).join("").trim().replace(/^["“]|["”]$/g, "").slice(0, kind === "bundle" ? 3000 : 5000);
   if (!text) return c.json({ error: "Gemini didn’t write anything (it may have declined). Try again." }, 502);
   return c.json({ text });
-});
+};
+aicover.post("/describe", (c) => limited(c, "describe", makeDescription));

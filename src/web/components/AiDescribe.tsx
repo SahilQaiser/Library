@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
+import type { AiStatus } from "./AiLimits";
 import { askConfirm } from "../lib/dialog";
 
 /**
@@ -8,7 +9,8 @@ import { askConfirm } from "../lib/dialog";
  * nothing is saved until the admin saves the form as usual. `facts` are details from the library the AI may rely on.
  */
 export default function AiDescribe({ kind, name, facts, current, onText }: { kind: "book" | "author" | "bundle"; name: string; facts: string; current: string; onText: (t: string) => void }) {
-  const status = useQuery({ queryKey: ["ai-cover-status"], queryFn: () => api<{ enabled: boolean }>("/api/ai-cover/status"), staleTime: 300_000 });
+  const status = useQuery({ queryKey: ["ai-cover-status"], queryFn: () => api<AiStatus>("/api/ai-cover/status"), staleTime: 300_000 });
+  const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState(false);
@@ -18,7 +20,7 @@ export default function AiDescribe({ kind, name, facts, current, onText }: { kin
     setBusy(true); setErr(""); setDone(false);
     try { const { text } = await api<{ text: string }>("/api/ai-cover/describe", { method: "POST", json: { kind, name, facts } }); onText(text); setDone(true); }
     catch (e) { setErr(e instanceof Error ? e.message : "Couldn’t write it."); }
-    finally { setBusy(false); }
+    finally { setBusy(false); void qc.invalidateQueries({ queryKey: ["ai-cover-status"] }); }
   };
   return (
     <span className="inline-flex flex-wrap items-center gap-2 text-sm">
