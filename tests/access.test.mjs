@@ -1290,3 +1290,8 @@ test("AI covers: admins only; without a Gemini key it says so and sends nothing"
   assert.deepEqual(await (await get("admin", "/api/ai-cover/status")).json(), { enabled: false });
   assert.equal((await send("admin", "POST", "/api/ai-cover", { title: "X" })).status, 503);
 });
+
+test("AI descriptions: admins only; needs a name and a Gemini key", async () => {
+  assert.equal((await send("member", "POST", "/api/ai-cover/describe", { kind: "book", name: "X" })).status, 403);
+  assert.equal((await send("admin", "POST", "/api/ai-cover/describe", { kind: "book", name: "X" })).status, 503, "no key in tests");
+});

@@ -9,6 +9,7 @@ export interface Env {
   GOOGLE_BOOKS_KEY?: string;
   GEMINI_API_KEY?: string; // admin-only AI covers (wrangler secret put GEMINI_API_KEY)
   GEMINI_IMAGE_MODEL?: string; // optional: override the image model
+  GEMINI_TEXT_MODEL?: string; // optional: override the model that writes descriptions
   R2_QUOTA_GB?: string;
   D1_QUOTA_MB?: string;
 }
