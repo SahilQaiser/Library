@@ -7,12 +7,13 @@ import { refreshOfflineCover } from "../lib/offline";
 import Cover from "./Cover";
 import AiCover from "./AiCover";
 import AiDescribe from "./AiDescribe";
-import ReplaceFile from "./ReplaceFile";
 import MetadataLookup from "./MetadataLookup";
-import CategoryPicker from "./CategoryPicker";
 
-/** Admin-only form to fix a book's details, e.g. series name and volume number so volumes group correctly. */
-export default function BookEditor({ book, onClose }: { book: Book; onClose: () => void }) {
+/**
+ * The editing form for a book's details and cover. It stays mounted while the Manage tabs change, so nothing typed is lost:
+ * `tab` says which part is showing ("details" or "cover"). Categories, file and access have their own tabs and save on their own.
+ */
+export default function BookEditor({ book, tab, onClose, onSaved }: { book: Book; tab: "details" | "cover"; onClose: () => void; onSaved: () => void }) {
   const qc = useQueryClient();
   const [f, setF] = useState({
     title: book.title,
@@ -25,7 +26,6 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
   });
   const [twoPage, setTwoPage] = useState(!!book.twoPage);
   const [aiDesc, setAiDesc] = useState(!!book.descriptionAi); // the description is still an AI draft
-  const [cats, setCats] = useState<string[]>(() => (book.categories ?? []).map((c) => c.id));
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
 
   const save = useMutation({
@@ -45,11 +45,10 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
           ...(book.format === "pdf" ? { twoPage } : {}),
         },
       });
-      await api(`/api/books/${book.id}/categories`, { method: "PUT", json: { categoryIds: cats } });
     },
     onSuccess: () => {
       for (const key of ["book", "books", "categories", "bundles", "bundle", "bundle-for", "listBooks", "progress", "lists"]) qc.invalidateQueries({ queryKey: [key] });
-      onClose();
+      onSaved();
     },
   });
 
@@ -74,9 +73,8 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
 
   const field = "block space-y-1 text-sm";
   return (
-    <form className="card mt-6 max-w-prose space-y-3 p-4" onSubmit={(e) => { e.preventDefault(); if (f.title.trim()) save.mutate(); }}>
-      <h2 className="font-serif text-lg font-bold">Edit details</h2>
-      <div className="flex items-start gap-4">
+    <form className="max-w-prose space-y-3" onSubmit={(e) => { e.preventDefault(); if (f.title.trim()) save.mutate(); }}>
+      <div className={`items-start gap-4 ${tab === "cover" ? "flex" : "hidden"}`}>
         <Cover book={book} className="w-20 shrink-0" />
         <div className="min-w-0 space-y-2 text-sm">
           <span className="text-muted">Cover</span>
@@ -93,7 +91,7 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
           {coverMsg && <p role="status" className={`text-xs ${coverMsg.ok ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>{coverMsg.text}</p>}
         </div>
       </div>
-      <ReplaceFile book={book} />
+      <div className={tab === "details" ? "space-y-3" : "hidden"}>
       <MetadataLookup title={f.title} authors={f.authors} onPick={(d) => { if (d.description) setAiDesc(false); setF((x) => ({ ...x, title: d.title || x.title, authors: d.authors.length ? d.authors.join(", ") : x.authors, publisher: d.publisher ?? x.publisher, language: d.language ?? x.language, description: d.description ?? x.description, series: d.series ?? x.series, seriesIndex: d.seriesIndex != null ? String(d.seriesIndex) : x.seriesIndex })); }} />
       <label className={field}><span className="text-muted">Title</span><input className="input" value={f.title} onChange={set("title")} maxLength={500} required /></label>
       <label className={field}><span className="text-muted">Authors (comma separated)</span><input className="input" value={f.authors} onChange={set("authors")} /></label>
@@ -112,14 +110,14 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
           <span><span className="font-medium">Two-page scan</span><span className="block text-xs text-muted">Each sheet holds two book pages. Readers see it split into single pages by default, and can switch back in the reader’s Aa menu.</span></span>
         </label>
       )}
-      <CategoryPicker value={cats} onChange={setCats} />
       <label className={field}><span className="flex flex-wrap items-center justify-between gap-2"><span className="text-muted">Description</span>
         <AiDescribe kind="book" name={f.title} current={f.description} facts={[f.authors && `Author: ${f.authors}`, f.series && `Series: ${f.series}`, f.publisher && `Publisher: ${f.publisher}`, f.language && `Language: ${f.language}`, f.description && `Existing text: ${f.description}`].filter(Boolean).join(". ")} onText={(t) => { setAiDesc(true); setF((x) => ({ ...x, description: t })); }} /></span>
         <textarea className="input min-h-28" value={f.description} onChange={set("description")} />{aiDesc && f.description.trim() && <span className="block text-xs text-muted">Marked “written with AI” for readers. <button type="button" className="underline" onClick={() => setAiDesc(false)}>Remove the mark</button> if you rewrote it yourself.</span>}</label>
       {save.isError && <p className="text-sm text-red-700 dark:text-red-400">{(save.error as Error).message}</p>}
       <div className="flex gap-2">
         <button className="btn" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save changes"}</button>
-        <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn-ghost" onClick={onClose}>Discard changes</button>
+      </div>
       </div>
     </form>
   );

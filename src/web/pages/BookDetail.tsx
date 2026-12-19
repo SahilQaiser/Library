@@ -4,7 +4,6 @@ import { usePageTitle } from "../lib/pageTitle";
 import { StatusIcon } from "../components/StatusIcon";
 import { PageSkeleton } from "../components/Skeleton";
 import { confirmThen } from "../lib/dialog";
-import RecommendPanel from "../components/RecommendPanel";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, type Book, type BundleLink } from "../lib/api";
@@ -12,9 +11,8 @@ import { forgetQueuedProgress } from "../lib/offline";
 import { useAuth } from "../lib/auth";
 import Cover from "../components/Cover";
 import ListPicker, { type ListInfo } from "../components/ListPicker";
-import AccessPanel from "../components/AccessPanel";
+import ManageBook, { type ManageTab } from "../components/ManageBook";
 import OfflineButton from "../components/OfflineButton";
-import BookEditor from "../components/BookEditor";
 import Rating from "../components/Rating";
 import Reviews from "../components/Reviews";
 import Journal from "../components/Journal";
@@ -44,7 +42,7 @@ export default function BookDetail() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const [more, setMore] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [manageTab, setManageTab] = useState<ManageTab>("overview");
   const [manageOpen, setManageOpen] = useState(false);
   const [err, setErr] = useState("");
   const [note, setNoteText] = useState(""); // a short confirmation, shown and announced, then cleared
@@ -52,7 +50,7 @@ export default function BookDetail() {
   const say = (m: string) => { setNoteText(m); window.clearTimeout(noteTimer.current); noteTimer.current = window.setTimeout(() => setNoteText(""), 4000); };
   useEffect(() => () => window.clearTimeout(noteTimer.current), []);
   // moving to another book (e.g. "Next volume") re-uses this screen: start it fresh
-  useEffect(() => { setEditing(false); setMore(false); setErr(""); }, [id]);
+  useEffect(() => { setManageTab("overview"); setMore(false); setErr(""); }, [id]);
   const [params] = useSearchParams();
   const bundleRef = params.get("bundle");
   const rq = bundleRef ? `?bundle=${encodeURIComponent(bundleRef)}` : "";
@@ -61,7 +59,7 @@ export default function BookDetail() {
   // "?edit=1" (from the Library health page) opens the book's edit form straight away
   useEffect(() => {
     if (params.get("edit") !== "1" || !data?.book?.canEdit) return;
-    setManageOpen(true); setEditing(true);
+    setManageOpen(true); setManageTab("details");
     window.setTimeout(() => document.getElementById("manage-book")?.scrollIntoView({ block: "start", behavior: "smooth" }), 100);
   }, [id, data?.book?.canEdit]); // eslint-disable-line react-hooks/exhaustive-deps
   const prog = useQuery({ queryKey: ["progress", id], queryFn: () => api<{ progress: { percent: number } | null }>(`/api/progress/${id}`) });
@@ -251,21 +249,9 @@ export default function BookDetail() {
           {(user?.role === "admin" || b.canEdit) && (
             <details id="manage-book" className="card mt-8" open={manageOpen} onToggle={(e) => setManageOpen((e.currentTarget as HTMLDetailsElement).open)}>
               <summary className="cursor-pointer select-none px-4 py-3 font-medium">Manage this book</summary>
-              <div className="space-y-6 border-t border-line p-4">
-          {user?.role === "admin" && <p className="text-sm"><Link to={`/admin/activity?target=${encodeURIComponent(b.id)}`} className="text-link hover:underline">See this book’s history</Link><span className="text-muted"> · who uploaded, edited or approved it</span></p>}
-          {user?.role === "admin" && <RecommendPanel bookId={b.id} visibility={b.visibility} />}
-
-          {b.canEdit && (
-            <div className="space-y-6">
-              {editing ? <BookEditor key={`edit-${b.id}`} book={b} onClose={() => setEditing(false)} /> : <button className="btn-ghost" onClick={() => setEditing(true)}>Edit details</button>}
-              {user?.role === "admin" && <AccessPanel key={`access-${b.id}`} id={b.id} />}
-            </div>
-          )}
-
-          {b.canEdit && (
-            <button className="text-sm text-red-700 hover:underline dark:text-red-400" disabled={del.isPending}
-              onClick={() => confirmThen(`Delete “${b.title}” permanently? This removes the file for everyone.`, () => del.mutate())}>Delete this book…</button>
-          )}
+              <div className="border-t border-line p-4">
+                <ManageBook book={b} tab={manageTab} setTab={setManageTab} deleting={del.isPending}
+                  onDelete={() => confirmThen(`Delete “${b.title}” permanently? This removes the file for everyone.`, () => del.mutate())} />
               </div>
             </details>
           )}
