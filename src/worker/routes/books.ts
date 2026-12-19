@@ -36,7 +36,7 @@ const MIME: Record<Format, string> = {
 const MAX_UPLOAD = 100 * 1024 * 1024; // free-plan request body limit
 const STALE_PENDING_SECONDS = 15 * 60; // an unfinished upload nobody has touched for this long may be taken over
 
-const COLS = `id, title, authors, series, series_index, description, description_ai, language, publisher, format, size_bytes,
+const COLS = `id, title, authors, series, series_index, description, description_ai, file_v, language, publisher, format, size_bytes,
   CASE WHEN cover_key IS NULL THEN 0 ELSE 1 END AS has_cover, cover_v, two_page, recommended, approved, added_at, visibility, uploaded_by`;
 
 const EDIT_COLS = "title, authors, series, series_index, language, publisher, description, two_page";
@@ -58,7 +58,7 @@ function diffBook(before: any, after: any): Change[] {
 
 export const shape = (r: any) => ({
   id: r.id, title: r.title, authors: JSON.parse(r.authors || "[]") as string[],
-  series: r.series, seriesIndex: r.series_index, description: r.description, descriptionAi: !!r.description_ai && !!r.description,
+  series: r.series, seriesIndex: r.series_index, description: r.description, descriptionAi: !!r.description_ai && !!r.description, fileV: Number(r.file_v ?? 0),
   language: r.language, publisher: r.publisher, format: r.format as Format,
   sizeBytes: r.size_bytes, hasCover: !!r.has_cover, coverV: Number(r.cover_v ?? 0), twoPage: !!r.two_page, recommended: !!r.recommended, approved: r.approved === undefined ? true : !!r.approved, addedAt: r.added_at, visibility: (r.visibility ?? "public") as Visibility,
   ...(r.percent !== undefined ? { percent: r.percent } : {}),
@@ -286,6 +286,88 @@ books.put("/:id/file", requireUploader, async (c) => {
     throw e;
   }
   await c.env.DB.prepare("UPDATE books SET updated_at = ? WHERE id = ?").bind(now(), c.req.param("id")).run();
+  return c.json({ ok: true });
+});
+
+// ---- replace the file of a published book with a better version; title, authors, cover, categories and the rest stay ----
+async function replaceTarget(c: C) {
+  const row = await c.env.DB.prepare("SELECT id, title, sha256, r2_key, format, size_bytes, uploaded_by FROM books WHERE id = ? AND status = 'ready'").bind(c.req.param("id"))
+    .first<{ id: string; title: string; sha256: string; r2_key: string; format: Format; size_bytes: number; uploaded_by: string | null }>();
+  if (!row || !canManage(c, row.uploaded_by) || !(await canSeeBook(c.env.DB, c.get("user"), row.id))) return null;
+  return row;
+}
+
+/** Step 1: say which file is coming. The book keeps its current file until step 3. */
+books.post("/:id/replace", requireUploader, async (c) => {
+  const row = await replaceTarget(c);
+  if (!row) return c.json({ error: "Not found" }, 404);
+  const b = await c.req.json<any>().catch(() => ({}));
+  const sha = String(b.sha256 ?? "").toLowerCase();
+  const format = String(b.format ?? "").toLowerCase() as Format;
+  const size = Number(b.sizeBytes);
+  if (!/^[0-9a-f]{64}$/.test(sha)) return c.json({ error: "Invalid sha256" }, 400);
+  if (!FORMATS.includes(format)) return c.json({ error: "Unsupported format" }, 400);
+  if (!Number.isFinite(size) || size <= 0 || size > MAX_UPLOAD) return c.json({ error: "File must be between 1 byte and 100 MB" }, 400);
+  if (sha === row.sha256) return c.json({ error: "That is the same file this book already has." }, 409);
+  const other = await c.env.DB.prepare("SELECT id FROM books WHERE sha256 = ?").bind(sha).first<{ id: string }>();
+  if (other) return c.json({ error: "This file is already in the library as another book." }, 409);
+  if (await c.env.DB.prepare("SELECT 1 FROM book_replacements WHERE sha256 = ? AND book_id != ?").bind(sha, row.id).first()) return c.json({ error: "Someone is already uploading this file for another book." }, 409);
+  const me = c.get("user");
+  if (me.role !== "admin") {
+    const [used, limit] = await Promise.all([usedBytes(c.env.DB, me.id, row.sha256), limitBytes(c.env.DB, me.id)]); // this book's current file is about to go, so it isn't counted
+    if (used + size > limit) return c.json({ error: `This would use ${mb(used + size)} of your ${mb(limit)} space. Delete a book or ask for more space.`, quota: { used, limit } }, 413);
+  }
+  const key = `books/${sha}.${format}`;
+  const prev = await c.env.DB.prepare("SELECT r2_key FROM book_replacements WHERE book_id = ?").bind(row.id).first<{ r2_key: string }>();
+  await c.env.DB.prepare("INSERT INTO book_replacements (book_id, sha256, format, size_bytes, r2_key, created_by, updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(book_id) DO UPDATE SET sha256=excluded.sha256, format=excluded.format, size_bytes=excluded.size_bytes, r2_key=excluded.r2_key, created_by=excluded.created_by, updated_at=excluded.updated_at")
+    .bind(row.id, sha, format, size, key, me.id, now()).run();
+  if (prev && prev.r2_key !== key) c.executionCtx.waitUntil(c.env.BUCKET.delete(prev.r2_key).catch(() => {}));
+  return c.json({ ok: true, formatChanges: format !== row.format });
+});
+
+/** Step 2: stream the new file to storage. */
+books.put("/:id/replace/file", requireUploader, async (c) => {
+  const row = await replaceTarget(c);
+  const rep = row && await c.env.DB.prepare("SELECT sha256, format, size_bytes, r2_key FROM book_replacements WHERE book_id = ?").bind(row.id).first<{ sha256: string; format: Format; size_bytes: number; r2_key: string }>();
+  if (!row || !rep) return c.json({ error: "No replacement is waiting for this book" }, 404);
+  if (Number(c.req.header("content-length")) !== rep.size_bytes) return c.json({ error: "Size mismatch" }, 400);
+  try {
+    await c.env.BUCKET.put(rep.r2_key, c.req.raw.body, { httpMetadata: { contentType: MIME[rep.format] }, sha256: rep.sha256 });
+  } catch (e: any) {
+    if (/sha-?256|checksum|digest|10037/i.test(String(e?.message ?? e))) return c.json({ error: "The file's contents don't match the fingerprint it was registered with. Please try again." }, 400);
+    throw e;
+  }
+  await c.env.DB.prepare("UPDATE book_replacements SET updated_at = ? WHERE book_id = ?").bind(now(), row.id).run();
+  return c.json({ ok: true });
+});
+
+/** Step 3: switch the book to the new file. Reading positions, notes and everything else stay unless the format changed. */
+books.post("/:id/replace/commit", requireUploader, async (c) => {
+  const row = await replaceTarget(c);
+  const rep = row && await c.env.DB.prepare("SELECT sha256, format, size_bytes, r2_key FROM book_replacements WHERE book_id = ?").bind(row.id).first<{ sha256: string; format: Format; size_bytes: number; r2_key: string }>();
+  if (!row || !rep) return c.json({ error: "No replacement is waiting for this book" }, 404);
+  const head = await c.env.BUCKET.head(rep.r2_key);
+  if (!head || head.size !== rep.size_bytes) return c.json({ error: "The new file didn't upload correctly. Please try again." }, 400);
+  const formatChanged = rep.format !== row.format;
+  const stmts = [
+    c.env.DB.prepare("UPDATE books SET sha256 = ?, format = ?, size_bytes = ?, r2_key = ?, file_v = file_v + 1, two_page = CASE WHEN ? = 'pdf' THEN two_page ELSE 0 END, updated_at = ? WHERE id = ?")
+      .bind(rep.sha256, rep.format, rep.size_bytes, rep.r2_key, rep.format, now(), row.id),
+    // places in one kind of file mean nothing in another
+    ...(formatChanged ? ["progress", "bookmarks", "highlights", "place_markers"].map((t) => c.env.DB.prepare(`DELETE FROM ${t} WHERE book_id = ?`).bind(row.id)) : []),
+    c.env.DB.prepare("DELETE FROM book_replacements WHERE book_id = ?").bind(row.id),
+  ];
+  await c.env.DB.batch(stmts);
+  if (row.r2_key !== rep.r2_key) c.executionCtx.waitUntil(c.env.BUCKET.delete(row.r2_key).catch((e) => console.error("R2 delete failed", e)));
+  void logActivity(c, "book.file", { type: "book", id: row.id, label: row.title }, `replaced the file${formatChanged ? ` (${row.format.toUpperCase()} → ${rep.format.toUpperCase()}; reading places cleared)` : ""}`);
+  return c.json({ ok: true, formatChanged });
+});
+
+books.delete("/:id/replace", requireUploader, async (c) => {
+  const row = await replaceTarget(c);
+  if (!row) return c.json({ error: "Not found" }, 404);
+  const rep = await c.env.DB.prepare("SELECT r2_key FROM book_replacements WHERE book_id = ?").bind(row.id).first<{ r2_key: string }>();
+  await c.env.DB.prepare("DELETE FROM book_replacements WHERE book_id = ?").bind(row.id).run();
+  if (rep && rep.r2_key !== row.r2_key) c.executionCtx.waitUntil(c.env.BUCKET.delete(rep.r2_key).catch(() => {}));
   return c.json({ ok: true });
 });
 

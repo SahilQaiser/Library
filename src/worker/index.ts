@@ -39,7 +39,7 @@ app.use("*", originCheck);
 // Write endpoints take JSON only. A plain HTML form can't send application/json, so forged form posts
 // (text/plain, urlencoded, multipart) are refused even if everything else were bypassed. The two raw-file
 // upload routes (book files and covers, author photos) are the only exceptions.
-const RAW_UPLOAD = /^\/api\/(books\/[^/]+\/(file|cover)|authors\/[^/]+\/photo|fonts\/[^/]+\/(regular|bold))$/;
+const RAW_UPLOAD = /^\/api\/(books\/[^/]+\/(file|cover|replace\/file)|authors\/[^/]+\/photo|fonts\/[^/]+\/(regular|bold))$/;
 app.use("/api/*", async (c, next) => {
   const m = c.req.method;
   if ((m === "POST" || m === "PUT" || m === "PATCH" || m === "DELETE") && !RAW_UPLOAD.test(new URL(c.req.url).pathname)) {

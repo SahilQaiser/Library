@@ -610,9 +610,15 @@ admin.get("/storage", async (c) => {
 
 /** Remove unfinished uploads that have sat untouched for an hour, and any files they left in storage. */
 admin.post("/purge-pending", async (c) => {
+  // replacement files that were never finished
+  const stale = (await c.env.DB.prepare("SELECT book_id, r2_key FROM book_replacements WHERE updated_at < ?").bind(now() - 3600).all<{ book_id: string; r2_key: string }>()).results;
+  for (const r of stale) {
+    await c.env.DB.prepare("DELETE FROM book_replacements WHERE book_id = ?").bind(r.book_id).run();
+    try { await c.env.BUCKET.delete(r.r2_key); } catch (e) { console.error("R2 delete failed", e); }
+  }
   const { results } = await c.env.DB.prepare("SELECT id, r2_key, cover_key FROM books WHERE status = 'pending' AND updated_at < ?")
     .bind(now() - 3600).all<{ id: string; r2_key: string; cover_key: string | null }>();
-  if (!results.length) return c.json({ removed: 0 });
+  if (!results.length) return c.json({ removed: stale.length });
   await c.env.DB.batch(results.map((r) => c.env.DB.prepare("DELETE FROM books WHERE id = ? AND status = 'pending'").bind(r.id)));
   for (const r of results) {
     try { await c.env.BUCKET.delete([r.r2_key, ...(r.cover_key ? [r.cover_key] : [])]); } catch (e) { console.error("R2 delete failed", e); }

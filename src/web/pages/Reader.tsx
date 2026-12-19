@@ -12,7 +12,7 @@ import { readWithProgress } from "../lib/download";
 import { THEMES, FONTS, MARGINS, DEFAULTS, loadSettings, applySettings, deviceName, reducedMotion, type Settings, type ThemeName } from "../lib/readerSettings";
 import { HL_COLORS } from "../lib/highlights";
 import { applyBookmarks, cancelQueuedBookmark, isLocal, runOrQueue, useOutbox } from "../lib/outbox";
-import { queuedProgress, sendProgress } from "../lib/offline";
+import { queuedProgress, refreshStaleOffline, sendProgress } from "../lib/offline";
 import { useAuth } from "../lib/auth";
 import { StatusIcon } from "../components/StatusIcon";
 import { lockEnabled, lockNow } from "../lib/appLock";
@@ -391,7 +391,7 @@ export default function Reader() {
         step("downloading");
         const bc = blobRef.current;
         const cached = bc && bc.id === id ? bc.blob : null;
-        const [{ book }, { progress: serverProgress }, res] = await Promise.all([
+        let [{ book }, { progress: serverProgress }, res] = await Promise.all([ // eslint-disable-line prefer-const
           api(`/api/books/${id}`),
           api(`/api/progress/${id}`),
           cached ? Promise.resolve(null) : fetch(`/files/${id}`),
@@ -400,6 +400,8 @@ export default function Reader() {
         // progress saved while offline and not yet sent may be newer than the server's
         const queued = queuedProgress(id!);
         const progress = queued && (!serverProgress || queued.updatedAt >= serverProgress.updatedAt) ? queued : serverProgress;
+        // the book's file was replaced since this device saved it: take the new one, not the saved copy
+        if (!cached && res?.ok && await refreshStaleOffline(book)) res = await fetch(`/files/${id}`);
         if (res?.status === 401) notifyUnauthorized();
         if (res && !res.ok) throw new Error("Could not download the book");
         setTitle(book.title); setAuthors(book.authors ?? []);

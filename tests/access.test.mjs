@@ -1344,3 +1344,48 @@ test("AI daily limits: admins set them, a limit of 0 blocks, failed requests are
   assert.match((await blocked.json()).error, /limit of 1 descriptions/);
   await db.prepare("DELETE FROM app_flags WHERE key LIKE 'ai.%'").run();
 });
+
+test("replace a book's file: details stay, positions stay unless the format changes, old file goes, only the owner or an admin", async () => {
+  const body1 = `zxrep-one-${Math.random()}`, body2 = `zxrep-two-${Math.random()}`, body3 = `zxrep-three-${Math.random()}`;
+  const reg = await send("uploader", "POST", "/api/books", { sha256: sha(body1), format: "epub", sizeBytes: body1.length, title: "Zxrep Tome", authors: ["R. Placer"], language: "Urdu" });
+  const id = (await reg.json()).id;
+  await get("uploader", `/api/books/${id}/file`, { method: "PUT", body: body1 });
+  await send("uploader", "POST", `/api/books/${id}/commit`, { title: "Zxrep Tome" });
+  await send("admin", "POST", "/api/admin/approvals/approve", { bookIds: [id] }); // closed uploads wait for approval
+  await db.prepare("INSERT INTO progress (user_id, book_id, locator, percent, updated_at) VALUES (?,?,?,?,1)").bind(USERS.member.id, id, "loc", 0.4).run();
+  const row = () => db.prepare("SELECT sha256, format, r2_key, file_v, title, language FROM books WHERE id = ?").bind(id).first();
+  const oldKey = (await row()).r2_key;
+  const rep = (who, body, format = "epub") => send(who, "POST", `/api/books/${id}/replace`, { sha256: sha(body), format, sizeBytes: body.length });
+  const sendFile = (who, body) => get(who, `/api/books/${id}/replace/file`, { method: "PUT", body });
+
+  assert.equal((await rep("member", body2)).status, 403, "not an uploader");
+  assert.equal((await send("uploader", "POST", `/api/books/${BOOKS.pub.id}/replace`, { sha256: sha(body2), format: "epub", sizeBytes: body2.length })).status, 404, "someone else's book");
+  assert.equal((await rep("uploader", body1)).status, 409, "same file");
+  assert.equal((await rep("uploader", "x".repeat(10), "txt")).status, 400, "unsupported format");
+  assert.equal((await send("uploader", "POST", `/api/books/${id}/replace/commit`)).status, 404, "nothing waiting");
+
+  // same format: the owner replaces it; details and reading places stay
+  assert.equal((await rep("uploader", body2)).status, 200);
+  assert.equal((await send("uploader", "POST", `/api/books/${id}/replace/commit`)).status, 400, "file not sent yet");
+  assert.equal((await sendFile("uploader", body2)).status, 200);
+  const done = await (await send("uploader", "POST", `/api/books/${id}/replace/commit`)).json();
+  assert.equal(done.formatChanged, false);
+  const r = await row();
+  assert.deepEqual([r.sha256, r.format, r.file_v, r.title, r.language], [sha(body2), "epub", 1, "Zxrep Tome", "Urdu"]);
+  assert.equal((await mf.getR2Bucket("BUCKET").then((b) => b.head(oldKey))), null, "old file deleted");
+  assert.equal((await db.prepare("SELECT percent FROM progress WHERE book_id = ?").bind(id).first()).percent, 0.4, "reading place kept");
+  assert.equal((await (await get("member", `/api/books/${id}`)).json()).book.fileV, 1);
+
+  // another format: an admin replaces it, and places that can't carry over are cleared
+  assert.equal((await rep("admin", body3, "pdf")).status, 200);
+  assert.equal((await sendFile("admin", body3)).status, 200);
+  assert.equal((await (await send("admin", "POST", `/api/books/${id}/replace/commit`)).json()).formatChanged, true);
+  assert.equal((await row()).format, "pdf");
+  assert.equal(await db.prepare("SELECT 1 FROM progress WHERE book_id = ?").bind(id).first(), null, "places cleared on a format change");
+  assert.equal((await rep("admin", body1)).status, 200);
+  assert.equal((await send("admin", "DELETE", `/api/books/${id}/replace`)).status, 200, "a replacement can be cancelled");
+  assert.equal(await db.prepare("SELECT 1 FROM book_replacements WHERE book_id = ?").bind(id).first(), null);
+  // the same file can't be used for two books
+  assert.equal((await send("admin", "POST", `/api/books/${BOOKS.pub.id}/replace`, { sha256: sha(body3), format: "pdf", sizeBytes: body3.length })).status, 409);
+  await send("admin", "DELETE", `/api/books/${id}`);
+});

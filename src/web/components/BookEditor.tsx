@@ -7,6 +7,7 @@ import { refreshOfflineCover } from "../lib/offline";
 import Cover from "./Cover";
 import AiCover from "./AiCover";
 import AiDescribe from "./AiDescribe";
+import ReplaceFile from "./ReplaceFile";
 import MetadataLookup from "./MetadataLookup";
 import CategoryPicker from "./CategoryPicker";
 
@@ -92,6 +93,7 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
           {coverMsg && <p role="status" className={`text-xs ${coverMsg.ok ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>{coverMsg.text}</p>}
         </div>
       </div>
+      <ReplaceFile book={book} />
       <MetadataLookup title={f.title} authors={f.authors} onPick={(d) => { if (d.description) setAiDesc(false); setF((x) => ({ ...x, title: d.title || x.title, authors: d.authors.length ? d.authors.join(", ") : x.authors, publisher: d.publisher ?? x.publisher, language: d.language ?? x.language, description: d.description ?? x.description, series: d.series ?? x.series, seriesIndex: d.seriesIndex != null ? String(d.seriesIndex) : x.seriesIndex })); }} />
       <label className={field}><span className="text-muted">Title</span><input className="input" value={f.title} onChange={set("title")} maxLength={500} required /></label>
       <label className={field}><span className="text-muted">Authors (comma separated)</span><input className="input" value={f.authors} onChange={set("authors")} /></label>
