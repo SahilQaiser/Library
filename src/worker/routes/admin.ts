@@ -6,6 +6,7 @@ import { requireAdmin, requireReady } from "../auth/middleware";
 import { MIN_PASSWORD } from "./auth";
 import { labelOf, logActivity } from "../activity";
 import { languageKey } from "../lang";
+import { DEFAULT_QUOTA } from "./quota";
 
 export const admin = new Hono<AppEnv>();
 admin.use("*", requireReady, requireAdmin);
@@ -14,14 +15,19 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 admin.get("/users", async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT id, email, name, role, premium, can_upload, research_search, disabled, must_change_password, created_at,
+    `SELECT id, email, name, role, premium, can_upload, research_search, disabled, must_change_password, created_at, quota_bytes,
             (SELECT COUNT(*) FROM books WHERE uploaded_by = users.id AND status = 'ready') AS uploads,
+            (SELECT COALESCE(SUM(size_bytes), 0) FROM books WHERE uploaded_by = users.id AND status = 'ready') AS used_bytes,
+            (SELECT note FROM quota_requests WHERE user_id = users.id AND status = 'open' ORDER BY created_at DESC LIMIT 1) AS quota_note,
+            EXISTS (SELECT 1 FROM quota_requests WHERE user_id = users.id AND status = 'open') AS quota_request,
             -- the latest sign-in activity or reading progress (signed-out devices leave no trace, so this can be empty)
             NULLIF(MAX(COALESCE((SELECT MAX(last_seen_at) FROM sessions WHERE user_id = users.id), 0), COALESCE((SELECT MAX(updated_at) FROM progress WHERE user_id = users.id), 0)), 0) AS last_active
        FROM users ORDER BY created_at`,
   ).all();
   return c.json({
-    users: results.map((u: any) => ({ ...u, premium: !!u.premium, can_upload: !!u.can_upload, research_search: !!u.research_search, disabled: !!u.disabled, must_change_password: !!u.must_change_password })),
+    defaultQuota: DEFAULT_QUOTA,
+    globalUploads: (await c.env.DB.prepare("SELECT value FROM app_flags WHERE key = 'uploads.global'").first<{ value: string }>())?.value === "1",
+    users: results.map((u: any) => ({ ...u, quota_request: !!u.quota_request, premium: !!u.premium, can_upload: !!u.can_upload, research_search: !!u.research_search, disabled: !!u.disabled, must_change_password: !!u.must_change_password })),
   });
 });
 
@@ -80,7 +86,7 @@ admin.post("/users", async (c) => {
 admin.patch("/users/:id", async (c) => {
   const id = c.req.param("id");
   const me = c.get("user");
-  const b = await c.req.json<{ name?: string; role?: string; disabled?: boolean; premium?: boolean; canUpload?: boolean; researchSearch?: boolean }>().catch(() => ({}) as any);
+  const b = await c.req.json<{ name?: string; role?: string; disabled?: boolean; premium?: boolean; canUpload?: boolean; researchSearch?: boolean; quotaMb?: number | null; declineQuota?: boolean }>().catch(() => ({}) as any);
   if (id === me.id && (b.disabled || (b.role && b.role !== "admin"))) {
     return c.json({ error: "You cannot disable or demote yourself" }, 400);
   }
@@ -92,6 +98,14 @@ admin.patch("/users/:id", async (c) => {
   if (typeof b.canUpload === "boolean") { sets.push("can_upload = ?"); vals.push(b.canUpload ? 1 : 0); }
   if (typeof b.researchSearch === "boolean") { sets.push("research_search = ?"); vals.push(b.researchSearch ? 1 : 0); }
   if (typeof b.premium === "boolean") { sets.push("premium = ?"); vals.push(b.premium ? 1 : 0); }
+  // storage limit in MB; null puts the person back on the default
+  const quotaSet = b.quotaMb === null || (typeof b.quotaMb === "number" && Number.isFinite(b.quotaMb) && b.quotaMb >= 0 && b.quotaMb <= 1_000_000);
+  if (quotaSet) { sets.push("quota_bytes = ?"); vals.push(b.quotaMb === null ? null : Math.round((b.quotaMb as number) * 1048576)); }
+  if (b.declineQuota === true && !sets.length) {
+    await c.env.DB.prepare("UPDATE quota_requests SET status = 'declined', resolved_at = ? WHERE user_id = ? AND status = 'open'").bind(now(), id).run();
+    void logActivity(c, "user.update", { type: "user", id, label: await labelOf(c, "users", id) }, "storage request declined");
+    return c.json({ ok: true });
+  }
   if (!sets.length) return c.json({ error: "Nothing to update" }, 400);
   sets.push("updated_at = ?"); vals.push(now());
   const res = await c.env.DB.prepare(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, id).run();
@@ -102,8 +116,10 @@ admin.patch("/users/:id", async (c) => {
     typeof b.canUpload === "boolean" ? (b.canUpload ? "uploads allowed" : "uploads stopped") : "",
     typeof b.researchSearch === "boolean" ? (b.researchSearch ? "in-book search history saving on" : "in-book search history saving off") : "",
     typeof b.premium === "boolean" ? (b.premium ? "made premium" : "premium removed") : "",
+    quotaSet ? (b.quotaMb === null ? "storage limit back to default" : `storage limit ${b.quotaMb} MB`) : "",
   ].filter(Boolean).join(", ");
   void logActivity(c, "user.update", { type: "user", id, label: await labelOf(c, "users", id) }, what);
+  if (quotaSet) await c.env.DB.prepare("UPDATE quota_requests SET status = 'granted', resolved_at = ? WHERE user_id = ? AND status = 'open'").bind(now(), id).run();
   if (b.disabled) await c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
   // premium lists can only be shared by premium members: losing premium un-shares them
   // (admins count as premium, so demoting one to a non-premium member un-shares them too)

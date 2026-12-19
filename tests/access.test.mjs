@@ -1234,3 +1234,51 @@ test("bulk edits: an uploader can't touch an upload an admin has made private to
   assert.equal((await (await send("uploader", "POST", "/api/books/bulk-edit", { bookIds: ["zxbp-1"], language: "Urdu" })).json()).updated, 1);
   await db.prepare("DELETE FROM books WHERE id = 'zxbp-1'").run();
 });
+
+test("open uploads: off by default; on = anyone uploads without approval, can keep a book private, and has a 100 MB limit", async () => {
+  const ids = async (who, path = "/api/books") => (await (await get(who, path)).json()).books.map((b) => b.id);
+  const flag = (v) => send("admin", "PUT", "/api/quota/admin", { enabled: v });
+  const up = async (who, body, extra = {}) => {
+    const r = await send(who, "POST", "/api/books", { sha256: sha(body), format: "epub", sizeBytes: body.length, title: `Zxopen ${body}`, ...extra });
+    if (r.status !== 201) return { status: r.status, json: await r.json() };
+    const { id } = await r.json();
+    await get(who, `/api/books/${id}/file`, { method: "PUT", body });
+    return { status: 201, id, done: await (await send(who, "POST", `/api/books/${id}/commit`, extra.visibility ? { visibility: extra.visibility } : {})).json() };
+  };
+  assert.equal((await send("member", "POST", "/api/books", { sha256: sha("zxo0"), format: "epub", sizeBytes: 4 })).status, 403, "closed by default");
+  assert.equal((await send("member", "PUT", "/api/quota/admin", { enabled: true })).status, 403, "only admins flip it");
+  assert.equal((await flag(true)).status, 200);
+  assert.equal((await (await get("member", "/api/auth/me")).json()).user.canUpload, true);
+
+  const pub = await up("member", `zxo-pub-${Math.random()}`);
+  assert.equal(pub.done.approved, true, "no approval while uploads are open");
+  assert.ok((await ids("premium")).includes(pub.id), "public upload is visible to others");
+
+  const priv = await up("member", `zxo-priv-${Math.random()}`, { visibility: "private" });
+  assert.ok((await ids("member")).includes(priv.id), "uploader sees their own private book");
+  assert.ok((await ids("admin")).includes(priv.id), "admin sees it");
+  for (const who of ["premium", "grantee", "uploader"]) assert.ok(!(await ids(who)).includes(priv.id), `${who} doesn't`);
+  // a member can't choose premium; it falls back to public
+  const prem = await up("member", `zxo-prem-${Math.random()}`, { visibility: "premium" });
+  assert.equal((await db.prepare("SELECT visibility FROM books WHERE id = ?").bind(prem.id).first()).visibility, "public");
+
+  // limit: default 100 MB, counts the person's own books, raised per person, requests resolved when raised
+  assert.deepEqual((await (await get("member", "/api/quota")).json()).limit, 100 * 1048576);
+  assert.equal((await get("admin", "/api/quota")).status === 200 && (await (await get("admin", "/api/quota")).json()).limit, null, "admins are not limited");
+  await db.prepare("UPDATE users SET quota_bytes = 40 WHERE id = ?").bind(USERS.member.id).run();
+  const over = await up("member", "x".repeat(60));
+  assert.equal(over.status, 413);
+  assert.equal((await send("member", "POST", "/api/quota/request", { note: "more please" })).status, 201);
+  assert.equal((await send("member", "POST", "/api/quota/request", {})).status, 409, "one request at a time");
+  const row = (await (await get("admin", "/api/admin/users")).json()).users.find((u) => u.id === USERS.member.id);
+  assert.equal(row.quota_request, true);
+  assert.equal((await send("admin", "PATCH", `/api/admin/users/${USERS.member.id}`, { quotaMb: 5 })).status, 200);
+  assert.equal((await (await get("member", "/api/quota")).json()).request, null, "granting closes the request");
+  assert.equal((await up("member", "y".repeat(60))).status, 201);
+
+  // off again: back to approval for allowed uploaders, and the switch hides the upload right from everyone else
+  assert.equal((await flag(false)).status, 200);
+  assert.equal((await (await get("member", "/api/auth/me")).json()).user.canUpload, false);
+  await db.prepare("UPDATE users SET quota_bytes = NULL WHERE id = ?").bind(USERS.member.id).run();
+  await db.prepare("DELETE FROM books WHERE title LIKE 'Zxopen %'").run();
+});

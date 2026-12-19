@@ -29,7 +29,7 @@ export async function api<T = any>(path: string, init: RequestInit & { json?: un
 }
 
 export interface User {
-  id: string; email: string; name: string | null; role: "admin" | "member"; mustChangePassword: boolean; premium: boolean; canUpload: boolean;
+  id: string; email: string; name: string | null; role: "admin" | "member"; mustChangePassword: boolean; premium: boolean; canUpload: boolean; globalUploads?: boolean;
 }
 export interface BundleEntry {
   ref: string; kind: "bundle" | "series"; title: string; description: string | null;

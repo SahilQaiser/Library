@@ -57,13 +57,13 @@ export async function loadSession(c: Context<AppEnv>) {
   if (!token) return null;
   const hash = await sha256Hex(token);
   const row = await c.env.DB.prepare(
-    `SELECT u.id, u.email, u.name, u.role, u.must_change_password, u.premium, u.can_upload, u.disabled, s.last_seen_at, s.expires_at
+    `SELECT u.id, u.email, u.name, u.role, u.must_change_password, u.premium, u.can_upload, u.disabled, (SELECT value FROM app_flags WHERE key = 'uploads.global') AS global_uploads, s.last_seen_at, s.expires_at
        FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`,
   )
     .bind(hash)
     .first<{
       id: string; email: string; name: string | null; role: "admin" | "member";
-      must_change_password: number; premium: number; can_upload: number; disabled: number; last_seen_at: number; expires_at: number;
+      must_change_password: number; premium: number; can_upload: number; disabled: number; global_uploads: string | null; last_seen_at: number; expires_at: number;
     }>();
   if (!row || row.disabled || row.expires_at < now()) return null;
   if (now() - row.last_seen_at > TOUCH_AFTER) {
@@ -77,7 +77,8 @@ export async function loadSession(c: Context<AppEnv>) {
     hash,
     user: {
       id: row.id, email: row.email, name: row.name, role: row.role,
-      mustChangePassword: !!row.must_change_password, premium: !!row.premium, canUpload: row.role === "admin" || !!row.can_upload,
+      mustChangePassword: !!row.must_change_password, premium: !!row.premium, globalUploads: row.global_uploads === "1",
+      canUpload: row.role === "admin" || !!row.can_upload || row.global_uploads === "1",
     },
   };
 }

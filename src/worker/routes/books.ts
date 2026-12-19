@@ -3,6 +3,7 @@ import { canonAuthors, ensureAuthors } from "./authors";
 import type { AppEnv } from "../env";
 import { now } from "../auth/session";
 import { requireAdmin, requireReady, requireUploader } from "../auth/middleware";
+import { limitBytes, usedBytes } from "./quota";
 import { VISIBILITIES, canSeeBook, canSeeSql, type Visibility } from "../access";
 import type { Context } from "hono";
 import { changeDetail, labelOf, logActivity, type Change } from "../activity";
@@ -10,6 +11,13 @@ import { languageKey, languageLabel } from "../lang";
 
 type C = Context<AppEnv>;
 /** Admins manage everything; uploaders manage only the books they uploaded. */
+const mb = (n: number) => `${Math.round((n / 1048576) * 10) / 10} MB`;
+/** Who can see a new upload, as chosen by the uploader. Admins: any. Members while uploads are open: public or only themselves (stored as private). Otherwise nothing is chosen. */
+const chosenVisibility = (u: { role: string; globalUploads: boolean }, v: unknown): Visibility | null =>
+  u.role === "admin" ? (VISIBILITIES.includes(v as Visibility) ? (v as Visibility) : null)
+    : u.globalUploads && (v === "public" || v === "private") ? v : null;
+/** A member's "only me" book is private to them: the uploader is the one person listed (admins see everything anyway). */
+const keepOwnAccess = (db: D1Database, bookId: string, userId: string) => db.prepare("INSERT OR IGNORE INTO book_access (book_id, user_id) VALUES (?,?)").bind(bookId, userId).run();
 const canManage = (c: C, uploadedBy: string | null) => c.get("user").role === "admin" || (!!uploadedBy && uploadedBy === c.get("user").id);
 // Members see a person's chosen name only; never any part of their email address.
 const ownerName = (name: string | null) => name?.trim() || "A member";
@@ -224,8 +232,12 @@ books.post("/", requireUploader, async (c) => {
     return c.json({ error: "Someone else is already uploading this file. Try again in a few minutes." }, 409);
   }
 
-  // uploads are public by default; only admins can choose a different visibility at upload time
-  const visibility: Visibility = c.get("user").role === "admin" && VISIBILITIES.includes(b.visibility) ? b.visibility : "public";
+  // members have a storage limit (admins don't)
+  if (me.role !== "admin") {
+    const [used, limit] = await Promise.all([usedBytes(c.env.DB, me.id, sha), limitBytes(c.env.DB, me.id)]);
+    if (used + size > limit) return c.json({ error: `This would use ${mb(used + size)} of your ${mb(limit)} space. Delete a book or ask for more space.`, quota: { used, limit } }, 413);
+  }
+  const visibility = chosenVisibility(me, b.visibility) ?? "public";
   const title = String(b.title ?? "").trim().slice(0, 500) || "Untitled";
   const authors = await canonAuthors(c.env.DB, Array.isArray(b.authors) ? b.authors.map((a: unknown) => String(a).slice(0, 200)).slice(0, 20) : []);
   const t = now();
@@ -251,6 +263,7 @@ books.post("/", requireUploader, async (c) => {
   ).run();
   // whatever the earlier attempt left in storage is no longer referenced
   // (keys are derived from the sha, so only delete ones the new registration doesn't reuse)
+  if (visibility === "private" && me.role !== "admin") await keepOwnAccess(c.env.DB, id, me.id);
   await ensureAuthors(c.env.DB, authors);
   const orphans = existing ? [existing.r2_key, ...(existing.cover_key ? [existing.cover_key] : [])].filter((k) => k !== key) : [];
   if (orphans.length) c.executionCtx.waitUntil(c.env.BUCKET.delete(orphans).catch(() => {}));
@@ -334,12 +347,15 @@ books.post("/:id/commit", requireUploader, async (c) => {
   const b = await c.req.json<any>().catch(() => ({}));
   if (Array.isArray(b.authors)) { b.authors = await canonAuthors(c.env.DB, b.authors.map((n: unknown) => String(n).trim().slice(0, 200)).filter(Boolean)); await ensureAuthors(c.env.DB, b.authors); }
   const { sets, vals } = metaUpdates(b);
-  if (c.get("user").role === "admin" && VISIBILITIES.includes(b.visibility)) { sets.push("visibility = ?"); vals.push(b.visibility); }
-  // an admin's upload is published; anyone else's waits for an admin to approve it
-  sets.push("status = 'ready'", "approved = ?", "updated_at = ?"); vals.push(c.get("user").role === "admin" ? 1 : 0, now());
+  const vis = chosenVisibility(c.get("user"), b.visibility);
+  if (vis) { sets.push("visibility = ?"); vals.push(vis); }
+  if (vis === "private" && c.get("user").role !== "admin") await keepOwnAccess(c.env.DB, c.req.param("id"), c.get("user").id);
+  // an admin's upload is published, and so is anyone's while uploads are open to everyone; otherwise it waits for an admin to approve it
+  const published = c.get("user").role === "admin" || c.get("user").globalUploads;
+  sets.push("status = 'ready'", "approved = ?", "updated_at = ?"); vals.push(published ? 1 : 0, now());
   await c.env.DB.prepare(`UPDATE books SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, c.req.param("id")).run();
-  void logActivity(c, "book.upload", { type: "book", id: c.req.param("id"), label: await labelOf(c, "books", c.req.param("id")) }, c.get("user").role === "admin" ? null : "waiting for approval");
-  return c.json({ ok: true, approved: c.get("user").role === "admin" });
+  void logActivity(c, "book.upload", { type: "book", id: c.req.param("id"), label: await labelOf(c, "books", c.req.param("id")) }, published ? null : "waiting for approval");
+  return c.json({ ok: true, approved: published });
 });
 
 // ---- admin: who can see this book ----
