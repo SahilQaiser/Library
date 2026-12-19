@@ -1,3 +1,4 @@
+import "./polyfills.js"; // first: older TVs and phones lack a few features the PDF reader uses
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
