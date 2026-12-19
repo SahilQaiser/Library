@@ -22,7 +22,7 @@ admin.get("/users", async (c) => {
             EXISTS (SELECT 1 FROM quota_requests WHERE user_id = users.id AND status = 'open') AS quota_request,
             -- the latest sign-in activity or reading progress (signed-out devices leave no trace, so this can be empty)
             NULLIF(MAX(COALESCE((SELECT MAX(last_seen_at) FROM sessions WHERE user_id = users.id), 0), COALESCE((SELECT MAX(updated_at) FROM progress WHERE user_id = users.id), 0)), 0) AS last_active
-       FROM users ORDER BY created_at`,
+       FROM users WHERE guest_link_id IS NULL ORDER BY created_at`,
   ).all();
   return c.json({
     defaultQuota: DEFAULT_QUOTA,
@@ -260,7 +260,7 @@ admin.get("/members", async (c) => {
   const day = (n: number) => new Date(Date.now() - n * 86400_000).toISOString().slice(0, 10);
   const counts = async (sql: string) => new Map((await c.env.DB.prepare(sql).all<{ user_id: string; n: number }>()).results.map((r) => [r.user_id, r.n]));
   const [users, time, started, sess, high, jour, mark, lists, rate, reqs, ups, goals, smart, fb] = await Promise.all([
-    c.env.DB.prepare("SELECT id, email, name, role, disabled, created_at FROM users ORDER BY created_at").all<any>(),
+    c.env.DB.prepare("SELECT id, email, name, role, disabled, created_at FROM users WHERE guest_link_id IS NULL ORDER BY created_at").all<any>(),
     c.env.DB.prepare(
       `SELECT user_id, COALESCE(SUM(seconds), 0) AS total, COALESCE(SUM(CASE WHEN day >= ? THEN seconds ELSE 0 END), 0) AS t7, COALESCE(SUM(CASE WHEN day >= ? THEN seconds ELSE 0 END), 0) AS t30,
               COUNT(DISTINCT CASE WHEN day >= ? AND seconds >= 60 THEN day END) AS d30, MAX(day) AS last_day FROM reading_time GROUP BY user_id`,

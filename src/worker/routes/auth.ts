@@ -83,6 +83,9 @@ auth.post("/login", async (c) => {
 });
 
 auth.post("/logout", requireAuth, async (c) => {
+  const g = c.get("user").guest;
+  // a guest leaving takes everything they saved with them; a person's own account stays
+  if (g) await c.env.DB.prepare("DELETE FROM users WHERE id = ? AND guest_link_id IS NOT NULL").bind(c.get("user").id).run();
   await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(c.get("sessionHash")).run();
   clearSessionCookie(c);
   return c.json({ ok: true });

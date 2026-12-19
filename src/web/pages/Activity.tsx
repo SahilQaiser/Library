@@ -19,6 +19,8 @@ const VERB: Record<string, string> = {
   "bundle.create": "created the bundle", "bundle.edit": "edited the bundle", "bundle.delete": "deleted the bundle",
   "bundle.volumes": "changed the volumes of", "bundle.access": "changed who can see the bundle", "bundle.apply_visibility": "applied visibility to every volume of",
   "request.update": "answered the request for", "storage.purge": "cleared",
+  "guest.link": "made a guest link for", "guest.revoke": "revoked a guest link for", "guest.end": "ended a guest session on", "guest.open": "opened a guest link to", "guest.switch": "changed the setting:",
+  "book.file": "replaced the file of", "uploads.global": "changed the setting:", "ai.limits": "changed the setting:",
 };
 const NOUN: Record<string, string> = { book: "book", bundle: "bundle", user: "", category: "", request: "", books: "", storage: "" };
 const GROUPS = [["", "Everything"], ["book", "Books"], ["user", "Users"], ["author", "Authors"], ["category", "Categories"], ["bundle", "Bundles"], ["request", "Requests"], ["storage", "Storage"]] as const;

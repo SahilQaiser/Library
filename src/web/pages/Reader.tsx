@@ -75,6 +75,7 @@ export default function Reader() {
   const nav = useNavigate();
   const [params] = useSearchParams();
   const { user } = useAuth();
+  const isGuest = !!user?.guest; // a guest sees the reader only: no way back to a library they have no part of
   useReadingTimer(id);
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<any>(null);
@@ -835,7 +836,7 @@ export default function Reader() {
       {/* top bar */}
       <div ref={topBar} className={`absolute inset-x-0 top-0 z-20 flex items-center gap-0.5 border-b px-2 py-2 backdrop-blur transition-all duration-200 ${ui ? "translate-y-0 opacity-100" : "pointer-events-none invisible -translate-y-full opacity-0"}`}
            style={{ ...chromeStyle, paddingTop: "max(0.5rem, env(safe-area-inset-top))", paddingLeft: "max(0.5rem, env(safe-area-inset-left))", paddingRight: "max(0.5rem, env(safe-area-inset-right))" }}>
-        <button className={btn} onClick={() => nav(`/book/${id}`)} aria-label="Back to book" title="Back to the book page"><RIcon name="back" /></button>
+        {!isGuest && <button className={btn} onClick={() => nav(`/book/${id}`)} aria-label="Back to book" title="Back to the book page"><RIcon name="back" /></button>}
         <span dir="auto" className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{title}</span>
         <button className={`${btn} ${isMarked ? "text-sky-400" : ""}`} onClick={toggleBookmark} disabled={state !== "ready"} aria-label={isMarked ? "Remove bookmark" : "Add bookmark"}title={isMarked ? "Remove bookmark" : "Add bookmark"}><RIcon name="bookmark" filled={isMarked} /></button>
         <button className={btn} onClick={() => { setTab("search"); setPanel("toc"); }} disabled={state !== "ready"} aria-label="Search in book" title="Search in book (/)"><RIcon name="search" /></button>
@@ -1057,7 +1058,7 @@ export default function Reader() {
             <div role="group" aria-label="Shortcuts">
               <span className="sr-only">Shortcuts</span>
               <div className="grid grid-cols-4 gap-2">
-                <button className="tap flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg border border-current/20 px-1 py-2 text-xs" onClick={lockApp} title="Asks for your PIN to carry on reading from this page"><StatusIcon kind="private" size={20} label="" />Lock</button>
+                {!isGuest && <button className="tap flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg border border-current/20 px-1 py-2 text-xs" onClick={lockApp} title="Asks for your PIN to carry on reading from this page"><StatusIcon kind="private" size={20} label="" />Lock</button>}
               </div>
             </div>
           )}

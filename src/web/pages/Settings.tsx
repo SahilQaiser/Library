@@ -10,6 +10,7 @@ import { THEMES } from "../components/AccountItems";
 import QuoteFontsAdmin from "../components/QuoteFontsAdmin";
 import UploadsAdmin from "../components/UploadsAdmin";
 import AiLimits from "../components/AiLimits";
+import { GuestAdmin } from "../components/GuestLinks";
 import { ResearchAdmin, ResearchNotice } from "../components/ResearchPanels";
 import { PIN_MAX, PIN_MIN, TIMEOUTS, checkPin, getConfig, lockNow, removeLock, setPin, setTimeoutMinutes, validPin } from "../lib/appLock";
 
@@ -224,6 +225,7 @@ export default function Settings() {
       {user?.role === "admin" && <QuoteFontsAdmin />}
       {user?.role === "admin" && <UploadsAdmin />}
       {user?.role === "admin" && <AiLimits />}
+      {user?.role === "admin" && <GuestAdmin />}
       {user?.role === "admin" && <ResearchAdmin />}
       <AccountCard />
     </div>
