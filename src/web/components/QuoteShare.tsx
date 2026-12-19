@@ -38,9 +38,18 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
   const libraryName = useLibraryName() || "Library";
   const [speakerText, setSpeakerText] = useState("");
   const [speaker, setSpeaker] = useState("");
-  const [askSpeaker, setAskSpeaker] = useState(false);
+  const [text, setText] = useState(given.text);
+  const [textDone, setTextDone] = useState(given.text);
+  const [hasSel, setHasSel] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { const h = window.setTimeout(() => setTextDone(text.replace(/\s+/g, " ").trim()), 300); return () => clearTimeout(h); }, [text]);
   useEffect(() => { const h = window.setTimeout(() => setSpeaker(speakerText.replace(/\s+/g, " ").trim()), 300); return () => clearTimeout(h); }, [speakerText]);
-  const quote = useMemo(() => ({ ...given, footer: libraryName, speaker: speaker || undefined }), [given, libraryName, speaker]);
+  const quote = useMemo(() => ({ ...given, text: textDone || given.text, footer: libraryName, speaker: speaker || undefined }), [given, textDone, libraryName, speaker]);
+  const keepSelected = () => { const a = area.current; if (!a || a.selectionEnd <= a.selectionStart) return; setText(a.value.slice(a.selectionStart, a.selectionEnd).trim()); setHasSel(false); };
+  const [step, setStep] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const first = useRef(true);
+  useEffect(() => { if (first.current) { first.current = false; return; } heading.current?.focus(); }, [step]);
   const [styleId, setStyleId] = useState(() => { try { return localStorage.getItem("quote.style") || "paper"; } catch { return "paper"; } });
   const [shapeId, setShapeId] = useState(() => { try { return localStorage.getItem("quote.shape") || "post"; } catch { return "post"; } });
   const shape = CARD_SHAPES.find((s) => s.id === shapeId) ?? CARD_SHAPES[0]!;
@@ -52,7 +61,6 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
   const fontGone = !!own.font && own.font.startsWith(CUSTOM_PREFIX) && !customIds.split(",").includes(own.font);
   useEffect(() => { for (const f of customFonts) void ensureCustomFont(`${CUSTOM_PREFIX}${f.id}`); }, [customIds]); // so the buttons show each font
   const [photo, setPhoto] = useState<ImageBitmap | null>(null);
-  const [more, setMore] = useState(false);
   const [photoErr, setPhotoErr] = useState("");
   const change = (v: Partial<Own>) => setOwn((o) => { const n = { ...o, ...v }; remember("quote.own", JSON.stringify(n)); return n; });
   const reset = () => { setOwn({}); remember("quote.own", "{}"); };
@@ -133,64 +141,73 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
   }, [own.bg, own.fg, style, photo]);
 
   const story = shape.id === "story";
+  const STEPS = ["Your quote", "Design and size", "Text", "Share"] as const;
+  const last = STEPS.length - 1;
+  const canNext = step === 0 ? text.replace(/\s+/g, "").length > 0 : true;
   const saveBtn = <button key="save" className={story || (!canShare && !canCopy) ? "btn flex-1" : "btn-ghost flex-1"} disabled={!blob} onClick={() => save()}>{justDid === "save" ? "Saved ✓" : "Save"}</button>;
   const shareBtn = canShare && <button key="share" className={story ? "btn-ghost flex-1" : "btn flex-1"} disabled={!blob} onClick={() => void share()}>Share</button>;
   const copyBtn = canCopy && <button key="copy" className={canShare || story ? "btn-ghost flex-1" : "btn flex-1"} disabled={!blob} onClick={() => void copy()}>{justDid === "copy" ? "Copied ✓" : "Copy"}</button>;
 
+  const preview = failed ? <p role="alert" className="py-10 text-center text-sm text-red-700 dark:text-red-400">Couldn’t make the picture on this device.</p>
+    : url ? <img src={url} alt={`Quote card: “${quote.text}”${quote.speaker ? `, said by ${quote.speaker}` : ""}, ${quote.title}`}
+        className={`mx-auto w-auto max-w-full rounded-lg border border-line shadow-sm transition-opacity ${step === last ? "max-h-[48dvh]" : "max-h-[30dvh]"} ${busy ? "opacity-50" : ""}`} />
+    : <div className={`mx-auto ${story ? "aspect-[9/16]" : "aspect-[4/5]"} h-[30dvh] animate-pulse rounded-lg bg-sunken`} aria-hidden />;
+
   return (
     <Sheet title="Share quote" onClose={onClose}
-      footer={<div className="space-y-2">
-        <p role="status" className={`text-center text-sm ${msg ? "text-ink" : "text-muted"}`}>{msg || (story ? "Save it, then add it to your story from your camera roll." : busy ? "Updating…" : "")}</p>
-        <div className="flex gap-2">{story ? [saveBtn, shareBtn, copyBtn] : [shareBtn, copyBtn, saveBtn]}</div>
-      </div>}>
-      {/* the picture stays in view while the choices scroll beneath it */}
+      footer={step === last
+        ? <div className="space-y-2">
+            <p role="status" className={`text-center text-sm ${msg ? "text-ink" : "text-muted"}`}>{msg || (story ? "Save it, then add it to your story from your camera roll." : busy ? "Updating…" : "")}</p>
+            <div className="flex gap-2">{story ? [saveBtn, shareBtn, copyBtn] : [shareBtn, copyBtn, saveBtn]}</div>
+            <button className="btn-ghost w-full" onClick={() => setStep(step - 1)}>← Back</button>
+          </div>
+        : <div className="flex gap-2">
+            {step > 0 && <button className="btn-ghost flex-1" onClick={() => setStep(step - 1)}>← Back</button>}
+            <button className="btn flex-1" disabled={!canNext} onClick={() => setStep(step + 1)}>Next: {STEPS[step + 1]} →</button>
+          </div>}>
+      {/* where you are: stays in view with the picture while the choices scroll beneath */}
       <div className="sticky top-0 z-10 -mx-5 bg-surface px-5 pb-3 pt-1">
-        {failed ? <p role="alert" className="py-10 text-center text-sm text-red-700 dark:text-red-400">Couldn’t make the picture on this device.</p>
-          : url ? <img src={url} alt={`Quote card: “${quote.text}”${quote.speaker ? `, said by ${quote.speaker}` : ""}, ${quote.title}`}
-              className={`mx-auto max-h-[38dvh] w-auto max-w-full rounded-lg border border-line shadow-sm transition-opacity ${busy ? "opacity-50" : ""}`} />
-          : <div className={`mx-auto max-h-[38dvh] ${story ? "aspect-[9/16]" : "aspect-[4/5]"} h-[38dvh] animate-pulse rounded-lg bg-sunken`} aria-hidden />}
+        <div className="mb-2 flex gap-1" aria-hidden>{STEPS.map((n, i) => <span key={n} className={`h-1 flex-1 rounded-full ${i <= step ? "bg-accent" : "bg-line"}`} />)}</div>
+        <p className="mb-2 text-xs text-muted">Step {step + 1} of {STEPS.length}</p>
+        {step < last && preview}
       </div>
 
       <div className="space-y-4 pt-1">
-        <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1" role="group" aria-label="Picture style">
-          {CARD_STYLES.map((s) => (
-            <button key={s.id} aria-pressed={s.id === style.id} aria-label={s.name} onClick={() => { setStyleId(s.id); remember("quote.style", s.id); }}
-              className="tap shrink-0 flex-col gap-1 !px-0">
-              <span className={`flex h-12 w-12 items-center justify-center rounded-lg border-2 font-serif text-lg font-bold ${s.id === style.id ? "border-accent ring-2 ring-accent/40" : "border-line"}`}
-                style={{ background: swatchBg(s), color: s.fg }}>Aa</span>
-              <span className={`text-xs ${s.id === style.id ? "font-semibold text-ink" : "text-muted"}`}>{s.name}</span>
-            </button>
-          ))}
-        </div>
+        <h3 ref={heading} tabIndex={-1} className="font-serif text-base font-bold outline-none">{["Choose your quote", "Choose a design and size", "Choose the text style", "Share your picture"][step]}</h3>
 
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Picture shape">
-          {CARD_SHAPES.map((s) => <Chip key={s.id} on={s.id === shape.id} onClick={() => { setShapeId(s.id); remember("quote.shape", s.id); }}>{s.name}</Chip>)}
-        </div>
+        {step === 0 && <>
+          <label className="block text-sm"><span className="text-muted">Edit or trim the passage. Keep only the part you want.</span>
+            <textarea ref={area} className="input mt-1 min-h-[9rem] resize-y" value={text} maxLength={1500} onChange={(e) => setText(e.target.value)}
+              onSelect={(e) => setHasSel(e.currentTarget.selectionEnd > e.currentTarget.selectionStart)} onBlur={() => setHasSel(false)} /></label>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <button className="btn-ghost !py-1.5" disabled={!hasSel} onMouseDown={(e) => e.preventDefault()} onClick={keepSelected}>Keep only what I selected</button>
+            {text !== given.text && <button className="btn-ghost !py-1.5" onClick={() => setText(given.text)}>Restore the full passage</button>}
+          </div>
+          <label className="block text-sm"><span className="text-muted">Who said it? (optional)</span>
+            <input className="input mt-1" value={speakerText} maxLength={60} placeholder="For example: Albus Dumbledore" onChange={(e) => setSpeakerText(e.target.value)} /></label>
+        </>}
 
-        {askSpeaker
-          ? <label className="block text-sm"><span className="text-muted">Who said it?</span>
-              <input className="input mt-1" autoFocus value={speakerText} maxLength={60} placeholder="For example: Albus Dumbledore" onChange={(e) => setSpeakerText(e.target.value)} /></label>
-          : <button className="text-sm text-link underline" onClick={() => setAskSpeaker(true)}>+ Add who said it</button>}
-
-        <button className="block text-sm text-link underline" aria-expanded={more} aria-controls="quote-more" onClick={() => setMore((v) => !v)}>{more ? "Hide customise" : "Customise font, colours or photo"}</button>
-        {more && (
-          <div id="quote-more" className="space-y-3 rounded-lg border border-line p-3 text-sm">
-            <Segmented label="Font" value={fontGone ? undefined : own.font} onChange={(v) => change({ font: v })}
-              options={[{ v: undefined, name: "Default" }, ...FONTS.map((f) => ({ v: f.id as FontId | undefined, name: f.name, css: f.css })),
-                ...customFonts.map((f) => ({ v: `${CUSTOM_PREFIX}${f.id}` as FontId | undefined, name: f.name, css: customFamily(`${CUSTOM_PREFIX}${f.id}`) }))]} />
-            <Segmented label="Size" value={own.sizeMul} onChange={(v) => change({ sizeMul: v })}
-              options={[{ v: 0.8, name: "Smaller" }, { v: undefined, name: "Auto" }, { v: 1.2, name: "Larger" }]} />
-            <Segmented label="Align" value={own.align} onChange={(v) => change({ align: v })}
-              options={[{ v: undefined, name: "Default" }, { v: "start" as const, name: "⇤ Side" }, { v: "center" as const, name: "↔ Centre" }]} />
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="flex items-center gap-2 text-muted">Background <input type="color" aria-label="Background colour" className="h-9 w-12 rounded border border-line bg-transparent" disabled={!!photo} value={own.bg ?? "#ffffff"} onChange={(e) => change({ bg: e.target.value })} /></label>
-              <label className="flex items-center gap-2 text-muted">Text <input type="color" aria-label="Text colour" className="h-9 w-12 rounded border border-line bg-transparent" value={own.fg ?? "#111111"} onChange={(e) => change({ fg: e.target.value })} /></label>
-            </div>
+        {step === 1 && <>
+          <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1" role="group" aria-label="Picture style">
+            {CARD_STYLES.map((s) => (
+              <button key={s.id} aria-pressed={s.id === style.id} aria-label={s.name} onClick={() => { setStyleId(s.id); remember("quote.style", s.id); }}
+                className="tap shrink-0 flex-col gap-1 !px-0">
+                <span className={`flex h-12 w-12 items-center justify-center rounded-lg border-2 font-serif text-lg font-bold ${s.id === style.id ? "border-accent ring-2 ring-accent/40" : "border-line"}`}
+                  style={{ background: swatchBg(s), color: s.fg }}>Aa</span>
+                <span className={`text-xs ${s.id === style.id ? "font-semibold text-ink" : "text-muted"}`}>{s.name}</span>
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Picture shape">
+            {CARD_SHAPES.map((s) => <Chip key={s.id} on={s.id === shape.id} onClick={() => { setShapeId(s.id); remember("quote.shape", s.id); }}>{s.name}</Chip>)}
+          </div>
+          <div className="space-y-3 rounded-lg border border-line p-3 text-sm">
+            <label className="flex items-center gap-2 text-muted">Background colour <input type="color" aria-label="Background colour" className="h-9 w-12 rounded border border-line bg-transparent" disabled={!!photo} value={own.bg ?? "#ffffff"} onChange={(e) => change({ bg: e.target.value })} />
+              {own.bg && !photo && <button className="text-link underline" onClick={() => change({ bg: undefined })}>Use the design’s</button>}</label>
             {photo && own.bg && <p className="text-muted">Your background colour is hidden while a photo is used.</p>}
-            {lowContrast && <p role="alert" className="text-amber-800 dark:text-amber-300">These colours are hard to tell apart, so the quote may be hard to read.</p>}
             <div className="space-y-2 border-t border-line pt-3">
               <div className="flex flex-wrap items-center gap-2">
-                <label className="btn-ghost cursor-pointer !py-1.5">{photo ? "Choose another photo" : "Use my own photo"}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { void choosePhoto(e.target.files?.[0]); e.target.value = ""; }} /></label>
+                <label className="btn-ghost cursor-pointer !py-1.5">{photo ? "Choose another photo" : "Use my own photo as the background"}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { void choosePhoto(e.target.files?.[0]); e.target.value = ""; }} /></label>
                 {photo && <button className="btn-ghost !py-1.5" onClick={() => setPhoto((old) => { old?.close(); return null; })}>Remove photo</button>}
               </div>
               {photo && <>
@@ -201,9 +218,26 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
               <p className="text-muted">The photo stays on your phone. It isn’t uploaded and it isn’t remembered after you close this.</p>
               {photoErr && <p role="alert" className="text-red-700 dark:text-red-400">{photoErr}</p>}
             </div>
-            {hasOwn && <button className="btn-ghost !py-1.5" onClick={reset}>Reset customisations</button>}
+          </div>
+        </>}
+
+        {step === 2 && (
+          <div className="space-y-3 text-sm">
+            <Segmented label="Font" value={fontGone ? undefined : own.font} onChange={(v) => change({ font: v })}
+              options={[{ v: undefined, name: "Default" }, ...FONTS.map((f) => ({ v: f.id as FontId | undefined, name: f.name, css: f.css })),
+                ...customFonts.map((f) => ({ v: `${CUSTOM_PREFIX}${f.id}` as FontId | undefined, name: f.name, css: customFamily(`${CUSTOM_PREFIX}${f.id}`) }))]} />
+            <Segmented label="Size" value={own.sizeMul} onChange={(v) => change({ sizeMul: v })}
+              options={[{ v: 0.8, name: "Smaller" }, { v: undefined, name: "Auto" }, { v: 1.2, name: "Larger" }]} />
+            <Segmented label="Align" value={own.align} onChange={(v) => change({ align: v })}
+              options={[{ v: undefined, name: "Default" }, { v: "start" as const, name: "⇤ Side" }, { v: "center" as const, name: "↔ Centre" }]} />
+            <label className="flex items-center gap-2 text-muted">Text colour <input type="color" aria-label="Text colour" className="h-9 w-12 rounded border border-line bg-transparent" value={own.fg ?? "#111111"} onChange={(e) => change({ fg: e.target.value })} />
+              {own.fg && <button className="text-link underline" onClick={() => change({ fg: undefined })}>Use the design’s</button>}</label>
+            {lowContrast && <p role="alert" className="text-amber-800 dark:text-amber-300">These colours are hard to tell apart, so the quote may be hard to read.</p>}
+            {hasOwn && <button className="btn-ghost !py-1.5" onClick={reset}>Reset all customisations</button>}
           </div>
         )}
+
+        {step === last && <div>{preview}</div>}
       </div>
     </Sheet>
   );
