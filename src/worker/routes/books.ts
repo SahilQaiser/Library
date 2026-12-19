@@ -193,8 +193,8 @@ books.get("/:id", async (c) => {
     book: {
       ...shape(r),
       authorIds,
-      categories: cats,
-      uploader: up ? { ...(c.get("user").role === "admin" ? { id: up.id } : {}), name: ownerName(up.name) } : null,
+      categories: c.get("user").guest ? [] : cats,
+      uploader: up && !c.get("user").guest ? { ...(c.get("user").role === "admin" ? { id: up.id } : {}), name: ownerName(up.name) } : null,
       canEdit: canManage(c, (r as any).uploaded_by),
     },
   });

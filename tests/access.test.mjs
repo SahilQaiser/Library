@@ -1427,3 +1427,132 @@ test("sharing your own book: only the uploader, names only, chosen people see it
   assert.equal((await send("uploader", "PUT", "/api/books/zxsh-1/share", { visibility: "public" })).status, 404, "an admin hid it from them");
   await db.prepare("DELETE FROM books WHERE id = 'zxsh-1'").run();
 });
+
+test("guest sharing: switch, links, a guest reads one book and nothing else, traceable and removable", async () => {
+  const body = `zxguest-${Math.random()}`;
+  const mk = async (who) => { // a published private book
+    const id = (await (await send(who, "POST", "/api/books", { sha256: sha(body), format: "epub", sizeBytes: body.length, title: "Zxguest Secret", authors: ["G. Host"], visibility: "private" })).json()).id;
+    await get(who, `/api/books/${id}/file`, { method: "PUT", body });
+    await send(who, "POST", `/api/books/${id}/commit`, { visibility: "private" });
+    return id;
+  };
+  const book = await mk("admin");
+  const link = async (who, extra = {}) => { const r = await send(who, "POST", "/api/guest/links", { bookId: book, ...extra }); return { status: r.status, ...(await r.json()) }; };
+  const open = (token, cookie) => mf.dispatchFetch("http://localhost/api/guest/open", { method: "POST", headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body: JSON.stringify({ token }) });
+  const as = (cookie, path, init = {}) => mf.dispatchFetch(`http://localhost${path}`, { ...init, headers: { cookie, ...(init.body && !(init.headers ?? {})["content-type"] ? { "content-type": "application/json" } : {}), ...(init.headers ?? {}) } });
+  const cookieOf = (res) => (res.headers.get("set-cookie") ?? "").split(";")[0];
+
+  // off by default: nothing works
+  assert.equal((await link("admin")).status, 403);
+  assert.equal((await open("x".repeat(43))).status, 404);
+  assert.equal((await send("member", "PUT", "/api/guest/admin", { enabled: true })).status, 403, "only admins flip it");
+  assert.equal((await send("admin", "PUT", "/api/guest/admin", { enabled: true })).status, 200);
+
+  // who may make links: admins, and the uploader of that book (not other members, not for other books)
+  assert.equal((await link("member")).status, 404);
+  assert.equal((await link("uploader")).status, 404, "not their book");
+  const l = await link("admin", { maxSessions: 2, note: "for Ali" });
+  assert.equal(l.status, 201);
+  assert.match(l.url, /\/g\/[A-Za-z0-9_-]{40,}$/);
+  assert.equal((await db.prepare("SELECT token_hash FROM guest_links WHERE id = ?").bind(l.id).first()).token_hash.includes(l.token), false, "only a hash is kept");
+
+  // a signed-in member opening it keeps their own session
+  const mem = await open(l.token, `sid=${token("member")}`);
+  assert.deepEqual(await mem.json(), { bookId: book, member: true });
+  assert.equal(mem.headers.get("set-cookie"), null);
+  assert.equal((await open("y".repeat(43))).status, 404, "a made-up link");
+
+  // a guest opens it
+  const o = await open(l.token);
+  assert.equal(o.status, 200);
+  assert.equal((await o.json()).bookId, book);
+  const ck = cookieOf(o);
+  assert.match(ck, /^sid=/);
+  const me = (await (await as(ck, "/api/auth/me")).json()).user;
+  assert.equal(me.canUpload, false);
+  assert.equal(me.guest.bookId, book);
+
+  // it reads that one book: details, file, its own progress, bookmarks
+  const detail = await (await as(ck, `/api/books/${book}`)).json();
+  assert.equal(detail.book.title, "Zxguest Secret");
+  assert.equal(detail.book.uploader, null);
+  assert.equal(detail.book.canEdit, false);
+  assert.equal(await (await as(ck, `/files/${book}`)).text(), body);
+  assert.equal((await as(ck, `/api/progress/${book}`, { method: "PUT", body: JSON.stringify({ locator: "loc", percent: 0.3 }) })).status, 200);
+  assert.equal((await as(ck, `/api/bookmarks?bookId=${book}`)).status, 200);
+
+  // ...and nothing else, whatever the route (deny by default)
+  for (const [m, p] of [["GET", "/api/books"], ["GET", `/api/books/${BOOKS.pub.id}`], ["GET", `/files/${BOOKS.pub.id}`], ["GET", "/api/lists"], ["GET", "/api/authors"], ["GET", "/api/categories"],
+    ["GET", "/api/bundles"], ["GET", "/api/requests"], ["GET", "/api/stats"], ["GET", "/api/quota"], ["GET", "/api/admin/users"], ["GET", "/api/guest/links?bookId=" + book],
+    ["GET", "/api/notices"], ["GET", `/api/bundles/for-book/${book}`], ["GET", "/api/auth/sessions"], ["GET", "/api/highlights/all"], ["POST", "/api/books"], ["DELETE", `/api/books/${book}`],
+    ["GET", "/api/search"], ["GET", "/api/ai-cover/status"], ["GET", `/api/progress`]]) {
+    const r = await as(ck, p, { method: m, ...(m === "POST" ? { body: "{}" } : {}) });
+    assert.ok([403, 404].includes(r.status), `${m} ${p} -> ${r.status}`);
+    assert.notEqual(r.status, 200, `${m} ${p} must not work for a guest`);
+  }
+  assert.equal((await as(ck, `/api/progress/${BOOKS.pub.id}`, { method: "PUT", body: JSON.stringify({ locator: "x", percent: 0.1 }) })).status, 403, "progress on another book");
+  assert.equal((await as(ck, "/api/bookmarks", { method: "POST", body: JSON.stringify({ bookId: BOOKS.pub.id, locator: "x", percent: 0.1, label: "x" }) })).status, 403, "a bookmark on another book");
+  assert.equal((await as(ck, "/api/stats/ping", { method: "POST", body: JSON.stringify({ entries: [{ day: "2026-12-19", bookId: BOOKS.pub.id, seconds: 30 }] }) })).status, 403, "reading time for another book");
+
+  // a guest is never a member: not in the user list, not in a sharing picker
+  const users = await (await get("admin", "/api/admin/users")).json();
+  assert.ok(!users.users.some((u) => u.email.endsWith("@guest.invalid")));
+  assert.ok(!(await (await get("uploader", `/api/lists`)).text()).includes("guest.invalid"));
+
+  // the same device reopening doesn't use up another place; a second device does; a third is turned away (limit 2)
+  assert.equal((await open(l.token, ck)).status, 200);
+  assert.equal((await open(l.token)).status, 200);
+  const third = await open(l.token);
+  assert.equal(third.status, 429);
+  assert.match((await third.json()).error, /2 devices/);
+
+  // trace: the admin sees each session with device, place and how far it got
+  const seen = (await (await get("admin", `/api/guest/links?bookId=${book}`)).json()).links[0];
+  assert.equal(seen.opens, 2);
+  assert.equal(seen.status, "active");
+  assert.equal(seen.sessions.length, 2);
+  assert.equal(seen.sessions.some((s) => s.percent === 30), true);
+  assert.equal((await get("member", `/api/guest/links?bookId=${book}`)).status, 404);
+  const logRows = (await db.prepare("SELECT action FROM activity_log WHERE action LIKE 'guest.%'").all()).results.map((r) => r.action);
+  assert.ok(logRows.includes("guest.link") && logRows.includes("guest.open"));
+
+  // end one session: that device is out at once and what it saved is gone
+  const mine = seen.sessions.find((s) => s.percent === 30);
+  assert.equal((await send("member", "DELETE", `/api/guest/sessions/${mine.id}`)).status, 404);
+  assert.equal((await send("admin", "DELETE", `/api/guest/sessions/${mine.id}`)).status, 200);
+  assert.equal((await as(ck, `/api/books/${book}`)).status, 401);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM progress WHERE book_id = ?").bind(book).first()).n, 0);
+  assert.equal((await open(l.token)).status, 200, "a freed place can be used again");
+
+  // an expired link stops working for guests who are already reading
+  const o2 = await open(l.token);
+  const ck2 = o2.status === 200 ? cookieOf(o2) : null;
+  const live = (await (await get("admin", `/api/guest/links?bookId=${book}`)).json()).links[0].sessions[0];
+  assert.ok(live);
+  await db.prepare("UPDATE guest_links SET expires_at = 1 WHERE id = ?").bind(l.id).run();
+  assert.equal((await open(l.token)).status, 404);
+  if (ck2) assert.equal((await as(ck2, `/api/books/${book}`)).status, 401);
+
+  // revoking ends every guest from that link, and a new link works again
+  const l2 = await link("admin");
+  const g2 = cookieOf(await open(l2.token));
+  assert.equal((await as(g2, `/api/books/${book}`)).status, 200);
+  assert.equal((await send("admin", "DELETE", `/api/guest/links/${l2.id}`)).status, 200);
+  assert.equal((await as(g2, `/api/books/${book}`)).status, 401);
+  assert.equal((await open(l2.token)).status, 404);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM users WHERE guest_link_id = ?").bind(l2.id).first()).n, 0);
+
+  // leaving removes the guest; switching the whole thing off ends everyone
+  const l3 = await link("admin");
+  const g3 = cookieOf(await open(l3.token));
+  assert.equal((await as(g3, "/api/auth/logout", { method: "POST", body: "{}" })).status, 200);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM users WHERE guest_link_id = ?").bind(l3.id).first()).n, 0);
+  const g4 = cookieOf(await open(l3.token));
+  assert.equal((await send("admin", "PUT", "/api/guest/admin", { enabled: false })).status, 200);
+  assert.equal((await as(g4, `/api/books/${book}`)).status, 401);
+  assert.equal((await open(l3.token)).status, 404);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM users WHERE guest_link_id IS NOT NULL").first()).n, 0);
+
+  await send("admin", "DELETE", `/api/books/${book}`);
+  await db.prepare("DELETE FROM guest_links").run();
+});

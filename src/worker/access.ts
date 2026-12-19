@@ -13,6 +13,8 @@ export const isPremium = (u: AuthUser) => u.role === "admin" || u.premium;
  */
 export function canSeeSql(user: AuthUser, alias = "b"): { sql: string; args: unknown[] } {
   if (user.role === "admin") return { sql: "1 = 1", args: [] };
+  // a guest sees the one book they were given, whatever its visibility, and nothing else
+  if (user.guest) return { sql: `${alias}.id = ?`, args: [user.guest.bookId] };
   return {
     // a book still waiting for an admin's approval is visible only to the person who uploaded it
     sql: `((${alias}.approved = 1 OR ${alias}.uploaded_by = ?) AND (${alias}.visibility = 'public'
@@ -35,6 +37,7 @@ export async function canSeeBook(db: D1Database, user: AuthUser, bookId: string)
 /** Same as canSeeSql, for the bundles table. A viewer still only sees the volumes they may see. */
 export function canSeeBundleSql(user: AuthUser, alias = "bu"): { sql: string; args: unknown[] } {
   if (user.role === "admin") return { sql: "1 = 1", args: [] };
+  if (user.guest) return { sql: "1 = 0", args: [] };
   return {
     sql: `(${alias}.visibility = 'public'
         OR (${alias}.visibility = 'premium' AND ? = 1)

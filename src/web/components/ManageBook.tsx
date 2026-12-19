@@ -1,6 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type Book } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import AccessPanel from "./AccessPanel";
@@ -9,10 +9,11 @@ import CategoryPicker from "./CategoryPicker";
 import RecommendPanel from "./RecommendPanel";
 import ReplaceFile from "./ReplaceFile";
 import ShareBook from "./ShareBook";
+import { GuestBook } from "./GuestLinks";
 import { fmtBytes } from "../pages/Storage";
 
-export type ManageTab = "overview" | "details" | "cover" | "file" | "access" | "more";
-const LABELS: Record<ManageTab, string> = { overview: "Overview", details: "Details", cover: "Cover", file: "File", access: "Access", more: "More" };
+export type ManageTab = "overview" | "details" | "cover" | "file" | "access" | "guests" | "more";
+const LABELS: Record<ManageTab, string> = { overview: "Overview", details: "Details", cover: "Cover", file: "File", access: "Access", guests: "Guests", more: "More" };
 const SHARING = "Sharing"; // what the Access tab is called for the person who uploaded the book (not an admin)
 const VIS: Record<string, string> = { public: "Everyone", premium: "Premium members", private: "Specific people" };
 const day = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
@@ -44,14 +45,15 @@ export default function ManageBook({ book, tab, setTab, onDelete, deleting }: { 
   const admin = user?.role === "admin";
   const [formKey, setFormKey] = useState(0); // a new key throws away unsaved edits
   const mine = !admin && !!book.canEdit; // the uploader of this book: may share it with people
-  const tabs: ManageTab[] = ["overview", "details", "cover", "file", ...(admin || mine ? (["access"] as const) : []), "more"];
+  const guestsOn = useQuery({ queryKey: ["guest-status"], queryFn: () => api<{ enabled: boolean }>("/api/guest/status"), staleTime: 60_000, enabled: admin || mine });
+  const tabs: ManageTab[] = ["overview", "details", "cover", "file", ...(admin || mine ? (["access"] as const) : []), ...((admin || mine) && guestsOn.data?.enabled ? (["guests"] as const) : []), "more"];
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const onKey = (e: KeyboardEvent) => {
     const i = tabs.indexOf(tab);
     const next = e.key === "ArrowRight" ? tabs[(i + 1) % tabs.length] : e.key === "ArrowLeft" ? tabs[(i - 1 + tabs.length) % tabs.length] : e.key === "Home" ? tabs[0] : e.key === "End" ? tabs[tabs.length - 1] : null;
     if (next) { e.preventDefault(); setTab(next!); refs.current[next!]?.focus(); }
   };
-  const shown = tab === "access" && !admin && !mine ? "overview" : tab;
+  const shown = (tab === "access" && !admin && !mine) || (tab === "guests" && !tabs.includes("guests")) ? "overview" : tab;
   const panel = "pt-4";
   const row = (k: string, v: React.ReactNode) => <div className="flex justify-between gap-4 border-b border-line py-1.5 last:border-0"><dt className="text-muted">{k}</dt><dd className="min-w-0 text-right">{v}</dd></div>;
 
@@ -98,6 +100,12 @@ export default function ManageBook({ book, tab, setTab, onDelete, deleting }: { 
       {(admin || mine) && (
         <div role="tabpanel" id="mb-panel-access" aria-labelledby="mb-tab-access" hidden={shown !== "access"} className={panel}>
           {admin ? <AccessPanel key={`access-${book.id}`} id={book.id} /> : shown === "access" && <ShareBook key={`share-${book.id}`} book={book} />}
+        </div>
+      )}
+
+      {tabs.includes("guests") && (
+        <div role="tabpanel" id="mb-panel-guests" aria-labelledby="mb-tab-guests" hidden={shown !== "guests"} className={panel}>
+          {shown === "guests" && <GuestBook key={`guests-${book.id}`} book={book} />}
         </div>
       )}
 

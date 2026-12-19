@@ -1,6 +1,7 @@
 import { createMiddleware } from "hono/factory";
 import type { AppEnv } from "../env";
 import { loadSession } from "./session";
+import { guestAllowed } from "./guest";
 
 /** Rejects cross-origin state-changing requests (defence in depth on top of SameSite=Lax). */
 export const originCheck = createMiddleware<AppEnv>(async (c, next) => {
@@ -19,6 +20,7 @@ export const originCheck = createMiddleware<AppEnv>(async (c, next) => {
 export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   const s = await loadSession(c);
   if (!s) return c.json({ error: "Unauthorized" }, 401);
+  if (s.user.guest && !(await guestAllowed(c, s.user.guest.bookId))) return c.json({ error: "Not available to guests" }, 403);
   c.set("user", s.user);
   c.set("sessionHash", s.hash);
   await next();
@@ -28,6 +30,7 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
 export const requireReady = createMiddleware<AppEnv>(async (c, next) => {
   const s = await loadSession(c);
   if (!s) return c.json({ error: "Unauthorized" }, 401);
+  if (s.user.guest && !(await guestAllowed(c, s.user.guest.bookId))) return c.json({ error: "Not available to guests" }, 403);
   if (s.user.mustChangePassword) return c.json({ error: "Password change required" }, 403);
   c.set("user", s.user);
   c.set("sessionHash", s.hash);

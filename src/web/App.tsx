@@ -18,6 +18,7 @@ import Duplicates from "./pages/Duplicates";
 import Notes from "./pages/Notes";
 import Health from "./pages/Health";
 import Join from "./pages/Join";
+import GuestOpen from "./pages/GuestOpen";
 import Popular from "./pages/Popular";
 import Year from "./pages/Year";
 import Approvals from "./pages/Approvals";
@@ -49,6 +50,8 @@ function Protected({ admin = false, uploader = false }: { admin?: boolean; uploa
   const here = useLocation();
   if (loading) return <div className="p-8 text-muted">Loading…</div>;
   if (failed) return <ServerProblem onRetry={retry} />;
+  // a guest has the one shared book and nothing else: every other address leads back to it
+  if (user?.guest) return here.pathname === `/read/${user.guest.bookId}` ? <Outlet /> : <Navigate to={`/read/${user.guest.bookId}`} replace />;
   if (!user) return <Navigate to={here.pathname === "/" ? "/login" : `/login?next=${encodeURIComponent(here.pathname + here.search)}`} replace />; // remember where they were headed (a shared link)
   if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
   if (admin && user.role !== "admin") return <Navigate to="/" replace />;
@@ -63,6 +66,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/join/:token" element={<Join />} />
+        <Route path="/g/:token" element={<GuestOpen />} />
         <Route path="/change-password" element={<ChangePassword />} />
         <Route element={<Protected />}>
           <Route path="/read/:id" element={<Reader />} />
