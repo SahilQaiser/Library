@@ -18,6 +18,7 @@ import { StatusIcon } from "../components/StatusIcon";
 import { lockEnabled, lockNow } from "../lib/appLock";
 import { endReadingSession, noteReadingActivity, noteReadingProgress, useReadingTimer } from "../lib/readingTime";
 import { useBookSearch } from "../lib/useBookSearch";
+import { logBookSearch, useSearchLogging } from "../lib/research";
 import { useHighlights } from "../lib/useHighlights";
 import { useWakeLock } from "../lib/wakeLock";
 import { makePin, paintPin, parsePin, wordAt, type PlaceMarker } from "../lib/placeMarker";
@@ -119,6 +120,14 @@ export default function Reader() {
   const set = (p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p }));
   const t = THEMES[settings.theme];
   const search = useBookSearch(viewRef);
+  const savingSearches = useSearchLogging(); // an admin turned on saving searches for research for this person: they are told below
+  const lastLogged = useRef("");
+  useEffect(() => { // a finished search is saved once
+    if (!search.searched) { lastLogged.current = ""; return; }
+    if (!id || search.running) return;
+    const key = `${id}\n${search.searched}`; if (lastLogged.current === key) return;
+    lastLogged.current = key; logBookSearch(id, search.searched, search.total);
+  }, [id, search.searched, search.running, search.total]);
   const hl = useHighlights({ bookId: id, viewRef, ready: state === "ready", onError: setToast });
 
   // ---------- mark my place: a pin dropped by hand on the line where you stopped ----------
@@ -1006,6 +1015,7 @@ export default function Reader() {
                   ))}
                 </div>
               ))}
+              {savingSearches && <p className="px-4 pt-2 text-xs opacity-70">Your searches in books are being saved for research. You can see and delete them in Settings.</p>}
               {!search.searched && <p className="p-4 text-sm opacity-60">Type a word or phrase and press Enter.{fixed ? " Searching a PDF only finds text that can be selected." : ""}</p>}
             </div>
           ) : tab === "hl" ? (

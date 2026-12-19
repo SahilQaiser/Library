@@ -9,7 +9,7 @@ import Invites from "../components/Invites";
 import { ago } from "../lib/device";
 import UserReading from "../components/UserReading";
 
-interface Row { id: string; email: string; name: string | null; role: "admin" | "member"; premium: boolean; can_upload: boolean; uploads: number; disabled: boolean; must_change_password: boolean; created_at: number; last_active: number | null; }
+interface Row { id: string; email: string; name: string | null; role: "admin" | "member"; premium: boolean; can_upload: boolean; research_search: boolean; uploads: number; disabled: boolean; must_change_password: boolean; created_at: number; last_active: number | null; }
 
 const joined = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const DORMANT_DAYS = 30;
@@ -74,7 +74,7 @@ export default function Users() {
     onError: (e: any) => { setError(e.message); setNotice(null); },
   });
   const patch = useMutation({
-    mutationFn: ({ id, done: _done, ...b }: { id: string; done: string; role?: string; disabled?: boolean; premium?: boolean; canUpload?: boolean }) => api(`/api/admin/users/${id}`, { method: "PATCH", json: b }),
+    mutationFn: ({ id, done: _done, ...b }: { id: string; done: string; role?: string; disabled?: boolean; premium?: boolean; canUpload?: boolean; researchSearch?: boolean }) => api(`/api/admin/users/${id}`, { method: "PATCH", json: b }),
     onMutate: () => { clear(); },
     onSuccess: (_r, v) => { setOk(v.done); reload(); },
     onError: (e: any) => setError(e.message),
@@ -101,6 +101,7 @@ export default function Users() {
   const actions = (u: Row) => (
     <div id={`manage-${u.id}`} role="group" aria-label={`Manage ${u.email}`} className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
       {u.id !== me?.id && u.role === "member" && <button className={act} disabled={busy} onClick={() => patch.mutate({ id: u.id, canUpload: !u.can_upload, done: u.can_upload ? `Uploads stopped for ${u.email}.` : `Uploads allowed for ${u.email}.` })}>{u.can_upload ? "Stop uploads" : "Allow uploads"}</button>}
+      {u.id !== me?.id && <button className={act} disabled={busy} onClick={() => patch.mutate({ id: u.id, researchSearch: !u.research_search, done: u.research_search ? `Saving search history stopped for ${u.email}.` : `Search history is now saved for ${u.email}. They are told in Settings and in the reader.` })}>{u.research_search ? "Stop saving searches" : "Save searches (research)"}</button>}
       {u.id !== me?.id && u.role === "member" && <button className={act} disabled={busy} onClick={() => patch.mutate({ id: u.id, premium: !u.premium, done: u.premium ? `Premium removed from ${u.email}.` : `${u.email} is now premium.` })}>{u.premium ? "Remove premium" : "Make premium"}</button>}
       {u.id !== me?.id && <button className={act} disabled={busy} onClick={() => confirmThen(u.role === "admin" ? `Make ${u.email} a regular member?` : `Make ${u.email} an admin? Admins can manage everything.`, () => patch.mutate({ id: u.id, role: u.role === "admin" ? "member" : "admin", done: u.role === "admin" ? `${u.email} is now a member.` : `${u.email} is now an admin.` }), { confirmLabel: u.role === "admin" ? "Make member" : "Make admin", danger: false })}>{u.role === "admin" ? "Make member" : "Make admin"}</button>}
       <button className={act} disabled={busy} onClick={() => confirmThen(u.id === me?.id ? "This is YOUR OWN account. Resetting it signs you out everywhere, and you will need the new temporary password to get back in. Continue?" : `Reset the password for ${u.email}? They are signed out everywhere and must sign in with a new temporary password. You will see it once, so be ready to pass it on.`, () => reset.mutate({ id: u.id, tempPassword: genPassword() }), { confirmLabel: "Reset password", danger: true })}>Reset password</button>
