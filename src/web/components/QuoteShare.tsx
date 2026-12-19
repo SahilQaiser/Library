@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLibraryName } from "../lib/libraryName";
+import { setPref } from "../lib/prefs";
 import Sheet from "./Sheet";
 import { customFamily, ensureCustomFont, useCustomFonts, CUSTOM_PREFIX } from "../lib/customFonts";
 import { CARD_SHAPES, CARD_STYLES, MEDIUM, FONTS, contrast, drawQuoteCard, type CardStyle, type FontId, type QuoteInfo, type Tweaks } from "../lib/quoteCard";
@@ -7,7 +8,8 @@ import { CARD_SHAPES, CARD_STYLES, MEDIUM, FONTS, contrast, drawQuoteCard, type 
 /** The person's own changes on top of a design: remembered on this device. (A photo is never remembered.) */
 type Own = { font?: FontId; footerFont?: FontId; footer?: string; sizeMul?: number; align?: "start" | "center"; bg?: string; fg?: string; dim?: number; photoX?: number; photoY?: number };
 const readOwn = (): Own => { try { return JSON.parse(localStorage.getItem("quote.own") || "{}") as Own; } catch { return {}; } };
-const remember = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
+/** Kept on this device and in the account, so the same look is there on the next device. */
+const remember = (k: string, v: string) => setPref(k, v);
 
 function Chip({ on, onClick, children, style }: { on: boolean; onClick: () => void; children: ReactNode; style?: React.CSSProperties }) {
   return <button aria-pressed={on} onClick={onClick} style={style}
@@ -174,9 +176,12 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
             <div className="flex gap-2">{story ? [saveBtn, shareBtn, copyBtn] : [shareBtn, copyBtn, saveBtn]}</div>
             <button className="btn-ghost w-full" onClick={() => setStep(step - 1)}>← Back</button>
           </div>
-        : <div className="flex gap-2">
-            {step > 0 && <button className="btn-ghost flex-1" onClick={() => setStep(step - 1)}>← Back</button>}
-            <button className="btn flex-1" disabled={!canNext} onClick={() => setStep(step + 1)}>Next: {STEPS[step + 1]} →</button>
+        : <div className="space-y-1">
+            <div className="flex gap-2">
+              {step > 0 && <button className="btn-ghost flex-1" onClick={() => setStep(step - 1)}>← Back</button>}
+              <button className="btn flex-1" disabled={!canNext} onClick={() => setStep(step + 1)}>Next: {STEPS[step + 1]} →</button>
+            </div>
+            <button className="tap mx-auto flex text-sm text-link underline disabled:opacity-50" disabled={!canNext} onClick={() => setStep(last)}>Skip to share with my last look</button>
           </div>}>
       {/* where you are: stays in view with the picture while the choices scroll beneath */}
       <div className="sticky top-0 z-10 -mx-5 bg-surface px-5 pb-3 pt-1">
