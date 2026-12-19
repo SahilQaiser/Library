@@ -1556,3 +1556,33 @@ test("guest sharing: switch, links, a guest reads one book and nothing else, tra
   await send("admin", "DELETE", `/api/books/${book}`);
   await db.prepare("DELETE FROM guest_links").run();
 });
+
+test("guest sharing: finished links can be removed, cleared together, and tidy themselves after 30 days", async () => {
+  await send("admin", "PUT", "/api/guest/admin", { enabled: true });
+  const body = `zxgc-${Math.random()}`;
+  const id = (await (await send("admin", "POST", "/api/books", { sha256: sha(body), format: "epub", sizeBytes: body.length, title: "Zxgc Book" })).json()).id;
+  await get("admin", `/api/books/${id}/file`, { method: "PUT", body });
+  await send("admin", "POST", `/api/books/${id}/commit`, {});
+  const mk = async () => (await (await send("admin", "POST", "/api/guest/links", { bookId: id })).json());
+  const list = async () => (await (await get("admin", "/api/guest/admin")).json()).links.map((l) => l.id);
+  const active = await mk(), revoked = await mk(), expired = await mk(), old = await mk();
+  await send("admin", "DELETE", `/api/guest/links/${revoked.id}`);
+  await db.prepare("UPDATE guest_links SET expires_at = ? WHERE id = ?").bind(Math.floor(Date.now() / 1000) - 10, expired.id).run();
+  assert.equal((await send("admin", "DELETE", `/api/guest/links/${active.id}/record`)).status, 409, "an active link can't just be dropped");
+  assert.equal((await send("member", "DELETE", `/api/guest/links/${revoked.id}/record`)).status, 404);
+  assert.equal((await send("admin", "DELETE", `/api/guest/links/${revoked.id}/record`)).status, 200);
+  assert.ok(!(await list()).includes(revoked.id));
+  // one ended more than 30 days ago goes by itself the next time the list is read
+  await db.prepare("UPDATE guest_links SET revoked_at = ? WHERE id = ?").bind(Math.floor(Date.now() / 1000) - 31 * 86400, old.id).run();
+  const ids = await list();
+  assert.ok(!ids.includes(old.id), "tidied away after 30 days");
+  assert.ok(ids.includes(expired.id) && ids.includes(active.id), "a recent one stays");
+  assert.equal((await send("member", "POST", "/api/guest/admin/clear-finished", {})).status, 403);
+  assert.equal((await (await send("admin", "POST", "/api/guest/admin/clear-finished", {})).json()).removed, 1);
+  const after = await list();
+  assert.ok(after.includes(active.id) && !after.includes(expired.id), "only finished ones are cleared");
+  assert.ok((await db.prepare("SELECT 1 FROM activity_log WHERE action = 'guest.link'").first()), "the Activity log is untouched");
+  await send("admin", "PUT", "/api/guest/admin", { enabled: false });
+  await send("admin", "DELETE", `/api/books/${id}`);
+  await db.prepare("DELETE FROM guest_links").run();
+});

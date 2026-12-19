@@ -13,6 +13,7 @@ export const guest = new Hono<AppEnv>();
 type C = Context<AppEnv>;
 
 const FLAG = "guests.enabled";
+const KEEP_FINISHED_DAYS = 30;
 const DEFAULT_DAYS = 7, MAX_DAYS = 30, DEFAULT_DEVICES = 3, MAX_DEVICES = 10;
 const enabled = async (db: D1Database) => (await db.prepare("SELECT value FROM app_flags WHERE key = ?").bind(FLAG).first<{ value: string }>())?.value === "1";
 const clip = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
@@ -24,6 +25,8 @@ async function sweep(db: D1Database) {
     `DELETE FROM users WHERE guest_link_id IS NOT NULL AND NOT EXISTS
        (SELECT 1 FROM guest_links g WHERE g.id = users.guest_link_id AND g.revoked_at IS NULL AND g.expires_at > ?)`,
   ).bind(now()).run();
+  // the record of a finished link tidies itself away a month after it ended (the Activity log keeps its own history)
+  await db.prepare("DELETE FROM guest_links WHERE COALESCE(revoked_at, expires_at) < ? AND (revoked_at IS NOT NULL OR expires_at <= ?)").bind(now() - KEEP_FINISHED_DAYS * 86400, now()).run();
 }
 
 /** Writes to the activity log for an action that has no signed-in person (a guest opening a link). */
@@ -72,6 +75,7 @@ guest.use("/links", requireReady);
 guest.use("/links/*", requireReady);
 guest.use("/sessions/*", requireReady);
 guest.use("/admin", requireReady, requireAdmin);
+guest.use("/admin/*", requireReady, requireAdmin);
 
 guest.get("/status", async (c) => c.json({ enabled: await enabled(c.env.DB) }));
 
@@ -136,6 +140,19 @@ guest.get("/links", async (c) => {
   return c.json({ enabled: await enabled(c.env.DB), links: await linkRows(c, "g.book_id = ?", [bookId]) });
 });
 
+/** Take a finished (revoked or expired) link out of the list. Only the record goes; the Activity log is left as it is. */
+guest.delete("/links/:id/record", async (c) => {
+  const link = await c.env.DB.prepare("SELECT id, book_id, expires_at, revoked_at FROM guest_links WHERE id = ?").bind(c.req.param("id")).first<{ id: string; book_id: string; expires_at: number; revoked_at: number | null }>();
+  const book = link && await mayManage(c, link.book_id);
+  if (!link || !book) return c.json({ error: "Not found" }, 404);
+  if (!link.revoked_at && link.expires_at > now()) return c.json({ error: "This link is still active. Revoke it first." }, 409);
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM users WHERE guest_link_id = ?").bind(link.id),
+    c.env.DB.prepare("DELETE FROM guest_links WHERE id = ?").bind(link.id),
+  ]);
+  return c.json({ ok: true });
+});
+
 /** Stop a link for good and remove every guest that came in through it. */
 guest.delete("/links/:id", async (c) => {
   const link = await c.env.DB.prepare("SELECT id, book_id FROM guest_links WHERE id = ?").bind(c.req.param("id")).first<{ id: string; book_id: string }>();
@@ -164,8 +181,16 @@ guest.delete("/sessions/:id", async (c) => {
 });
 
 // ---- admin: the switch, and every link and guest at a glance ----
+/** Clear the list of every finished link at once. Active links are never touched. */
+guest.post("/admin/clear-finished", async (c) => {
+  await c.env.DB.prepare("DELETE FROM users WHERE guest_link_id IN (SELECT id FROM guest_links WHERE revoked_at IS NOT NULL OR expires_at <= ?)").bind(now()).run();
+  const r = await c.env.DB.prepare("DELETE FROM guest_links WHERE revoked_at IS NOT NULL OR expires_at <= ?").bind(now()).run();
+  void logActivity(c, "guest.clear", { type: "setting", id: FLAG, label: "Guest sharing" }, `cleared ${r.meta.changes} finished ${r.meta.changes === 1 ? "link" : "links"} from the list`);
+  return c.json({ ok: true, removed: r.meta.changes });
+});
+
 guest.get("/admin", async (c) => {
-  void sweep(c.env.DB);
+  await sweep(c.env.DB);
   return c.json({ enabled: await enabled(c.env.DB), links: await linkRows(c, "1 = 1", []) });
 });
 
