@@ -6,6 +6,7 @@ import { toWebp } from "../lib/extract";
 import { refreshOfflineCover } from "../lib/offline";
 import Cover from "./Cover";
 import AiCover from "./AiCover";
+import AiDescribe from "./AiDescribe";
 import MetadataLookup from "./MetadataLookup";
 import CategoryPicker from "./CategoryPicker";
 
@@ -108,7 +109,9 @@ export default function BookEditor({ book, onClose }: { book: Book; onClose: () 
         </label>
       )}
       <CategoryPicker value={cats} onChange={setCats} />
-      <label className={field}><span className="text-muted">Description</span><textarea className="input min-h-28" value={f.description} onChange={set("description")} /></label>
+      <label className={field}><span className="flex flex-wrap items-center justify-between gap-2"><span className="text-muted">Description</span>
+        <AiDescribe kind="book" name={f.title} current={f.description} facts={[f.authors && `Author: ${f.authors}`, f.series && `Series: ${f.series}`, f.publisher && `Publisher: ${f.publisher}`, f.language && `Language: ${f.language}`, f.description && `Existing text: ${f.description}`].filter(Boolean).join(". ")} onText={(t) => setF((x) => ({ ...x, description: t }))} /></span>
+        <textarea className="input min-h-28" value={f.description} onChange={set("description")} /></label>
       {save.isError && <p className="text-sm text-red-700 dark:text-red-400">{(save.error as Error).message}</p>}
       <div className="flex gap-2">
         <button className="btn" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save changes"}</button>

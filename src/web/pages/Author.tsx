@@ -1,3 +1,4 @@
+import AiDescribe from "../components/AiDescribe";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -156,7 +157,7 @@ export default function Author() {
             </ul>
           )}
           <div>
-            <label htmlFor="author-bio" className="block text-sm font-medium">About the author</label>
+            <div className="flex flex-wrap items-center justify-between gap-2"><label htmlFor="author-bio" className="block text-sm font-medium">About the author</label><AiDescribe kind="author" name={a?.name ?? ""} current={form.bio} facts={(booksQ.data?.books ?? []).length ? `Books by this author in the library: ${(booksQ.data?.books ?? []).slice(0, 12).map((x) => x.title).join("; ")}` : ""} onText={(t) => setForm((f) => ({ ...f, bio: t }))} /></div>
             <textarea id="author-bio" className="input mt-1 min-h-40 w-full" maxLength={5000} dir="auto" value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">

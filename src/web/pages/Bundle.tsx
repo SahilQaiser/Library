@@ -1,3 +1,4 @@
+import AiDescribe from "../components/AiDescribe";
 import { useState } from "react";
 import { StatusIcon } from "../components/StatusIcon";
 import { RowsSkeleton } from "../components/Skeleton";
@@ -202,6 +203,7 @@ function BundleEditor({ bundle, volumes, onClose }: { bundle: Detail["bundle"]; 
       <div className="card max-w-prose space-y-3 p-4">
         <h3 className="font-serif text-lg font-bold">Details</h3>
         <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Bundle title" maxLength={200} />
+        <div className="flex justify-end"><AiDescribe kind="bundle" name={title} current={description} facts={items.length ? `Books in it: ${items.slice(0, 15).map((i) => (i.authors?.length ? `${i.title} by ${i.authors.join(", ")}` : i.title)).join("; ")}` : ""} onText={setDescription} /></div>
         <textarea className="input min-h-24" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description (optional)" />
         <button className="btn" disabled={!title.trim() || saveDetails.isPending || (title === bundle.title && description === (bundle.description ?? ""))} onClick={() => saveDetails.mutate()}>Save details</button>
       </div>

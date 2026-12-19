@@ -50,3 +50,46 @@ aicover.post("/", async (c) => {
   void logActivity(c, "book.cover", { type: "setting", id: null, label: title }, "generated a cover with Gemini (not saved yet)");
   return new Response(bin, { headers: { "content-type": img.mimeType ?? img.mime_type ?? "image/png", "cache-control": "no-store" } });
 });
+
+// ---- descriptions (books, authors, bundles) ----
+// Text only, a small fraction of the cost of a cover. The draft goes back to the admin's editing box and is saved only if they save it.
+const TEXT_MODEL = "gemini-flash-lite-latest";
+const KINDS = { book: "a book", author: "an author", bundle: "a bundle (a collection of books read together)" } as const;
+
+aicover.post("/describe", async (c) => {
+  const key = c.env.GEMINI_API_KEY;
+  if (!key) return c.json({ error: "Gemini isn’t set up. Add the GEMINI_API_KEY secret." }, 503);
+  const b = await c.req.json<{ kind?: string; name?: string; facts?: string; hint?: string }>().catch(() => ({}) as any);
+  const kind = b.kind as keyof typeof KINDS;
+  const name = clip(b.name, 300), facts = clip(b.facts, 1500), hint = clip(b.hint, 200);
+  if (!KINDS[kind]) return c.json({ error: "Unknown kind" }, 400);
+  if (!name) return c.json({ error: "Add a title or name first." }, 400);
+  const what = kind === "author"
+    ? "a short biography (about 80 to 130 words) for an author's page"
+    : kind === "bundle" ? "a short description (about 50 to 100 words) for a collection of books" : "a back-cover style description (about 60 to 120 words) for a book";
+  const prompt = [
+    `Write ${what}. Subject: ${KINDS[kind]} called "${name}".`,
+    facts ? `Known details (use these, they are accurate): ${facts}` : "",
+    hint ? `Tone or focus: ${hint}.` : "",
+    `Rules: plain text only, no headings, no markdown, no quotation marks around the whole text. Write in the language the known details are written in, otherwise English.`,
+    `Only state things you are sure are true. If you do not recognise the subject, write a modest, general description from the known details alone. Never invent plot points, dates, awards, quotes or biographical facts.`,
+  ].filter(Boolean).join("\n");
+  const model = c.env.GEMINI_TEXT_MODEL || TEXT_MODEL;
+  let res: Response;
+  try {
+    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.5, maxOutputTokens: 2000 } }),
+      signal: AbortSignal.timeout(45_000),
+    });
+  } catch { return c.json({ error: "Gemini took too long or couldn’t be reached. Try again." }, 504); }
+  const data: any = await res.json().catch(() => null);
+  if (!res.ok) {
+    console.error("gemini text error", res.status, JSON.stringify(data?.error ?? data)?.slice(0, 500));
+    return c.json({ error: res.status === 429 ? "Gemini’s limit was reached. Try again later." : `Gemini refused the request (${res.status}). ${clip(data?.error?.message, 160)}`.trim() }, 502);
+  }
+  const text = ((data?.candidates?.[0]?.content?.parts ?? []) as any[]).map((p) => (typeof p.text === "string" ? p.text : "")).join("").trim().replace(/^["“]|["”]$/g, "").slice(0, kind === "bundle" ? 3000 : 5000);
+  if (!text) return c.json({ error: "Gemini didn’t write anything (it may have declined). Try again." }, 502);
+  return c.json({ text });
+});
