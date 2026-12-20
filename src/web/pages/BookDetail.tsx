@@ -142,7 +142,7 @@ export default function BookDetail() {
       {/* phones: small cover beside the title, buttons underneath. sm+: cover and buttons in a left column. */}
       <div className="grid grid-cols-[8.5rem_1fr] gap-x-5 gap-y-7 sm:flex sm:gap-8">
         {/* left: cover + actions */}
-        <div className="contents sm:block sm:w-56 sm:shrink-0 sm:space-y-3 sm:[@media(min-height:880px)]:sticky sm:[@media(min-height:880px)]:top-20 sm:[@media(min-height:880px)]:self-start">
+        <div className="contents sm:block sm:relative sm:z-10 sm:w-56 sm:shrink-0 sm:space-y-3 sm:[@media(min-height:880px)]:sticky sm:[@media(min-height:880px)]:top-20 sm:[@media(min-height:880px)]:self-start">
           <div className="col-start-1 row-start-1"><Cover book={b} className="!shadow-xl" /></div>
           <div className="col-span-2 row-start-2 space-y-3 sm:col-auto sm:row-auto">
             <Link to={`/read/${b.id}${rq}`} className="btn w-full !py-3 text-base sm:!py-2.5">{pct > 0 ? `Continue reading · ${pct}%` : "Read now"}</Link>
