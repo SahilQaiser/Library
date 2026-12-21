@@ -30,7 +30,7 @@ categories.get("/", async (c) => {
   const byId = new Map(counts.results.map((r) => [r.id, r.n]));
   const results = cats.results.map((r) => ({ ...r, count: byId.get(r.id) ?? 0 }));
   const un = await c.env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM books b WHERE b.status = 'ready' AND ${acc.sql} AND NOT EXISTS (SELECT 1 FROM book_categories bc WHERE bc.book_id = b.id)`,
+    `SELECT COUNT(*) AS n FROM books b WHERE b.status = 'ready' AND ${acc.sql} AND b.id NOT IN (SELECT book_id FROM book_categories)`,
   ).bind(...acc.args).first<{ n: number }>();
   return c.json({ categories: results, uncategorized: un?.n ?? 0 });
 });
