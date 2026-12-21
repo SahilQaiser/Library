@@ -13,9 +13,9 @@ export default function Me() {
   const { user } = useAuth();
   const online = useOnline();
   const stats = useStats();
-  const approvals = useQuery({ queryKey: ["approvals-count"], queryFn: () => api<{ count: number }>("/api/admin/approvals/count"), enabled: user?.role === "admin" && online, refetchInterval: 120_000 });
+  const approvals = useQuery({ queryKey: ["approvals-count"], queryFn: () => api<{ count: number }>("/api/admin/approvals/count"), enabled: user?.role === "admin" && online, refetchInterval: 300_000 });
   const toApprove = approvals.data?.count ?? 0;
-  const waiting = useQuery({ queryKey: ["requests-open"], queryFn: () => api<{ count: number }>("/api/requests/open-count"), enabled: user?.role === "admin" && online, refetchInterval: 120_000 }).data?.count ?? 0;
+  const waiting = useQuery({ queryKey: ["requests-open"], queryFn: () => api<{ count: number }>("/api/requests/open-count"), enabled: user?.role === "admin" && online, refetchInterval: 300_000 }).data?.count ?? 0;
   const s = stats.data ? currentStreak(stats.data.days) : null;
   const h = "mb-2 px-1 text-xs font-bold uppercase tracking-wider text-muted";
   return (
