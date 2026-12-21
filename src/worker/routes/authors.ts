@@ -48,6 +48,9 @@ const UA = { "user-agent": "library-app/1.0 (self-hosted ebook library)", accept
 const timeout = () => AbortSignal.timeout(7000);
 const clean = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 const longText = (v: unknown, n: number) => String(v ?? "").replace(/\r/g, "").replace(/<[^>]*>/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, n);
+/** Books per author name, worked out in one pass over the books (each book's author list is unpacked once, not once per author). */
+const counts = (visible: string) => `WITH counts AS (SELECT trim(j.value) AS nm, COUNT(DISTINCT b.id) AS n FROM books b, json_each(b.authors) j
+  WHERE b.status = 'ready' AND ${visible} GROUP BY nm COLLATE NOCASE)`;
 const match = "EXISTS (SELECT 1 FROM json_each(b.authors) j WHERE trim(j.value) = a.name COLLATE NOCASE)";
 
 const shape = (r: any) => ({
@@ -59,16 +62,16 @@ const shape = (r: any) => ({
 authors.get("/", async (c) => {
   const acc = canSeeSql(c.get("user"), "b");
   const { results } = await c.env.DB.prepare(
-    `SELECT a.id, a.name, a.photo_key, a.photo_v, (a.bio IS NOT NULL AND a.bio != '') AS has_bio,
-            (SELECT COUNT(*) FROM books b WHERE b.status = 'ready' AND ${acc.sql} AND ${match}) AS books
-       FROM authors a ORDER BY a.name COLLATE NOCASE`,
+    `${counts(acc.sql)}
+     SELECT a.id, a.name, a.photo_key, a.photo_v, (a.bio IS NOT NULL AND a.bio != '') AS has_bio, COALESCE(c.n, 0) AS books
+       FROM authors a LEFT JOIN counts c ON c.nm = a.name COLLATE NOCASE ORDER BY a.name COLLATE NOCASE`,
   ).bind(...acc.args).all<any>();
   return c.json({ authors: results.filter((r) => r.books > 0).map((r) => ({ id: r.id, name: r.name, books: r.books, hasPhoto: !!r.photo_key, photoV: Number(r.photo_v ?? 0), hasBio: !!r.has_bio })) });
 });
 
 authors.get("/duplicates/suggest", requireAdmin, async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT a.id, a.name, (SELECT COUNT(*) FROM books b WHERE b.status = 'ready' AND ${match}) AS books FROM authors a`,
+    `${counts("1 = 1")} SELECT a.id, a.name, COALESCE(c.n, 0) AS books FROM authors a LEFT JOIN counts c ON c.nm = a.name COLLATE NOCASE`,
   ).all<{ id: string; name: string; books: number }>();
   const groups = new Map<string, { id: string; name: string; books: number }[]>();
   for (const r of results) { if (r.books === 0) continue; const k = sameKey(r.name); if (!k) continue; (groups.get(k) ?? groups.set(k, []).get(k)!).push(r); }

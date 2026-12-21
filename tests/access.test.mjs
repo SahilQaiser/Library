@@ -1602,3 +1602,14 @@ test("search matches words and word starts (any order), in title, author and ser
   assert.deepEqual(await ids('"'), [], "punctuation alone finds nothing and does not error");
   assert.equal((await get("admin", "/api/books?q=" + encodeURIComponent('zx* OR "(')) ).status, 200, "search syntax in the text cannot break the query");
 });
+
+test("authors list: one count per author, case-insensitive, and only books the viewer may see", async () => {
+  await db.prepare("INSERT OR IGNORE INTO authors (id, name, created_at) VALUES ('au-count-1', 'An Author', ?)").bind(T).run();
+  const find = async (who) => (await (await get(who, "/api/authors")).json()).authors.find((a) => a.name.toLowerCase() === "an author");
+  const ready = Object.values(BOOKS).filter((b) => (b.status ?? "ready") === "ready").length;
+  assert.equal((await find("admin")).books, ready, "admin counts every ready book, matched ignoring case");
+  const mine = (await find("member"))?.books ?? 0;
+  assert.ok(mine > 0 && mine < ready, "a member counts fewer: restricted books are not counted");
+  const dup = await (await get("admin", "/api/authors/duplicates/suggest")).json();
+  assert.ok(Array.isArray(dup.groups));
+});
