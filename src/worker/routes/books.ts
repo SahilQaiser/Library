@@ -66,7 +66,6 @@ export const shape = (r: any) => ({
 });
 
 const sortTitle = (t: string) => t.toLowerCase().replace(/^(the|a|an)\s+/, "").trim();
-const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => "\\" + m);
 
 /** The filters the library understands, as SQL: shared by the book list and by smart collections' counts. `get` reads a filter by name. */
 export async function bookFilter(db: D1Database, user: AppEnv["Variables"]["user"], get: (k: string) => string | undefined) {
@@ -101,9 +100,10 @@ export async function bookFilter(db: D1Database, user: AppEnv["Variables"]["user
     if (raws.length) { where.push(`language IN (${raws.map(() => "?").join(",")})`); args.push(...raws); } else where.push("1 = 0");
   }
   if (q) {
-    where.push("(title LIKE ? ESCAPE '\\' OR authors LIKE ? ESCAPE '\\' OR series LIKE ? ESCAPE '\\')");
-    const p = `%${likeEscape(q)}%`;
-    args.push(p, p, p);
+    // word and prefix search on the full-text index ("tolk" finds Tolkien); every word must match, in any order
+    const words = (q.match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8);
+    if (words.length) { where.push("books.rowid IN (SELECT rowid FROM books_fts WHERE books_fts MATCH ?)"); args.push(words.map((w) => `"${w}"*`).join(" ")); }
+    else where.push("1 = 0");
   }
   return { where, args };
 }
