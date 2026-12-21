@@ -16,12 +16,19 @@ const MAX_CATEGORIES = 200;
 
 categories.get("/", async (c) => {
   const acc = canSeeSql(c.get("user"), "b");
-  const { results } = await c.env.DB.prepare(
-    `SELECT c.id, c.name, c.sort_order AS sortOrder,
-            (SELECT COUNT(*) FROM book_categories bc JOIN books b ON b.id = bc.book_id AND b.status = 'ready' AND ${acc.sql}
-              WHERE bc.category_id = c.id) AS count
-       FROM categories c ORDER BY CASE WHEN c.sort_order = 0 THEN 1 ELSE 0 END, c.sort_order, c.name COLLATE NOCASE`,
-  ).bind(...acc.args).all<{ id: string; name: string; count: number; sortOrder: number }>();
+  // one pass over the memberships, grouped by category (a count per category would walk them once for each category)
+  const [cats, counts] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT c.id, c.name, c.sort_order AS sortOrder FROM categories c
+        ORDER BY CASE WHEN c.sort_order = 0 THEN 1 ELSE 0 END, c.sort_order, c.name COLLATE NOCASE`,
+    ).all<{ id: string; name: string; sortOrder: number }>(),
+    c.env.DB.prepare(
+      `SELECT bc.category_id AS id, COUNT(*) AS n FROM book_categories bc JOIN books b ON b.id = bc.book_id AND b.status = 'ready' AND ${acc.sql}
+        GROUP BY bc.category_id`,
+    ).bind(...acc.args).all<{ id: string; n: number }>(),
+  ]);
+  const byId = new Map(counts.results.map((r) => [r.id, r.n]));
+  const results = cats.results.map((r) => ({ ...r, count: byId.get(r.id) ?? 0 }));
   const un = await c.env.DB.prepare(
     `SELECT COUNT(*) AS n FROM books b WHERE b.status = 'ready' AND ${acc.sql} AND NOT EXISTS (SELECT 1 FROM book_categories bc WHERE bc.book_id = b.id)`,
   ).bind(...acc.args).first<{ n: number }>();
