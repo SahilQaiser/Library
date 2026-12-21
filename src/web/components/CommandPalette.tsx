@@ -32,15 +32,15 @@ export default function CommandPalette({ onClose, initial = "" }: { onClose: () 
   useEffect(() => setAt(0), [term]);
 
   const found = useQuery({
-    queryKey: ["palette", "books", term], enabled: term.length > 0, staleTime: 30_000,
+    queryKey: ["palette", "books", term], enabled: term.length > 1, staleTime: 300_000,
     queryFn: () => api<{ books: Book[] }>(`/api/books?q=${encodeURIComponent(term)}&limit=6&sort=title`),
   });
   const notes = useQuery({
-    queryKey: ["palette", "notes", term], enabled: term.length > 1, staleTime: 30_000,
+    queryKey: ["palette", "notes", term], enabled: term.length > 2, staleTime: 300_000,
     queryFn: () => api<{ highlights: Note[] }>(`/api/highlights/all?q=${encodeURIComponent(term)}`),
   });
   const journal = useQuery({
-    queryKey: ["palette", "journal", term], enabled: term.length > 1, staleTime: 30_000,
+    queryKey: ["palette", "journal", term], enabled: term.length > 2, staleTime: 300_000,
     queryFn: () => api<{ entries: Entry[] }>(`/api/journal/all?q=${encodeURIComponent(term)}`),
   });
   const stats = useStats(); // for the streak line
