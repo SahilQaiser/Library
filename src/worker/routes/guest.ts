@@ -20,7 +20,10 @@ const clip = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").tri
 const GONE = "This link is no longer active. Ask the person who sent it for a new one.";
 
 /** Guests whose link is gone, revoked or past its date have nothing left to do: remove them and what they saved. */
+let lastSweep = 0; // per isolate: tidying every 30s poll is wasted work, once a few minutes is plenty
 async function sweep(db: D1Database) {
+  if (Date.now() - lastSweep < 300_000) return;
+  lastSweep = Date.now();
   await db.prepare(
     `DELETE FROM users WHERE guest_link_id IS NOT NULL AND NOT EXISTS
        (SELECT 1 FROM guest_links g WHERE g.id = users.guest_link_id AND g.revoked_at IS NULL AND g.expires_at > ?)`,

@@ -14,7 +14,7 @@ import "./index.css";
 
 // Retry network blips and server errors a couple of times, but never a 4xx (retrying a 404 or 403 just delays the message).
 const qc = new QueryClient({
-  defaultOptions: { mutations: { networkMode: "always" }, queries: { networkMode: "always", refetchOnWindowFocus: false, retry: (n, e) => n < 2 && !(e instanceof ApiError && e.status < 500) } },
+  defaultOptions: { mutations: { networkMode: "always" }, queries: { networkMode: "always", refetchOnWindowFocus: false, staleTime: 120_000, retry: (n, e) => n < 2 && !(e instanceof ApiError && e.status < 500) } },
 });
 
 createRoot(document.getElementById("root")!).render(

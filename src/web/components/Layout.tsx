@@ -24,10 +24,10 @@ export default function Layout() {
   const libraryName = useLibraryName();
   const online = useOnline();
   useRouteTitle(pathname);
-  const openReqs = useQuery({ queryKey: ["requests-open"], queryFn: () => api<{ count: number }>("/api/requests/open-count"), enabled: user?.role === "admin" && online, refetchInterval: 120_000 });
+  const openReqs = useQuery({ queryKey: ["requests-open"], queryFn: () => api<{ count: number }>("/api/requests/open-count"), enabled: user?.role === "admin" && online, refetchInterval: 300_000 });
   const waiting = openReqs.data?.count ?? 0;
   const versionQ = useQuery({ queryKey: ["version"], queryFn: () => api<{ id: string | null; at: string | null }>("/api/version"), enabled: online, staleTime: 5 * 60_000 });
-  const approvalsQ = useQuery({ queryKey: ["approvals-count"], queryFn: () => api<{ count: number }>("/api/admin/approvals/count"), enabled: user?.role === "admin" && online, refetchInterval: 120_000 });
+  const approvalsQ = useQuery({ queryKey: ["approvals-count"], queryFn: () => api<{ count: number }>("/api/admin/approvals/count"), enabled: user?.role === "admin" && online, refetchInterval: 300_000 });
   const toApprove = approvalsQ.data?.count ?? 0;
   // opened with no network: land on the saved books rather than a library that can't load
   useEffect(() => { if (!navigator.onLine && pathname === "/") nav("/offline", { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps

@@ -59,7 +59,7 @@ function LinkList({ links, showBook, invalidate }: { links: GLink[]; showBook: b
 export function GuestBook({ book }: { book: Book }) {
   const qc = useQueryClient();
   const key = ["guest-links", book.id];
-  const q = useQuery({ queryKey: key, queryFn: () => api<{ enabled: boolean; links: GLink[] }>(`/api/guest/links?bookId=${book.id}`), refetchInterval: 30_000 });
+  const q = useQuery({ queryKey: key, queryFn: () => api<{ enabled: boolean; links: GLink[] }>(`/api/guest/links?bookId=${book.id}`), refetchInterval: 90_000 });
   const [note, setNote] = useState("");
   const [days, setDays] = useState("7");
   const [devices, setDevices] = useState("3");
@@ -105,7 +105,7 @@ export function GuestBook({ book }: { book: Book }) {
 /** In Settings (admins): the switch, and every guest link and guest across the library. */
 export function GuestAdmin() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["guest-admin"], queryFn: () => api<{ enabled: boolean; links: GLink[] }>("/api/guest/admin"), refetchInterval: 30_000 });
+  const q = useQuery({ queryKey: ["guest-admin"], queryFn: () => api<{ enabled: boolean; links: GLink[] }>("/api/guest/admin"), refetchInterval: 90_000 });
   const [err, setErr] = useState("");
   const toggle = useMutation({
     mutationFn: (enabled: boolean) => api("/api/guest/admin", { method: "PUT", json: { enabled } }),
