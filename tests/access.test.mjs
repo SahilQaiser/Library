@@ -66,7 +66,12 @@ before(async () => {
   db = await mf.getD1Database("DB");
   for (const f of readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort()) {
     const sql = readFileSync(`migrations/${f}`, "utf8").split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
-    const stmts = sql.split(/;\s*(?:\n|$)/).map((s) => s.trim()).filter(Boolean);
+    const stmts = [];
+    for (const part of sql.split(/;\s*(?:\r?\n|$)/).map((s) => s.trim()).filter(Boolean)) {
+      const last = stmts[stmts.length - 1];
+      // a trigger body holds ";" itself: keep gluing pieces on until the closing END
+      if (last && /^CREATE TRIGGER/i.test(last) && !/\bEND$/i.test(last)) stmts[stmts.length - 1] = last + ";\n" + part; else stmts.push(part);
+    }
     await db.batch(stmts.map((s) => db.prepare(s)));
   }
   const q = (s, ...a) => db.prepare(s).bind(...a);
@@ -1585,4 +1590,15 @@ test("guest sharing: finished links can be removed, cleared together, and tidy t
   await send("admin", "PUT", "/api/guest/admin", { enabled: false });
   await send("admin", "DELETE", `/api/books/${id}`);
   await db.prepare("DELETE FROM guest_links").run();
+});
+
+test("search matches words and word starts (any order), in title, author and series, never the middle of a word", async () => {
+  const ids = async (q) => (await (await get("admin", `/api/books?q=${encodeURIComponent(q)}`)).json()).books.map((b) => b.id);
+  assert.ok((await ids("zxpub")).includes(BOOKS.pub.id), "a word start finds it");
+  assert.ok((await ids("tome zxpublic")).includes(BOOKS.pub.id), "several words, any order");
+  assert.ok((await ids("author")).includes(BOOKS.pub.id), "authors are searched");
+  assert.ok((await ids("zxsag")).includes(BOOKS.pub.id), "series are searched");
+  assert.ok(!(await ids("xpublic")).includes(BOOKS.pub.id), "the middle of a word is not a match");
+  assert.deepEqual(await ids('"'), [], "punctuation alone finds nothing and does not error");
+  assert.equal((await get("admin", "/api/books?q=" + encodeURIComponent('zx* OR "(')) ).status, 200, "search syntax in the text cannot break the query");
 });
