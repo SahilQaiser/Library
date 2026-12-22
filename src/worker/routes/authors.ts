@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { now } from "../auth/session";
+import { cachedJson } from "../cache";
 import { requireAdmin, requireReady } from "../auth/middleware";
 import { canSeeSql } from "../access";
 import { changeDetail, logActivity, type Change } from "../activity";
@@ -59,15 +60,15 @@ const shape = (r: any) => ({
 });
 
 /** Everyone with a book the viewer can see. */
-authors.get("/", async (c) => {
+authors.get("/", (c) => cachedJson(c, async () => {
   const acc = canSeeSql(c.get("user"), "b");
   const { results } = await c.env.DB.prepare(
     `${counts(acc.sql)}
      SELECT a.id, a.name, a.photo_key, a.photo_v, (a.bio IS NOT NULL AND a.bio != '') AS has_bio, COALESCE(c.n, 0) AS books
        FROM authors a LEFT JOIN counts c ON c.nm = a.name COLLATE NOCASE ORDER BY a.name COLLATE NOCASE`,
   ).bind(...acc.args).all<any>();
-  return c.json({ authors: results.filter((r) => r.books > 0).map((r) => ({ id: r.id, name: r.name, books: r.books, hasPhoto: !!r.photo_key, photoV: Number(r.photo_v ?? 0), hasBio: !!r.has_bio })) });
-});
+  return { authors: results.filter((r) => r.books > 0).map((r) => ({ id: r.id, name: r.name, books: r.books, hasPhoto: !!r.photo_key, photoV: Number(r.photo_v ?? 0), hasBio: !!r.has_bio })) };
+}));
 
 authors.get("/duplicates/suggest", requireAdmin, async (c) => {
   const { results } = await c.env.DB.prepare(
@@ -80,9 +81,13 @@ authors.get("/duplicates/suggest", requireAdmin, async (c) => {
 
 authors.get("/:id", async (c) => {
   const acc = canSeeSql(c.get("user"), "b");
+  const found = await c.env.DB.prepare("SELECT name FROM authors WHERE id = ?").bind(c.req.param("id")).first<{ name: string }>();
+  // the full-text index narrows the books to those that mention the name; the exact check then runs on those few, not on every book
+  const words = (found?.name.match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8);
+  const narrow = words.length ? "AND b.rowid IN (SELECT rowid FROM books_fts WHERE books_fts MATCH ?)" : "";
   const r = await c.env.DB.prepare(
-    `SELECT a.*, (SELECT COUNT(*) FROM books b WHERE b.status = 'ready' AND ${acc.sql} AND ${match}) AS books FROM authors a WHERE a.id = ?`,
-  ).bind(...acc.args, c.req.param("id")).first<any>();
+    `SELECT a.*, (SELECT COUNT(*) FROM books b WHERE b.status = 'ready' AND ${acc.sql} ${narrow} AND ${match}) AS books FROM authors a WHERE a.id = ?`,
+  ).bind(...acc.args, ...(words.length ? [`authors : "${words.join(" ")}"`] : []), c.req.param("id")).first<any>();
   if (!r || (r.books === 0 && c.get("user").role !== "admin")) return c.json({ error: "Not found" }, 404);
   return c.json({ author: { ...shape(r), books: r.books } });
 });

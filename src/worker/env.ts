@@ -28,5 +28,5 @@ export interface AuthUser {
 
 export type AppEnv = {
   Bindings: Env;
-  Variables: { user: AuthUser; sessionHash: string };
+  Variables: { user: AuthUser; sessionHash: string; booksV: string };
 };

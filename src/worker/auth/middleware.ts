@@ -23,6 +23,7 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   if (s.user.guest && !(await guestAllowed(c, s.user.guest.bookId))) return c.json({ error: "Not available to guests" }, 403);
   c.set("user", s.user);
   c.set("sessionHash", s.hash);
+  c.set("booksV", s.booksV);
   await next();
 });
 
@@ -34,6 +35,7 @@ export const requireReady = createMiddleware<AppEnv>(async (c, next) => {
   if (s.user.mustChangePassword) return c.json({ error: "Password change required" }, 403);
   c.set("user", s.user);
   c.set("sessionHash", s.hash);
+  c.set("booksV", s.booksV);
   await next();
 });
 

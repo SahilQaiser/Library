@@ -29,6 +29,7 @@ import { research } from "./routes/research";
 import { quota } from "./routes/quota";
 import { aicover } from "./routes/aicover";
 import { guest } from "./routes/guest";
+import { bumpBooks } from "./cache";
 
 const app = new Hono<AppEnv>();
 
@@ -41,6 +42,14 @@ app.use("*", originCheck);
 // (text/plain, urlencoded, multipart) are refused even if everything else were bypassed. The two raw-file
 // upload routes (book files and covers, author photos) are the only exceptions.
 const RAW_UPLOAD = /^\/api\/(books\/[^/]+\/(file|cover|replace\/file)|authors\/[^/]+\/photo|fonts\/[^/]+\/(regular|bold))$/;
+// Anything that can change what the cached library reads show (books, categories, authors, ratings, access, approvals,
+// members' premium status) starts a new "books version", so those reads are made fresh the next time.
+const CHANGES_LIBRARY = /^\/api\/(books|bundles|categories|authors|ratings|admin|invite|ai-cover)(\/|$)/;
+app.use("/api/*", async (c, next) => {
+  await next();
+  const m = c.req.method;
+  if (m !== "GET" && m !== "HEAD" && m !== "OPTIONS" && c.res.status < 400 && CHANGES_LIBRARY.test(new URL(c.req.url).pathname)) await bumpBooks(c.env.DB);
+});
 app.use("/api/*", async (c, next) => {
   const m = c.req.method;
   if ((m === "POST" || m === "PUT" || m === "PATCH" || m === "DELETE") && !RAW_UPLOAD.test(new URL(c.req.url).pathname)) {

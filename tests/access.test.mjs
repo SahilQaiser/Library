@@ -11,6 +11,8 @@ const sha = (s) => createHash("sha256").update(s).digest("hex");
 const T = Math.floor(Date.now() / 1000);
 
 // distinctive markers: if one shows up in a response, that response leaked the book
+/** The app starts a new "books version" after every library change made through its API; a test that edits the database directly does it by hand. */
+const bump = () => db.prepare("INSERT INTO app_flags (key, value, updated_at) VALUES ('books.v', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(crypto.randomUUID(), Math.floor(Date.now() / 1000)).run();
 const BOOKS = {
   pub:   { id: "bk-public-0001",  title: "Zxpublic Tome",  vis: "public",  series: "Zxsaga", idx: 1 },
   prem:  { id: "bk-premium-0002", title: "Zxpremium Tome", vis: "premium", series: "Zxsaga", idx: 2 },
@@ -282,13 +284,17 @@ test("changing premium / grants / visibility changes what a user sees at once", 
   const ids = async (who) => (await (await get(who, "/api/books")).json()).books.map((b) => b.id);
   // premium revoked
   await db.prepare("UPDATE users SET premium = 0 WHERE id = ?").bind(USERS.premium.id).run();
+  await bump(); // a write made behind the app's back (not through the API) has to tell the cache
   assert.ok(!(await ids("premium")).includes(BOOKS.prem.id));
   await db.prepare("UPDATE users SET premium = 1 WHERE id = ?").bind(USERS.premium.id).run();
+  await bump(); // a write made behind the app's back (not through the API) has to tell the cache
   assert.ok((await ids("premium")).includes(BOOKS.prem.id));
   // grant removed
   await db.prepare("DELETE FROM book_access WHERE user_id = ?").bind(USERS.grantee.id).run();
+  await bump(); // a write made behind the app's back (not through the API) has to tell the cache
   assert.ok(!(await ids("grantee")).includes(BOOKS.priv.id));
   await db.prepare("INSERT INTO book_access (book_id, user_id) VALUES (?,?)").bind(BOOKS.priv.id, USERS.grantee.id).run();
+  await bump(); // a write made behind the app's back (not through the API) has to tell the cache
   assert.ok((await ids("grantee")).includes(BOOKS.priv.id));
   // admin makes a public book private through the API
   const r = await send("admin", "PUT", `/api/books/${BOOKS.pub.id}/access`, { visibility: "private", userIds: [] });
@@ -1099,6 +1105,7 @@ test("shared links: a preview only for books everybody can see, and a public cov
   const bucket = await mf.getR2Bucket("BUCKET");
   for (const bk of [BOOKS.pub, BOOKS.prem]) await bucket.put(`covers/${bk.id}.webp`, "img");
   await db.prepare("UPDATE books SET description = ?, cover_key = ? WHERE id = ?").bind("<p>A <b>great</b> story</p>", `covers/${BOOKS.pub.id}.webp`, BOOKS.pub.id).run();
+  await bump(); // a write made behind the app's back (not through the API) has to tell the cache
   const pub = await page(`/book/${BOOKS.pub.id}`);
   assert.ok(pub.includes(`og:title" content="${BOOKS.pub.title}`), "public book title is previewed");
   assert.ok(pub.includes("A great story"), "markup is stripped from the description");
@@ -1612,4 +1619,22 @@ test("authors list: one count per author, case-insensitive, and only books the v
   assert.ok(mine > 0 && mine < ready, "a member counts fewer: restricted books are not counted");
   const dup = await (await get("admin", "/api/authors/duplicates/suggest")).json();
   assert.ok(Array.isArray(dup.groups));
+});
+
+test("answer cache: a repeat read is served from memory, a change through the API clears it, nobody sees another person's answer", async () => {
+  const list = (who) => get(who, "/api/books?sort=added&limit=500");
+  await list("admin"); // fills the cache
+  const again = await list("admin");
+  assert.equal(again.headers.get("x-cache"), "hit", "the second identical read comes from the cache");
+  const title = (await again.json()).books.find((b) => b.id === BOOKS.pub.id).title;
+  assert.equal((await send("admin", "PATCH", `/api/books/${BOOKS.pub.id}`, { title: title + " Edited" })).status, 200);
+  const fresh = await list("admin");
+  assert.equal(fresh.headers.get("x-cache"), "miss", "an edit cleared it");
+  assert.equal((await fresh.json()).books.find((b) => b.id === BOOKS.pub.id).title, title + " Edited");
+  await send("admin", "PATCH", `/api/books/${BOOKS.pub.id}`, { title });
+  // the member's answer is their own: it never contains what only the admin may see
+  await list("member");
+  const m = await list("member");
+  assert.equal(m.headers.get("x-cache"), "hit");
+  assert.ok(!(await m.json()).books.some((b) => b.id === BOOKS.priv.id), "a cached answer never shows a member a private book");
 });

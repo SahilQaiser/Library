@@ -8,6 +8,7 @@ import { VISIBILITIES, canSeeBook, canSeeSql, type Visibility } from "../access"
 import type { Context } from "hono";
 import { changeDetail, labelOf, logActivity, type Change } from "../activity";
 import { languageKey, languageLabel } from "../lang";
+import { cachedJson } from "../cache";
 
 type C = Context<AppEnv>;
 /** Admins manage everything; uploaders manage only the books they uploaded. */
@@ -108,7 +109,7 @@ export async function bookFilter(db: D1Database, user: AppEnv["Variables"]["user
   return { where, args };
 }
 
-books.get("/", async (c) => {
+books.get("/", (c) => cachedJson(c, async () => {
   const limit = Math.min(Math.max(Math.floor(Number(c.req.query("limit"))) || 500, 1), 1000);
   const offset = Math.max(Math.floor(Number(c.req.query("offset"))) || 0, 0);
   const me = c.get("user").id;
@@ -119,8 +120,8 @@ books.get("/", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT ${COLS}, ${mine} AS my_rating FROM books WHERE ${where.join(" AND ")} ORDER BY ${sort} LIMIT ? OFFSET ?`,
   ).bind(me, ...args, limit, offset).all();
-  return c.json({ books: results.map(shape) });
-});
+  return { books: results.map(shape) };
+}));
 
 /** Books added since this person last looked (never their own uploads, never ones they can't see). */
 books.get("/new", async (c) => {
@@ -154,7 +155,7 @@ books.post("/new/seen", async (c) => {
 });
 
 /** Languages in the library (only books you can see), merged across spellings, with how many books each has. */
-books.get("/languages", async (c) => {
+books.get("/languages", (c) => cachedJson(c, async () => {
   const acc = canSeeSql(c.get("user"), "books");
   const { results } = await c.env.DB.prepare(
     `SELECT language, COUNT(*) AS n FROM books WHERE status = 'ready' AND ${acc.sql} GROUP BY language`,
@@ -167,8 +168,8 @@ books.get("/languages", async (c) => {
     const cur = merged.get(key);
     if (cur) cur.count += r.n; else merged.set(key, { code: key, label: languageLabel(key, r.language ?? undefined), count: r.n });
   }
-  return c.json({ languages: [...merged.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)), unset });
-});
+  return { languages: [...merged.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)), unset };
+}));
 
 books.get("/:id", async (c) => {
   const acc = canSeeSql(c.get("user"), "books");
