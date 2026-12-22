@@ -3,6 +3,7 @@ import type { AppEnv } from "../env";
 import { now } from "../auth/session";
 import { requireAdmin, requireReady } from "../auth/middleware";
 import { canSeeSql } from "../access";
+import { cachedJson } from "../cache";
 import { changeDetail, labelOf, logActivity } from "../activity";
 import { languageKey, languageLabel } from "../lang";
 
@@ -14,7 +15,7 @@ categories.use("*", requireReady);
 const cleanName = (v: unknown) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, 50);
 const MAX_CATEGORIES = 200;
 
-categories.get("/", async (c) => {
+categories.get("/", (c) => cachedJson(c, async () => {
   const acc = canSeeSql(c.get("user"), "b");
   // one pass over the memberships, grouped by category (a count per category would walk them once for each category)
   const [cats, counts] = await Promise.all([
@@ -32,8 +33,8 @@ categories.get("/", async (c) => {
   const un = await c.env.DB.prepare(
     `SELECT COUNT(*) AS n FROM books b WHERE b.status = 'ready' AND ${acc.sql} AND b.id NOT IN (SELECT book_id FROM book_categories)`,
   ).bind(...acc.args).first<{ n: number }>();
-  return c.json({ categories: results, uncategorized: un?.n ?? 0 });
-});
+  return { categories: results, uncategorized: un?.n ?? 0 };
+}));
 
 /** Which books are in a category (all of them, for an admin): how many, how many are in no other category, and the newest titles, for the log and for a delete's warning. */
 async function affected(db: D1Database, id: string) {
