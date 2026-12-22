@@ -1638,3 +1638,10 @@ test("answer cache: a repeat read is served from memory, a change through the AP
   assert.equal(m.headers.get("x-cache"), "hit");
   assert.ok(!(await m.json()).books.some((b) => b.id === BOOKS.priv.id), "a cached answer never shows a member a private book");
 });
+
+test("series groups are kept for a minute, and a progress change drops them at once", async () => {
+  await get("member", "/api/bundles");
+  assert.equal((await get("member", "/api/bundles")).headers.get("x-cache"), "hit", "a repeat read comes from the cache");
+  assert.equal((await send("member", "POST", "/api/progress/reset", { bookIds: [BOOKS.pub.id] })).status, 200);
+  assert.equal((await get("member", "/api/bundles")).headers.get("x-cache"), "miss", "a progress change dropped it, so progress bars never lag");
+});

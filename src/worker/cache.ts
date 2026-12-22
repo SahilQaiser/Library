@@ -17,11 +17,12 @@ const MAX_ENTRIES = 60;
 const MAX_AGE_MS = 10 * 60_000; // a safety net: nothing is served for longer than this, even if a bump were ever missed
 const store = new Map<string, { v: string; at: number; body: string }>();
 
-export async function cachedJson(c: Context<AppEnv>, make: () => Promise<unknown>): Promise<Response> {
+/** `maxAgeMs` shortens the safety net for answers that also hold things no library change announces (like reading progress). */
+export async function cachedJson(c: Context<AppEnv>, make: () => Promise<unknown>, maxAgeMs = MAX_AGE_MS): Promise<Response> {
   const v = c.get("booksV");
   const key = `${c.get("user").id}|${c.req.url}`;
   const hit = store.get(key);
-  if (hit && hit.v === v && Date.now() - hit.at < MAX_AGE_MS) {
+  if (hit && hit.v === v && Date.now() - hit.at < maxAgeMs) {
     store.delete(key); store.set(key, hit); // most recently used goes last
     return new Response(hit.body, { headers: { "content-type": "application/json", "x-cache": "hit" } });
   }
@@ -30,6 +31,11 @@ export async function cachedJson(c: Context<AppEnv>, make: () => Promise<unknown
   store.set(key, { v, at: Date.now(), body });
   while (store.size > MAX_ENTRIES) store.delete(store.keys().next().value!);
   return new Response(body, { headers: { "content-type": "application/json", "x-cache": "miss" } });
+}
+
+/** This person's reading progress changed: drop their kept answers in this worker (other copies fall back on their short age limit). */
+export function forgetUser(userId: string) {
+  for (const k of [...store.keys()]) if (k.startsWith(`${userId}|`)) store.delete(k);
 }
 
 /** The library changed: answers made before now are no longer used. */

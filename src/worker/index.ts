@@ -29,7 +29,7 @@ import { research } from "./routes/research";
 import { quota } from "./routes/quota";
 import { aicover } from "./routes/aicover";
 import { guest } from "./routes/guest";
-import { bumpBooks } from "./cache";
+import { bumpBooks, forgetUser } from "./cache";
 
 const app = new Hono<AppEnv>();
 
@@ -48,7 +48,10 @@ const CHANGES_LIBRARY = /^\/api\/(books|bundles|categories|authors|ratings|admin
 app.use("/api/*", async (c, next) => {
   await next();
   const m = c.req.method;
-  if (m !== "GET" && m !== "HEAD" && m !== "OPTIONS" && c.res.status < 400 && CHANGES_LIBRARY.test(new URL(c.req.url).pathname)) await bumpBooks(c.env.DB);
+  if (m === "GET" || m === "HEAD" || m === "OPTIONS" || c.res.status >= 400) return;
+  const path = new URL(c.req.url).pathname;
+  if (CHANGES_LIBRARY.test(path)) await bumpBooks(c.env.DB);
+  else if (/^\/api\/progress(\/|$)/.test(path)) { const u = c.get("user"); if (u) forgetUser(u.id); } // a reading position moved: this person's progress bars must not lag
 });
 app.use("/api/*", async (c, next) => {
   const m = c.req.method;

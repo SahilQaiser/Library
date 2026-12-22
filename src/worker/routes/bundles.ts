@@ -4,6 +4,7 @@ import { now } from "../auth/session";
 import { requireAdmin, requireReady } from "../auth/middleware";
 import { VISIBILITIES, canSeeBook, canSeeBundleSql, canSeeSql, type Visibility } from "../access";
 import { shape } from "./books";
+import { cachedJson } from "../cache";
 import { labelOf, logActivity } from "../activity";
 
 // Bundles group books ("volumes") into one titled, ordered set.
@@ -166,7 +167,10 @@ export async function resolveBundleEntries(c: C, refs: string[]) {
 }
 
 // ---------- everything the library needs to render groups ----------
-bundles.get("/", async (c) => {
+// These also carry each person's reading progress, which changes without the library changing: so they are kept for a minute only.
+const PROGRESS_AGE = 60_000;
+
+bundles.get("/", (c) => cachedJson(c, async () => {
   const admin = c.get("user").role === "admin";
   const books = await visibleBooks(c);
   const vmap = new Map(books.map((b) => [b.id, b]));
@@ -186,13 +190,14 @@ bundles.get("/", async (c) => {
     bySer.set(k, [...(bySer.get(k) ?? []), b]);
   }
   for (const [k, list] of bySer) if (list.length >= 2) entries.push(summarize(seriesGroup(k, list), admin));
-  return c.json({ bundles: entries });
-});
+  return { bundles: entries };
+}, PROGRESS_AGE));
 
 // ---------- which groups does a book belong to (for prev/next volume links) ----------
 bundles.get("/for-book/:bookId", async (c) => {
   const bookId = c.req.param("bookId");
   if (!(await canSeeBook(c.env.DB, c.get("user"), bookId))) return c.json({ error: "Not found" }, 404);
+  return cachedJson(c, async () => {
   const books = await visibleBooks(c);
   const describe = (g: Group) => {
     const i = g.volumes.findIndex((v) => v.id === bookId);
@@ -219,7 +224,8 @@ bundles.get("/for-book/:bookId", async (c) => {
       if (d) out.push(d);
     }
   }
-  return c.json({ groups: out });
+  return { groups: out };
+  }, PROGRESS_AGE);
 });
 
 // ---------- one bundle / series ----------
