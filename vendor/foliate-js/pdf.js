@@ -77,6 +77,11 @@ const render = async (page, doc, zoom, region, clean) => {
     const scale = zoom * devicePixelRatio
     doc.documentElement.style.transform = `scale(${1 / devicePixelRatio})`
     doc.documentElement.style.transformOrigin = 'top left'
+    // The page is drawn in device pixels, so it is wider than its frame until the 1/devicePixelRatio scale above shrinks it.
+    // In a right-to-left book (the reader marks those pages dir="rtl") that overflow spills to the LEFT, and the page ends
+    // up shifted and cut off on any high-density screen (every phone). A picture of a page has no text direction: lay it out left to right.
+    doc.documentElement.style.direction = 'ltr'
+    doc.body.style.direction = 'ltr'
     doc.documentElement.style.setProperty('--scale-factor', scale)
     const viewport = page.getViewport({ scale, offsetX: -region.x * scale, offsetY: -region.y * scale })
 
