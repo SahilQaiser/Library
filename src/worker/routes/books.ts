@@ -103,7 +103,8 @@ export async function bookFilter(db: D1Database, user: AppEnv["Variables"]["user
   if (q) {
     // word and prefix search on the full-text index ("tolk" finds Tolkien); every word must match, in any order
     const words = (q.match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8);
-    if (words.length) { where.push("books.rowid IN (SELECT rowid FROM books_fts WHERE books_fts MATCH ?)"); args.push(words.map((w) => `"${w}"*`).join(" ")); }
+    // "+status" keeps the planner from walking the books by date; it starts from the index matches instead and reads only those books
+    if (words.length) { where[0] = "+status = 'ready'"; where.push("books.rowid IN (SELECT rowid FROM books_fts WHERE books_fts MATCH ?)"); args.push(words.map((w) => `"${w}"*`).join(" ")); }
     else where.push("1 = 0");
   }
   return { where, args };
