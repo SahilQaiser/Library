@@ -146,11 +146,14 @@ books.get("/discover", async (c) => {
   // ("+status" keeps the planner from walking every ready book to test the row numbers against.)
   const top = (await c.env.DB.prepare("SELECT MAX(rowid) AS m FROM books").first<{ m: number | null }>())?.m ?? 0;
   if (top > 0) {
-    const picks = Array.from({ length: 90 }, () => 1 + Math.floor(Math.random() * top));
-    const { results } = await c.env.DB.prepare(
-      `SELECT ${COLS} FROM books WHERE rowid IN (${picks.map(() => "?").join(",")}) AND +status = 'ready' AND ${acc.sql} ${unread} ORDER BY RANDOM() LIMIT 12`,
-    ).bind(...picks, ...acc.args, me.id, me.id).all();
-    if (results.length >= 12) return c.json({ books: results.map(shape) });
+    // the row numbers are whole numbers we made ourselves, so they go straight into the query (no limit on bound values, so the sample can be wider)
+    for (let tries = 0; tries < 2; tries++) {
+      const picks = Array.from({ length: 200 }, () => 1 + Math.floor(Math.random() * top));
+      const { results } = await c.env.DB.prepare(
+        `SELECT ${COLS} FROM books WHERE rowid IN (${picks.join(",")}) AND +status = 'ready' AND ${acc.sql} ${unread} ORDER BY RANDOM() LIMIT 12`,
+      ).bind(...acc.args, me.id, me.id).all();
+      if (results.length >= 12) return c.json({ books: results.map(shape) });
+    }
   }
   // a small library, or few unread books left: look at everything
   const { results } = await c.env.DB.prepare(
