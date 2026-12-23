@@ -18,19 +18,32 @@ const MAX_AGE_MS = 10 * 60_000; // a safety net: nothing is served for longer th
 const store = new Map<string, { v: string; at: number; body: string }>();
 
 /** `maxAgeMs` shortens the safety net for answers that also hold things no library change announces (like reading progress). */
-export async function cachedJson(c: Context<AppEnv>, make: () => Promise<unknown>, maxAgeMs = MAX_AGE_MS): Promise<Response> {
+export async function cachedJson(c: Context<AppEnv>, make: () => Promise<unknown>, maxAgeMs = MAX_AGE_MS, opts: { shared?: boolean } = {}): Promise<Response> {
   const v = c.get("booksV");
   const key = `${c.get("user").id}|${c.req.url}`;
+  const reply = (body: string, how: string) => new Response(body, { headers: { "content-type": "application/json", "x-cache": how } });
+  const keep = (body: string, at: number) => {
+    store.delete(key);
+    store.set(key, { v, at, body });
+    while (store.size > MAX_ENTRIES) store.delete(store.keys().next().value!);
+  };
   const hit = store.get(key);
   if (hit && hit.v === v && Date.now() - hit.at < maxAgeMs) {
     store.delete(key); store.set(key, hit); // most recently used goes last
-    return new Response(hit.body, { headers: { "content-type": "application/json", "x-cache": "hit" } });
+    return reply(hit.body, "hit");
+  }
+  // `shared`: another copy of the worker may already have worked this out. One row to read, instead of the whole calculation.
+  if (opts.shared) {
+    const row = await c.env.DB.prepare("SELECT body, at FROM answer_cache WHERE key = ? AND v = ?").bind(key, v).first<{ body: string; at: number }>().catch(() => null);
+    if (row && Date.now() - row.at * 1000 < maxAgeMs) { keep(row.body, row.at * 1000); return reply(row.body, "shared"); }
   }
   const body = JSON.stringify(await make());
-  store.delete(key);
-  store.set(key, { v, at: Date.now(), body });
-  while (store.size > MAX_ENTRIES) store.delete(store.keys().next().value!);
-  return new Response(body, { headers: { "content-type": "application/json", "x-cache": "miss" } });
+  keep(body, Date.now());
+  if (opts.shared) {
+    await c.env.DB.prepare("INSERT INTO answer_cache (key, v, at, body) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET v = excluded.v, at = excluded.at, body = excluded.body")
+      .bind(key, v, Math.floor(Date.now() / 1000), body).run().catch(() => {});
+  }
+  return reply(body, "miss");
 }
 
 /** This person's reading progress changed: drop their kept answers in this worker (other copies fall back on their short age limit). */

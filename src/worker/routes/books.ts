@@ -141,10 +141,20 @@ books.get("/new", async (c) => {
 books.get("/discover", async (c) => {
   const me = c.get("user");
   const acc = canSeeSql(me, "books");
+  const unread = "AND id NOT IN (SELECT book_id FROM progress WHERE user_id = ?) AND id NOT IN (SELECT book_id FROM reading_time WHERE user_id = ?)";
+  // Look at a random handful of books (by row number) instead of sorting the whole library at random: about a third of the reads.
+  // ("+status" keeps the planner from walking every ready book to test the row numbers against.)
+  const top = (await c.env.DB.prepare("SELECT MAX(rowid) AS m FROM books").first<{ m: number | null }>())?.m ?? 0;
+  if (top > 0) {
+    const picks = Array.from({ length: 90 }, () => 1 + Math.floor(Math.random() * top));
+    const { results } = await c.env.DB.prepare(
+      `SELECT ${COLS} FROM books WHERE rowid IN (${picks.map(() => "?").join(",")}) AND +status = 'ready' AND ${acc.sql} ${unread} ORDER BY RANDOM() LIMIT 12`,
+    ).bind(...picks, ...acc.args, me.id, me.id).all();
+    if (results.length >= 12) return c.json({ books: results.map(shape) });
+  }
+  // a small library, or few unread books left: look at everything
   const { results } = await c.env.DB.prepare(
-    `SELECT ${COLS} FROM books WHERE status = 'ready' AND ${acc.sql}
-       AND id NOT IN (SELECT book_id FROM progress WHERE user_id = ?) AND id NOT IN (SELECT book_id FROM reading_time WHERE user_id = ?)
-     ORDER BY RANDOM() LIMIT 12`,
+    `SELECT ${COLS} FROM books WHERE status = 'ready' AND ${acc.sql} ${unread} ORDER BY RANDOM() LIMIT 12`,
   ).bind(...acc.args, me.id, me.id).all();
   return c.json({ books: results.map(shape) });
 });
@@ -170,7 +180,7 @@ books.get("/languages", (c) => cachedJson(c, async () => {
     if (cur) cur.count += r.n; else merged.set(key, { code: key, label: languageLabel(key, r.language ?? undefined), count: r.n });
   }
   return { languages: [...merged.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)), unset };
-}));
+}, undefined, { shared: true }));
 
 books.get("/:id", async (c) => {
   const acc = canSeeSql(c.get("user"), "books");

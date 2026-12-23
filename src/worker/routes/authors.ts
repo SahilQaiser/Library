@@ -68,7 +68,7 @@ authors.get("/", (c) => cachedJson(c, async () => {
        FROM authors a LEFT JOIN counts c ON c.nm = a.name COLLATE NOCASE ORDER BY a.name COLLATE NOCASE`,
   ).bind(...acc.args).all<any>();
   return { authors: results.filter((r) => r.books > 0).map((r) => ({ id: r.id, name: r.name, books: r.books, hasPhoto: !!r.photo_key, photoV: Number(r.photo_v ?? 0), hasBio: !!r.has_bio })) };
-}));
+}, undefined, { shared: true }));
 
 authors.get("/duplicates/suggest", requireAdmin, async (c) => {
   const { results } = await c.env.DB.prepare(
