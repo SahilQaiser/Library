@@ -34,7 +34,7 @@ categories.get("/", (c) => cachedJson(c, async () => {
     `SELECT COUNT(*) AS n FROM books b WHERE b.status = 'ready' AND ${acc.sql} AND b.id NOT IN (SELECT book_id FROM book_categories)`,
   ).bind(...acc.args).first<{ n: number }>();
   return { categories: results, uncategorized: un?.n ?? 0 };
-}));
+}, undefined, { shared: true }));
 
 /** Which books are in a category (all of them, for an admin): how many, how many are in no other category, and the newest titles, for the log and for a delete's warning. */
 async function affected(db: D1Database, id: string) {

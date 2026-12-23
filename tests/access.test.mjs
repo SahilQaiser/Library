@@ -1645,3 +1645,26 @@ test("series groups are kept for a minute, and a progress change drops them at o
   assert.equal((await send("member", "POST", "/api/progress/reset", { bookIds: [BOOKS.pub.id] })).status, 200);
   assert.equal((await get("member", "/api/bundles")).headers.get("x-cache"), "miss", "a progress change dropped it, so progress bars never lag");
 });
+
+test("shared answer cache: categories, languages and authors leave one stored answer, valid only for the current books version", async () => {
+  const mine = USERS.admin.id;
+  const stored = async () => (await db.prepare("SELECT key, v FROM answer_cache WHERE key LIKE ?").bind(`${mine}|%`).all()).results;
+  const version = async () => (await db.prepare("SELECT value FROM app_flags WHERE key = 'books.v'").first()).value;
+  // a change through the API starts a new books version, so the next three reads are made fresh and stored
+  assert.equal((await send("admin", "POST", "/api/categories", { name: "Zxshared One" })).status, 201);
+  const v = await version();
+  for (const path of ["/api/categories", "/api/books/languages", "/api/authors"]) assert.equal((await get("admin", path)).status, 200);
+  const now = await stored();
+  for (const path of ["/api/categories", "/api/books/languages", "/api/authors"]) {
+    const row = now.find((r) => r.key.endsWith(path));
+    assert.ok(row, `${path} stored its answer`);
+    assert.equal(row.v, v, `${path} stored under the current books version`);
+  }
+  // another change: the old stored answers are no longer used, and the next read replaces them
+  assert.equal((await send("admin", "POST", "/api/categories", { name: "Zxshared Two" })).status, 201);
+  const r = await (await get("admin", "/api/categories")).json();
+  assert.ok(r.categories.some((c) => c.name === "Zxshared Two"), "the new category shows at once");
+  const v2 = await version();
+  assert.notEqual(v2, v, "the change started a new version");
+  assert.equal((await stored()).find((x) => x.key.endsWith("/api/categories")).v, v2, "the stored categories answer was replaced");
+});
