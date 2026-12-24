@@ -2,17 +2,17 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 
-export interface AiStatus { enabled: boolean; cover: { cap: number; used: number }; describe: { cap: number; used: number } }
+export interface AiStatus { enabled: boolean; cover: { cap: number; used: number }; describe: { cap: number; used: number }; year: { cap: number; used: number } }
 
 /** For admins: how much of today's AI use is left, and the daily limits that protect the Google credit. */
 export default function AiLimits() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["ai-cover-status"], queryFn: () => api<AiStatus>("/api/ai-cover/status") });
-  const [cover, setCover] = useState(""), [describe, setDescribe] = useState(""), [msg, setMsg] = useState(""), [err, setErr] = useState("");
+  const [cover, setCover] = useState(""), [describe, setDescribe] = useState(""), [year, setYear] = useState(""), [msg, setMsg] = useState(""), [err, setErr] = useState("");
   const d = q.data;
-  useEffect(() => { if (d) { setCover(String(d.cover.cap)); setDescribe(String(d.describe.cap)); } }, [d?.cover.cap, d?.describe.cap]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (d) { setCover(String(d.cover.cap)); setDescribe(String(d.describe.cap)); setYear(String(d.year.cap)); } }, [d?.cover.cap, d?.describe.cap, d?.year.cap]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = useMutation({
-    mutationFn: () => api("/api/ai-cover/limits", { method: "PUT", json: { cover: Number(cover), describe: Number(describe) } }),
+    mutationFn: () => api("/api/ai-cover/limits", { method: "PUT", json: { cover: Number(cover), describe: Number(describe), year: Number(year) } }),
     onSuccess: () => { setErr(""); setMsg("Saved."); void qc.invalidateQueries({ queryKey: ["ai-cover-status"] }); },
     onError: (e: Error) => { setMsg(""); setErr(e.message); },
   });
@@ -27,11 +27,12 @@ export default function AiLimits() {
   return (
     <section className="card space-y-3 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-serif text-lg font-bold">AI daily limits</h2><span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs text-amber-700 dark:text-amber-400">Admin</span></div>
-      <p className="text-sm text-muted">Covers and descriptions are counted together for all admins. Each try counts, including “Try again”. A request that fails isn’t counted. The count starts again at midnight UTC (5:30 am India time). Set 0 to switch one off.</p>
+      <p className="text-sm text-muted">Covers and descriptions are counted for all admins together; year pictures are counted for all members together (each member also has 3 a day). Each try counts, including “Try again”. A request that fails isn’t counted. The count starts again at midnight UTC (5:30 am India time). Set 0 to switch one off.</p>
       {row("Covers", d.cover, cover, setCover, "ai-cap-cover")}
       {row("Descriptions", d.describe, describe, setDescribe, "ai-cap-describe")}
+      {row("Year pictures", d.year, year, setYear, "ai-cap-year")}
       <div className="flex items-center gap-3">
-        <button className="btn !py-1.5" disabled={save.isPending || cover === "" || describe === ""} onClick={() => save.mutate()}>Save limits</button>
+        <button className="btn !py-1.5" disabled={save.isPending || cover === "" || describe === "" || year === ""} onClick={() => save.mutate()}>Save limits</button>
         {msg && <span role="status" className="text-sm text-muted">{msg}</span>}
         {err && <span role="alert" className="text-sm text-red-700 dark:text-red-400">{err}</span>}
       </div>

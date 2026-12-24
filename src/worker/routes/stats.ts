@@ -3,6 +3,7 @@ import type { AppEnv } from "../env";
 import { requireReady } from "../auth/middleware";
 import { canSeeBook, canSeeSql } from "../access";
 import { volumeSlots } from "../../web/lib/volumes";
+import { geminiImage, limited, personLeft, usage } from "../ai";
 
 // Reading stats: how long you actively read, per day and per book. Only ever your own numbers.
 export const stats = new Hono<AppEnv>();
@@ -127,6 +128,51 @@ stats.get("/year", async (c) => {
     finished: finished.results.map((r) => ({ ...shape(r), at: r.at })),
   });
 });
+
+// ---- the year as an AI poster (any member; a shared daily cap an admin sets, and a small daily limit per person) ----
+const YEAR_PIC_PER_PERSON = 3;
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+stats.get("/year-picture/status", async (c) => {
+  const [all, left] = await Promise.all([usage(c.env.DB, "year"), personLeft(c.env.DB, "year", c.get("user").id, YEAR_PIC_PER_PERSON)]);
+  return c.json({ enabled: !!c.env.GEMINI_API_KEY && all.cap > 0, left: all.used >= all.cap ? 0 : left, perDay: YEAR_PIC_PER_PERSON });
+});
+
+/**
+ * Draws the year as a poster with Gemini. The browser sends only numbers (and the id of a book to name), never text of its own,
+ * so this can't be used to ask for any other picture. Nothing is saved: the picture goes back to the page to keep or discard.
+ */
+stats.post("/year-picture", (c) => limited(c, "year", async () => {
+  const user = c.get("user");
+  const b = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const int = (v: unknown, max: number) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.min(Math.floor(Number(v)), max) : null);
+  const year = int(b.year, 2100), finished = int(b.finished, 10000), minutes = int(b.minutes, 600000), pages = int(b.pages, 10000000), streak = int(b.streak, 366);
+  if (year === null || year < 2000 || finished === null || minutes === null || pages === null || streak === null) return c.json({ error: "Missing numbers for the picture." }, 400);
+  const monthIdx = b.busiest === null || b.busiest === undefined ? -1 : Math.floor(Number(b.busiest));
+  let top: string | null = null;
+  if (typeof b.topBookId === "string" && b.topBookId) {
+    const acc = canSeeSql(user, "b");
+    const row = await c.env.DB.prepare(`SELECT b.title FROM books b WHERE b.id = ? AND b.status = 'ready' AND ${acc.sql}`).bind(b.topBookId, ...acc.args).first<{ title: string }>();
+    top = row ? row.title.replace(/\s+/g, " ").trim().slice(0, 60) : null;
+  }
+  const time = minutes < 60 ? `${minutes} minutes read` : `${Math.round(minutes / 60)} hours read`;
+  const lines = [
+    `MY ${year} IN READING`,
+    `${finished} ${finished === 1 ? "book" : "books"} finished`,
+    time,
+    `${pages.toLocaleString("en-US")} pages turned`,
+    ...(streak > 0 ? [`${streak}-day longest streak`] : []),
+    ...(top ? [`Most read: ${top}`] : []),
+    ...(monthIdx >= 0 && monthIdx < 12 ? [`Busiest month: ${MONTH_NAMES[monthIdx]}`] : []),
+  ];
+  const prompt = [
+    `Design a beautiful poster celebrating one person's year of reading, portrait orientation, 4:5.`,
+    `Warm, bookish, modern illustration: books, a reading nook, soft light, rich but calm colours. Not photorealistic, no people's faces.`,
+    `Show exactly these lines of text, each spelled exactly as written, large and easy to read, with the year as the biggest line: ${lines.map((l) => `"${l}"`).join(", ")}.`,
+    `No other text, no logos, no watermarks, no borders, no mock-up; the picture is the flat poster only.`,
+  ].join(" ");
+  return geminiImage(c, prompt, "4:5", "Gemini didn’t return a picture (it may have declined this one). Try again.");
+}, { id: c.get("user").id, perDay: YEAR_PIC_PER_PERSON }));
 
 /** My reading goal for a year: books to finish, and/or minutes to read a day. */
 stats.get("/goal", async (c) => {
