@@ -60,7 +60,8 @@ export const CARD_SHAPES: CardShape[] = [
 /** What a person can change on top of a design. Anything left out follows the design. */
 export interface Tweaks {
   font?: FontId; footerFont?: FontId; sizeMul?: number; align?: "start" | "center"; bg?: string; fg?: string;
-  snap?: ImageBitmap | null; snapInvert?: boolean; // a cut-out of a scanned page, shown instead of the quote text (light panel, or dark with the page inverted)
+  snap?: ImageBitmap | null; snapInvert?: boolean; snapScale?: number; // snapScale: 1 = as large as fits, smaller values shrink the cut-out
+  // a cut-out of a scanned page, shown instead of the quote text (light panel, or dark with the page inverted)
   photo?: ImageBitmap | null; photoX?: number; photoY?: number; dim?: number; // a photo from their own device behind the quote, darkened by `dim` (0..1)
 }
 
@@ -182,7 +183,7 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
     lines[fit - 1] = last.trimEnd() + "…";
   }
   if (snap) { // a scanned passage: the cut-out sits on a panel, as large as fits
-    const ip = 28, k = Math.min(2, (max - ip * 2) / snap.width, (maxH - ip * 2) / snap.height);
+    const ip = 28, k = Math.min(2, (max - ip * 2) / snap.width, (maxH - ip * 2) / snap.height) * Math.min(1, Math.max(0.3, tw.snapScale ?? 1));
     const w = Math.max(1, Math.round(snap.width * k)), h = Math.max(1, Math.round(snap.height * k));
     const pw = w + ip * 2, ph = h + ip * 2, px = (CARD_W - pw) / 2, py = top + Math.max(0, (maxH - ph) / 2);
     const inv = !!tw.snapInvert;

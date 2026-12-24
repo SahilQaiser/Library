@@ -56,6 +56,7 @@ const MAX_PHOTO = 2200;
 
 /** Turn a passage into a picture (quote, book, author, place in the book) to share or save. Made on this device. */
 export default function QuoteShare({ quote: given, snap, onClose }: { quote: QuoteInfo; snap?: ImageBitmap; onClose: () => void }) {
+  const [snapScale, setSnapScale] = useState(1);
   const [invert, setInvert] = useState(false); // scanned passage: dark panel with the page flipped
   const libraryName = useLibraryName() || "Library";
   const [speakerText, setSpeakerText] = useState("");
@@ -116,8 +117,8 @@ export default function QuoteShare({ quote: given, snap, onClose }: { quote: Quo
   useEffect(() => () => { photo?.close(); }, [photo]);
 
   // colours are redrawn a moment after the last change, not on every step of a colour picker
-  const [settled, setSettled] = useState<Tweaks>({ ...own, photo, snap, snapInvert: invert });
-  useEffect(() => { const h = window.setTimeout(() => setSettled({ ...own, font: fontGone ? undefined : own.font, footerFont: footGone ? undefined : own.footerFont, photo, snap, snapInvert: invert }), 180); return () => clearTimeout(h); }, [own, photo, fontGone, footGone, snap, invert]);
+  const [settled, setSettled] = useState<Tweaks>({ ...own, photo, snap, snapInvert: invert, snapScale });
+  useEffect(() => { const h = window.setTimeout(() => setSettled({ ...own, font: fontGone ? undefined : own.font, footerFont: footGone ? undefined : own.footerFont, photo, snap, snapInvert: invert, snapScale }), 180); return () => clearTimeout(h); }, [own, photo, fontGone, footGone, snap, invert, snapScale]);
 
   const [blob, setBlob] = useState<Blob | null>(null);
   const [url, setUrl] = useState("");
@@ -225,6 +226,8 @@ export default function QuoteShare({ quote: given, snap, onClose }: { quote: Quo
         {step === 0 && snap && (
           <div className="space-y-3 text-sm">
             <p className="text-muted">The passage is cut out of the page and placed on the card. It stays on this device.</p>
+            <Segmented label="Size" value={snapScale} onChange={setSnapScale}
+              options={[{ v: 1, name: "Large" }, { v: 0.8, name: "Medium" }, { v: 0.6, name: "Small" }, { v: 0.45, name: "Tiny" }]} />
             <Chip on={invert} onClick={() => setInvert((v) => !v)}>Invert: light print on a dark panel</Chip>
           </div>
         )}
