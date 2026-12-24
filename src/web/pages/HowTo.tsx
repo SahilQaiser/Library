@@ -2,8 +2,9 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import { HOWTOS } from "../lib/howto";
 import SnapQuoteDemo from "../components/SnapQuoteDemo";
 import TextQuoteDemo from "../components/TextQuoteDemo";
+import YearPictureDemo from "../components/YearPictureDemo";
 
-const GUIDES: Record<string, () => React.ReactElement> = { "snap-quote": SnapQuoteDemo, "text-quote": TextQuoteDemo };
+const GUIDES: Record<string, () => React.ReactElement> = { "snap-quote": SnapQuoteDemo, "text-quote": TextQuoteDemo, "year-picture": YearPictureDemo };
 
 /** The how-to guides: a list, and one page per guide. */
 export default function HowTo() {
