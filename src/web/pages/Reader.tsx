@@ -862,6 +862,7 @@ export default function Reader() {
       <div ref={topBar} className={`absolute inset-x-0 top-0 z-20 flex items-center gap-0.5 border-b px-2 py-2 backdrop-blur transition-all duration-200 ${ui ? "translate-y-0 opacity-100" : "pointer-events-none invisible -translate-y-full opacity-0"}`}
            style={{ ...chromeStyle, paddingTop: "max(0.5rem, env(safe-area-inset-top))", paddingLeft: "max(0.5rem, env(safe-area-inset-left))", paddingRight: "max(0.5rem, env(safe-area-inset-right))" }}>
         {!isGuest && <button className={btn} onClick={() => nav(`/book/${id}`)} aria-label="Back to book" title="Back to the book page"><RIcon name="back" /></button>}
+        {user?.guest?.browse && <button className={btn} onClick={() => nav("/browse")} aria-label="Browse the library" title="Browse the library"><RIcon name="back" /></button>}
         <span dir="auto" className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{title}</span>
         <button className={`${btn} ${isMarked ? "text-sky-400" : ""}`} onClick={toggleBookmark} disabled={state !== "ready"} aria-label={isMarked ? "Remove bookmark" : "Add bookmark"}title={isMarked ? "Remove bookmark" : "Add bookmark"}><RIcon name="bookmark" filled={isMarked} /></button>
         {isPdf && <button className={btn} onClick={() => void startSnap()} disabled={state !== "ready"} aria-label="Snap a quote from this page" title="Snap a quote from this page"><RIcon name="snap" /></button>}

@@ -20,7 +20,7 @@ export const originCheck = createMiddleware<AppEnv>(async (c, next) => {
 export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   const s = await loadSession(c);
   if (!s) return c.json({ error: "Unauthorized" }, 401);
-  if (s.user.guest && !(await guestAllowed(c, s.user.guest.bookId))) return c.json({ error: "Not available to guests" }, 403);
+  if (s.user.guest && !(await guestAllowed(c, s.user.guest.bookId, s.user.guest.browse))) return c.json({ error: "Not available to guests" }, 403);
   c.set("user", s.user);
   c.set("sessionHash", s.hash);
   c.set("booksV", s.booksV);
@@ -31,7 +31,7 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
 export const requireReady = createMiddleware<AppEnv>(async (c, next) => {
   const s = await loadSession(c);
   if (!s) return c.json({ error: "Unauthorized" }, 401);
-  if (s.user.guest && !(await guestAllowed(c, s.user.guest.bookId))) return c.json({ error: "Not available to guests" }, 403);
+  if (s.user.guest && !(await guestAllowed(c, s.user.guest.bookId, s.user.guest.browse))) return c.json({ error: "Not available to guests" }, 403);
   if (s.user.mustChangePassword) return c.json({ error: "Password change required" }, 403);
   c.set("user", s.user);
   c.set("sessionHash", s.hash);

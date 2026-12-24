@@ -19,10 +19,23 @@ const OK: [string, RegExp][] = [
   ["GET", /^\/api\/research\/status$/], ["POST", /^\/api\/research\/search$/],
 ];
 
+// Extra for a guest whose link allows browsing: look at the public catalogue, never open a book. Read-only, no book file.
+// (`canSeeSql` limits what these return to the shared book plus published public books; /files/:id stays on the list above,
+// so it still refuses any book but the shared one.)
+const BROWSE: [string, RegExp][] = [
+  ["GET", /^\/api\/books$/], ["GET", /^\/api\/books\/languages$/], ["GET", /^\/api\/books\/(?!new$|discover$)[^/]+$/],
+  ["GET", /^\/api\/categories$/],
+  ["GET", /^\/covers\/[^/]+$/],
+];
+
 /** May this guest session make this request? Also checks that any book named in the path, query or body is the shared one. */
-export async function guestAllowed(c: Context<AppEnv>, bookId: string): Promise<boolean> {
+export async function guestAllowed(c: Context<AppEnv>, bookId: string, browse = false): Promise<boolean> {
   const url = new URL(c.req.url);
   const method = c.req.method;
+  if (browse && BROWSE.some(([m, re]) => m === method && re.test(url.pathname))) {
+    // filters that look at other people (who uploaded, what someone rated) have no place in a guest's catalogue
+    return !["uploader", "rating", "recommended"].some((k) => url.searchParams.has(k));
+  }
   let hit: RegExpMatchArray | null = null;
   for (const [m, re] of OK) { if (m === method && (hit = url.pathname.match(re))) break; hit = null; }
   if (!hit) return false;

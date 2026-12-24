@@ -19,6 +19,7 @@ import Notes from "./pages/Notes";
 import Health from "./pages/Health";
 import Join from "./pages/Join";
 import GuestOpen from "./pages/GuestOpen";
+import { GuestBrowse, GuestBook } from "./pages/GuestBrowse";
 import Popular from "./pages/Popular";
 import Year from "./pages/Year";
 import Approvals from "./pages/Approvals";
@@ -51,8 +52,12 @@ function Protected({ admin = false, uploader = false }: { admin?: boolean; uploa
   const here = useLocation();
   if (loading) return <div className="p-8 text-muted">Loading…</div>;
   if (failed) return <ServerProblem onRetry={retry} />;
-  // a guest has the one shared book and nothing else: every other address leads back to it
-  if (user?.guest) return here.pathname === `/read/${user.guest.bookId}` ? <Outlet /> : <Navigate to={`/read/${user.guest.bookId}`} replace />;
+  // a guest has the one shared book and nothing else: every other address leads back to it.
+  // (If the link allows browsing, the guest's own catalogue pages are fine too; they can look at books but not open them.)
+  if (user?.guest) {
+    const g = user.guest, p = here.pathname;
+    return p === `/read/${g.bookId}` || (g.browse && (p === "/browse" || /^\/browse\/[^/]+$/.test(p))) ? <Outlet /> : <Navigate to={`/read/${g.bookId}`} replace />;
+  }
   if (!user) return <Navigate to={here.pathname === "/" ? "/login" : `/login?next=${encodeURIComponent(here.pathname + here.search)}`} replace />; // remember where they were headed (a shared link)
   if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
   if (admin && user.role !== "admin") return <Navigate to="/" replace />;
@@ -71,6 +76,8 @@ export default function App() {
         <Route path="/change-password" element={<ChangePassword />} />
         <Route element={<Protected />}>
           <Route path="/read/:id" element={<Reader />} />
+          <Route path="/browse" element={<GuestBrowse />} />
+          <Route path="/browse/:id" element={<GuestBook />} />
           <Route element={<Layout />}>
             <Route index element={<Home />} />
             <Route path="/books" element={<Library />} />

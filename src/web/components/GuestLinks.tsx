@@ -5,7 +5,7 @@ import { askConfirm } from "../lib/dialog";
 import { ago, deviceLabel, placeLabel } from "../lib/device";
 
 interface GSession { id: string; userAgent: string | null; country: string | null; city: string | null; createdAt: number; lastSeenAt: number; percent: number; seconds: number }
-interface GLink { id: string; bookId: string; bookTitle: string; note: string | null; maxSessions: number; opens: number; lastOpenedAt: number | null; createdAt: number; expiresAt: number; createdBy: string | null; status: "active" | "expired" | "revoked"; sessions: GSession[] }
+interface GLink { id: string; bookId: string; bookTitle: string; note: string | null; browse: boolean; maxSessions: number; opens: number; lastOpenedAt: number | null; createdAt: number; expiresAt: number; createdBy: string | null; status: "active" | "expired" | "revoked"; sessions: GSession[] }
 
 const day = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const minutes = (s: number) => (s < 60 ? "under a minute" : `${Math.round(s / 60)} min`);
@@ -32,7 +32,7 @@ function LinkList({ links, showBook, invalidate }: { links: GLink[]; showBook: b
             {l.status === "active" && <button type="button" className="btn-ghost !py-1 text-sm" disabled={revoke.isPending}
               onClick={async () => { if (await askConfirm(`Stop this link and sign out ${l.sessions.length ? `the ${l.sessions.length} ${l.sessions.length === 1 ? "guest" : "guests"} reading now` : "any guest"}? What they saved is deleted.`, { confirmLabel: "Revoke link", danger: true })) revoke.mutate(l.id); }}>Revoke link</button>}
           </div>
-          <p className="mt-1 text-xs text-muted">Made {day(l.createdAt)}{l.createdBy ? ` by ${l.createdBy}` : ""} · {l.status === "expired" ? "expired" : "expires"} {day(l.expiresAt)} · opened {l.opens} {l.opens === 1 ? "time" : "times"}{l.lastOpenedAt ? `, last ${ago(l.lastOpenedAt)}` : ""} · up to {l.maxSessions} {l.maxSessions === 1 ? "device" : "devices"}</p>
+          <p className="mt-1 text-xs text-muted">Made {day(l.createdAt)}{l.createdBy ? ` by ${l.createdBy}` : ""} · {l.status === "expired" ? "expired" : "expires"} {day(l.expiresAt)} · opened {l.opens} {l.opens === 1 ? "time" : "times"}{l.lastOpenedAt ? `, last ${ago(l.lastOpenedAt)}` : ""} · up to {l.maxSessions} {l.maxSessions === 1 ? "device" : "devices"}{l.browse ? " · may browse the library" : ""}</p>
           {l.sessions.length > 0 && (
             <ul className="mt-2 divide-y divide-line rounded-md bg-sunken/50">
               {l.sessions.map((s) => (
@@ -63,12 +63,13 @@ export function GuestBook({ book }: { book: Book }) {
   const [note, setNote] = useState("");
   const [days, setDays] = useState("7");
   const [devices, setDevices] = useState("3");
+  const [browse, setBrowse] = useState(false);
   const [made, setMade] = useState<{ url: string; expiresAt: number } | null>(null);
   const [copied, setCopied] = useState(false);
   const [err, setErr] = useState("");
   const invalidate = () => { void qc.invalidateQueries({ queryKey: key }); void qc.invalidateQueries({ queryKey: ["guest-admin"] }); };
   const create = useMutation({
-    mutationFn: () => api<{ url: string; expiresAt: number }>("/api/guest/links", { method: "POST", json: { bookId: book.id, note, days: Number(days), maxSessions: Number(devices) } }),
+    mutationFn: () => api<{ url: string; expiresAt: number }>("/api/guest/links", { method: "POST", json: { bookId: book.id, note, days: Number(days), maxSessions: Number(devices), browse } }),
     onMutate: () => { setErr(""); setCopied(false); },
     onSuccess: (r) => { setMade(r); setNote(""); invalidate(); },
     onError: (e: Error) => setErr(e.message),
@@ -76,7 +77,7 @@ export function GuestBook({ book }: { book: Book }) {
   const copy = async () => { try { await navigator.clipboard.writeText(made!.url); setCopied(true); } catch { setCopied(false); } };
   return (
     <div className="max-w-prose space-y-5 text-sm">
-      <p className="text-muted">A guest link lets one person read <strong>this book only</strong>, with no account. They can’t see anything else in the library. You can end any guest or the whole link at any time. The app gives guests no download button, but anyone who can read a book on screen could still find a way to keep a copy, so share only with people you trust.</p>
+      <p className="text-muted">A guest link lets one person read <strong>this book only</strong>, with no account. Unless you tick “browse”, they can’t see anything else in the library. You can end any guest or the whole link at any time. The app gives guests no download button, but anyone who can read a book on screen could still find a way to keep a copy, so share only with people you trust.</p>
       <form className="space-y-3 rounded-lg border border-line p-3" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
         <label className="block"><span className="text-muted">Who is it for? (optional, only you see this)</span><input className="input mt-1" value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Ali" /></label>
         <div className="grid grid-cols-2 gap-3">
@@ -85,6 +86,10 @@ export function GuestBook({ book }: { book: Book }) {
           <label className="block"><span className="text-muted">Opens on up to</span>
             <select className="input mt-1" value={devices} onChange={(e) => setDevices(e.target.value)}>{[1, 2, 3, 5, 10].map((d) => <option key={d} value={d}>{d} {d === 1 ? "device" : "devices"}</option>)}</select></label>
         </div>
+        <label className="flex cursor-pointer items-start gap-2.5">
+          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={browse} onChange={(e) => setBrowse(e.target.checked)} />
+          <span><span className="font-medium">Let them browse the library</span><span className="block text-xs text-muted">They can look at the covers and details of public books, but can only open this one. Private and premium books stay hidden.</span></span>
+        </label>
         <button className="btn !py-1.5" disabled={create.isPending}>{create.isPending ? "Making…" : "Make a guest link"}</button>
         {err && <p role="alert" className="text-red-700 dark:text-red-400">{err}</p>}
       </form>

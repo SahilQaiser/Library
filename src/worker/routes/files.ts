@@ -8,6 +8,8 @@ files.use("*", requireReady);
 
 /** Streams a book from R2 with Range + ETag support (so large PDFs and seeking work). */
 files.get("/files/:id", async (c) => {
+  const g = c.get("user").guest;
+  if (g && c.req.param("id") !== g.bookId) return c.json({ error: "Not found" }, 404); // a browsing guest may SEE other books, never open them
   const acc = canSeeSql(c.get("user"), "books");
   const row = await c.env.DB.prepare(`SELECT r2_key, format, title FROM books WHERE id = ? AND status = 'ready' AND ${acc.sql}`)
     .bind(c.req.param("id"), ...acc.args).first<{ r2_key: string; format: string; title: string }>();

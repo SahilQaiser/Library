@@ -22,7 +22,7 @@ export interface AuthUser {
   mustChangePassword: boolean;
   premium: boolean;
   canUpload: boolean; // admins, members an admin has allowed to upload, or everyone while open uploads are on
-  guest?: { linkId: string; bookId: string }; // a guest: reads one shared book, nothing else
+  guest?: { linkId: string; bookId: string; browse: boolean }; // a guest: reads one shared book; with `browse` also sees the public catalogue, but opens nothing else
   globalUploads: boolean; // the admin's "allow uploads for everyone" switch (experimental)
 }
 
