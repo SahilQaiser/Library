@@ -40,7 +40,7 @@ const genPassword = () => {
 export default function Users() {
   const { user: me } = useAuth();
   const qc = useQueryClient();
-  const users = useQuery({ queryKey: ["users"], queryFn: () => api<{ users: Row[]; defaultQuota: number; globalUploads: boolean }>("/api/admin/users"), refetchInterval: 60_000 }); // refreshed every minute while you look, so "online" stays honest
+  const users = useQuery({ queryKey: ["users"], queryFn: () => api<{ users: Row[]; defaultQuota: number; globalUploads: boolean }>("/api/admin/users"), refetchInterval: 300_000 }); // refreshed every five minutes while you look (and again when you come back to the tab), so "online" stays fairly honest without reading the user table every minute
   const [form, setForm] = useState({ email: "", name: "", role: "member", tempPassword: genPassword() });
   const [notice, setNotice] = useState<{ text: string; password?: string } | null>(null);
   const [copied, setCopied] = useState<boolean | null>(null); // null: not tried, true: copied, false: the browser refused
