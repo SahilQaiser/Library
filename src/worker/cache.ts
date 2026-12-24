@@ -9,13 +9,19 @@ import type { AppEnv } from "./env";
  * ratings, approvals, ...) bumps that version (see `bumpBooks`), so the next read is made fresh. The version
  * rides along on the session lookup every request already does, so checking it costs no extra database read.
  *
- * It lives in the worker's memory: each running copy keeps its own, and it is cleared whenever the worker
- * restarts. That is a free, safe speed-up, not a store the app depends on (the Cache API would be shared
- * across requests, but it does not work on workers.dev addresses).
+ * Lookup order: this worker's memory, then the Cloudflare Cache API (shared by every copy of the worker in
+ * the same data centre, and it survives restarts; it only works on a custom domain, not workers.dev, where
+ * it quietly does nothing), then (for `shared` answers) a database row, then the real calculation.
+ * It is a speed-up, never a store the app depends on: any failure just falls through to the next step.
+ * The books version is part of the Cache API key, so a bump orphans old entries; they expire on their own.
  */
 const MAX_ENTRIES = 60;
 const MAX_AGE_MS = 10 * 60_000; // a safety net: nothing is served for longer than this, even if a bump were ever missed
 const store = new Map<string, { v: string; at: number; body: string }>();
+
+function edgeCache(): Cache | null {
+  try { return (caches as unknown as { default?: Cache }).default ?? null; } catch { return null; }
+}
 
 /** `maxAgeMs` shortens the safety net for answers that also hold things no library change announces (like reading progress). */
 export async function cachedJson(c: Context<AppEnv>, make: () => Promise<unknown>, maxAgeMs = MAX_AGE_MS, opts: { shared?: boolean } = {}): Promise<Response> {
@@ -32,13 +38,31 @@ export async function cachedJson(c: Context<AppEnv>, make: () => Promise<unknown
     store.delete(key); store.set(key, hit); // most recently used goes last
     return reply(hit.body, "hit");
   }
+  // The Cache API: shared across copies of the worker and restarts. The version in the key retires stale answers.
+  // Answers with a shortened age limit hold per-person progress that `forgetUser` must be able to drop at once; entries here can't be deleted by pattern, so they stay out.
+  const edge = maxAgeMs === MAX_AGE_MS ? edgeCache() : null;
+  const edgeKey = new Request(`https://answers.internal/${encodeURIComponent(v)}/${encodeURIComponent(c.get("user").id)}/${encodeURIComponent(c.req.url)}`);
+  if (edge) {
+    const got = await edge.match(edgeKey).catch(() => undefined);
+    if (got) {
+      const at = Number(got.headers.get("x-at"));
+      if (at && Date.now() - at < maxAgeMs) { const body = await got.text(); keep(body, at); return reply(body, "edge"); }
+    }
+  }
+  const toEdge = (body: string, at: number) => {
+    if (!edge) return;
+    const put = edge.put(edgeKey, new Response(body, { headers: { "content-type": "application/json", "x-at": String(at), "cache-control": `max-age=${Math.max(1, Math.ceil(maxAgeMs / 1000))}` } })).catch(() => {});
+    try { c.executionCtx.waitUntil(put); } catch { /* no execution context (tests): the put still runs */ }
+  };
   // `shared`: another copy of the worker may already have worked this out. One row to read, instead of the whole calculation.
   if (opts.shared) {
     const row = await c.env.DB.prepare("SELECT body, at FROM answer_cache WHERE key = ? AND v = ?").bind(key, v).first<{ body: string; at: number }>().catch(() => null);
-    if (row && Date.now() - row.at * 1000 < maxAgeMs) { keep(row.body, row.at * 1000); return reply(row.body, "shared"); }
+    if (row && Date.now() - row.at * 1000 < maxAgeMs) { keep(row.body, row.at * 1000); toEdge(row.body, row.at * 1000); return reply(row.body, "shared"); }
   }
   const body = JSON.stringify(await make());
-  keep(body, Date.now());
+  const now = Date.now();
+  keep(body, now);
+  toEdge(body, now);
   if (opts.shared) {
     await c.env.DB.prepare("INSERT INTO answer_cache (key, v, at, body) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET v = excluded.v, at = excluded.at, body = excluded.body")
       .bind(key, v, Math.floor(Date.now() / 1000), body).run().catch(() => {});
