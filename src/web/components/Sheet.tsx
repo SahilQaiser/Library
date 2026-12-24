@@ -1,10 +1,12 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useFocusTrap } from "../lib/useFocusTrap";
+import { useBackToClose } from "../lib/useBackToClose";
 
 /** A bottom sheet on a phone (a centred card on bigger screens). Closes on Escape or a tap outside. */
 export default function Sheet({ title, onClose, children, footer, tall }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; tall?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useFocusTrap(box);
+  useBackToClose(onClose); // Back closes the sheet, not the page beneath it
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", key);

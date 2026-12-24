@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useBackToClose } from "../lib/useBackToClose";
 
 export interface SnapPage { label: string; bitmap: ImageBitmap }
 type Box = { x: number; y: number; w: number; h: number }; // fractions of the page picture (0..1)
@@ -9,6 +10,7 @@ const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 
 /** Draw a box round a passage on a scanned page. The picture is a copy of the page as it is on screen; nothing is sent anywhere. */
 export default function SnapCrop({ pages, onDone, onClose }: { pages: SnapPage[]; onDone: (crop: ImageBitmap, pageLabel: string) => void; onClose: () => void }) {
+  useBackToClose(onClose);
   const [at, setAt] = useState(0);
   const [box, setBox] = useState<Box | null>(null);
   const [busy, setBusy] = useState(false);
