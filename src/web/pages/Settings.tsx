@@ -221,7 +221,7 @@ export default function Settings() {
 
         <p role="status" className={ok ? "text-sm text-green-700 dark:text-green-400" : "sr-only"}>{ok}</p>
       </section>
-      <ResearchNotice />
+      {/* <ResearchNotice /> */}
       {user?.role === "admin" && <QuoteFontsAdmin />}
       {user?.role === "admin" && <UploadsAdmin />}
       {user?.role === "admin" && <AiLimits />}
