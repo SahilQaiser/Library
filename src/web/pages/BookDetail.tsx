@@ -157,7 +157,7 @@ export default function BookDetail() {
             </div>
             <OfflineButton book={b} />
             <div className="grid grid-cols-2 gap-3">
-              <ShareButton title={b.title} byline={b.authors.join(", ") || undefined} path={`/book/${b.id}`} restricted={!!b.visibility && b.visibility !== "public"} />
+              <ShareButton title={b.title} byline={b.authors.join(", ") || undefined} path={`/book/${b.id}`} cover={b.hasCover ? `/covers/${b.id}${b.coverV ? `?v=${b.coverV}` : ""}` : undefined} restricted={!!b.visibility && b.visibility !== "public"} />
               <Menu align="left" ariaLabel="More actions for this book" buttonClass="btn-ghost w-full" label={<>More <span aria-hidden className="ml-1 text-xs">▾</span></>}>
                 {(close) => (
                   <>
