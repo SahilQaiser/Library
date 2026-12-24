@@ -38,7 +38,7 @@ export default function Layout() {
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, []);
-  const onMe = ["/me", "/stats", "/year", "/achievements", "/notes", "/offline", "/settings", "/sessions", "/requests", "/admin"].some((p) => pathname === p || pathname.startsWith(p + "/"));
+  const onMe = ["/me", "/stats", "/year", "/achievements", "/notes", "/offline", "/settings", "/sessions", "/requests", "/help", "/admin"].some((p) => pathname === p || pathname.startsWith(p + "/"));
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
   const q = pathname === "/books" ? params.get("q") ?? "" : "";
   // Like an Android app: a main destination starts a fresh stack, so Back from it leaves instead of walking back through every page visited
