@@ -1357,6 +1357,41 @@ test("AI daily limits: admins set them, a limit of 0 blocks, failed requests are
   await db.prepare("DELETE FROM app_flags WHERE key LIKE 'ai.%'").run();
 });
 
+test("AI year picture: any signed-in member, numbers only, a limit per person and one for everyone, failures cost nothing", async () => {
+  const day = new Date().toISOString().slice(0, 10);
+  const body = { year: 2026, finished: 5, minutes: 600, pages: 1234, streak: 4, busiest: 2, topBookId: BOOKS.pub.id };
+  const pic = (who, b = body) => send(who, "POST", "/api/stats/year-picture", b);
+  assert.equal((await pic(null)).status, 401);
+  assert.equal((await get(null, "/api/stats/year-picture/status")).status, 401);
+  // members can ask (admin-only AI covers are a different route); with no Gemini key here it says so and sends nothing
+  const st = await (await get("member", "/api/stats/year-picture/status")).json();
+  assert.deepEqual([st.enabled, st.left, st.perDay], [false, 3, 3]);
+  assert.equal((await pic("member")).status, 503);
+  assert.equal((await (await get("member", "/api/stats/year-picture/status")).json()).left, 3, "a failed try is given back");
+  assert.equal((await (await get("admin", "/api/ai-cover/status")).json()).year.used, 0);
+  // only numbers are accepted, so it can't be used to ask for any other picture
+  assert.equal((await pic("member", { year: 2026, finished: "lots", minutes: 1, pages: 1, streak: 1 })).status, 400);
+  assert.equal((await pic("member", { year: 1850, finished: 1, minutes: 1, pages: 1, streak: 1 })).status, 400);
+  assert.equal((await pic("member", { prompt: "draw anything" })).status, 400);
+  // one person's own daily limit
+  await db.prepare("INSERT OR REPLACE INTO app_flags (key, value, updated_at) VALUES (?, '3', 1)").bind(`ai.user.year.${USERS.member.id}.${day}`).run();
+  const mine = await pic("member");
+  assert.equal(mine.status, 429);
+  assert.match((await mine.json()).error, /today’s 3 year pictures/);
+  assert.equal((await (await get("member", "/api/stats/year-picture/status")).json()).left, 0);
+  assert.equal((await pic("premium")).status, 503, "someone else is not affected");
+  // the limit for everyone, set by an admin
+  assert.equal((await send("admin", "PUT", "/api/ai-cover/limits", { year: 0 })).status, 200);
+  const all = await pic("premium");
+  assert.equal(all.status, 429);
+  assert.match((await all.json()).error, /limit of 0 year pictures/);
+  assert.equal((await (await get("premium", "/api/stats/year-picture/status")).json()).left, 0, "the page is told there is nothing left today");
+  const charged = await db.prepare("SELECT value FROM app_flags WHERE key = ?").bind(`ai.user.year.${USERS.premium.id}.${day}`).first();
+  assert.equal(Number(charged?.value ?? 0), 0, "a person is not charged for the library's limit");
+  assert.equal((await send("member", "PUT", "/api/ai-cover/limits", { year: 5 })).status, 403, "only admins set it");
+  await db.prepare("DELETE FROM app_flags WHERE key LIKE 'ai.%'").run();
+});
+
 test("replace a book's file: details stay, positions stay unless the format changes, old file goes, only the owner or an admin", async () => {
   const body1 = `zxrep-one-${Math.random()}`, body2 = `zxrep-two-${Math.random()}`, body3 = `zxrep-three-${Math.random()}`;
   const reg = await send("uploader", "POST", "/api/books", { sha256: sha(body1), format: "epub", sizeBytes: body1.length, title: "Zxrep Tome", authors: ["R. Placer"], language: "Urdu" });

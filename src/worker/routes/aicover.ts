@@ -3,68 +3,28 @@ import type { AppEnv } from "../env";
 import { requireAdmin, requireReady } from "../auth/middleware";
 import { now } from "../auth/session";
 import { logActivity } from "../activity";
+import { clip, geminiImage, KINDS_CAP, limited, usage } from "../ai";
 
 // Admin-only: draw a book cover with Google Gemini. The key stays here (wrangler secret GEMINI_API_KEY); the browser
 // gets the picture back to preview, and only a cover the admin chooses is saved, through the normal cover upload.
 export const aicover = new Hono<AppEnv>();
 aicover.use("*", requireReady, requireAdmin);
 
-const DEFAULT_MODEL = "gemini-2.5-flash-image";
-const clip = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
-
-// ---- daily limits: one shared count for all admins, per day (UTC), so a slip can't spend the Google credit ----
-const KINDS_CAP = { cover: { key: "ai.cap.cover", def: 30, noun: "covers" }, describe: { key: "ai.cap.describe", def: 200, noun: "descriptions" } } as const;
-type Kind = keyof typeof KINDS_CAP;
-const dayKey = (kind: Kind) => `ai.used.${kind}.${new Date().toISOString().slice(0, 10)}`;
-const num = (v: string | undefined | null, d: number) => (v != null && Number.isFinite(Number(v)) ? Math.max(0, Math.floor(Number(v))) : d);
-
-async function usage(db: D1Database, kind: Kind) {
-  const [cap, used] = await Promise.all([
-    db.prepare("SELECT value FROM app_flags WHERE key = ?").bind(KINDS_CAP[kind].key).first<{ value: string }>(),
-    db.prepare("SELECT value FROM app_flags WHERE key = ?").bind(dayKey(kind)).first<{ value: string }>(),
-  ]);
-  return { cap: num(cap?.value, KINDS_CAP[kind].def), used: num(used?.value, 0) };
-}
-
-/** Takes one of today's uses in a single statement, so two quick taps can't both slip past the limit. */
-async function takeSlot(db: D1Database, kind: Kind): Promise<boolean> {
-  const { cap } = await usage(db, kind);
-  const r = await db.prepare(
-    `INSERT INTO app_flags (key, value, updated_at) SELECT ?, '1', ? WHERE ? > 0
-     ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT), updated_at = excluded.updated_at WHERE CAST(value AS INTEGER) < ?`,
-  ).bind(dayKey(kind), now(), cap, cap).run();
-  return r.meta.changes > 0;
-}
-const giveBack = (db: D1Database, kind: Kind) =>
-  db.prepare("UPDATE app_flags SET value = CAST(MAX(CAST(value AS INTEGER) - 1, 0) AS TEXT) WHERE key = ?").bind(dayKey(kind)).run();
-
-/** Runs a Gemini request inside the daily limit. A request that fails costs nothing, so it gives its use back. */
-async function limited(c: Context<AppEnv>, kind: Kind, run: (c: Context<AppEnv>) => Promise<Response>): Promise<Response> {
-  if (!(await takeSlot(c.env.DB, kind))) {
-    const { cap } = await usage(c.env.DB, kind);
-    return c.json({ error: `Today’s limit of ${cap} ${KINDS_CAP[kind].noun} is used up. It starts again tomorrow (UTC), or an admin can raise it in Settings.` }, 429);
-  }
-  let res: Response;
-  try { res = await run(c); } catch (e) { await giveBack(c.env.DB, kind); throw e; }
-  if (res.status >= 400) await giveBack(c.env.DB, kind);
-  return res;
-}
-
 aicover.get("/status", async (c) => {
-  const [cover, describe] = await Promise.all([usage(c.env.DB, "cover"), usage(c.env.DB, "describe")]);
-  return c.json({ enabled: !!c.env.GEMINI_API_KEY, cover, describe });
+  const [cover, describe, year] = await Promise.all([usage(c.env.DB, "cover"), usage(c.env.DB, "describe"), usage(c.env.DB, "year")]);
+  return c.json({ enabled: !!c.env.GEMINI_API_KEY, cover, describe, year });
 });
 
 aicover.put("/limits", async (c) => {
-  const b = await c.req.json<{ cover?: number; describe?: number }>().catch(() => ({}) as any);
-  for (const kind of ["cover", "describe"] as const) {
+  const b = await c.req.json<{ cover?: number; describe?: number; year?: number }>().catch(() => ({}) as any);
+  for (const kind of ["cover", "describe", "year"] as const) {
     const v = b[kind];
     if (v === undefined) continue;
     if (!Number.isInteger(v) || v < 0 || v > 100000) return c.json({ error: "Enter a whole number from 0 to 100000." }, 400);
     await c.env.DB.prepare("INSERT INTO app_flags (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
       .bind(KINDS_CAP[kind].key, String(v), now()).run();
   }
-  void logActivity(c, "ai.limits", { type: "setting", id: "ai.limits", label: "AI daily limits" }, `covers ${b.cover ?? "unchanged"}, descriptions ${b.describe ?? "unchanged"}`);
+  void logActivity(c, "ai.limits", { type: "setting", id: "ai.limits", label: "AI daily limits" }, `covers ${b.cover ?? "unchanged"}, descriptions ${b.describe ?? "unchanged"}, year pictures ${b.year ?? "unchanged"}`);
   return c.json({ ok: true });
 });
 
@@ -81,29 +41,10 @@ const makeCover = async (c: Context<AppEnv>): Promise<Response> => {
     hint ? `Style: ${hint}.` : "Style: tasteful, professional, readable at thumbnail size.",
     `Show the title${authors ? " and the author's name" : ""} as clear, correctly spelled lettering on the cover. No other text, no borders, no mock-up, no book edges; the picture is the flat cover only.`,
   ].filter(Boolean).join(" ");
-  const model = c.env.GEMINI_IMAGE_MODEL || DEFAULT_MODEL;
-  const call = (imageConfig: boolean) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseModalities: ["TEXT", "IMAGE"], ...(imageConfig ? { imageConfig: { aspectRatio: "2:3" } } : {}) } }),
-    signal: AbortSignal.timeout(90_000),
-  });
-  let res: Response;
-  try {
-    res = await call(true);
-    if (res.status === 400) res = await call(false); // a model that doesn't know the aspect-ratio setting
-  } catch { return c.json({ error: "Gemini took too long or couldn’t be reached. Try again." }, 504); }
-  const data: any = await res.json().catch(() => null);
-  if (!res.ok) {
-    console.error("gemini error", res.status, JSON.stringify(data?.error ?? data)?.slice(0, 500));
-    return c.json({ error: res.status === 429 ? "Gemini’s limit was reached. Try again later." : `Gemini refused the request (${res.status}). ${clip(data?.error?.message, 160)}`.trim() }, 502);
-  }
-  const parts: any[] = data?.candidates?.[0]?.content?.parts ?? [];
-  const img = parts.map((p) => p.inlineData ?? p.inline_data).find((d) => d?.data);
-  if (!img) return c.json({ error: "Gemini didn’t return a picture (it may have declined this one). Change the style hint and try again." }, 502);
-  const bin = Uint8Array.from(atob(img.data), (ch) => ch.charCodeAt(0));
+  const res = await geminiImage(c, prompt, "2:3", "Gemini didn’t return a picture (it may have declined this one). Change the style hint and try again.");
+  if (res.status >= 400) return res;
   void logActivity(c, "book.cover", { type: "setting", id: null, label: title }, "generated a cover with Gemini (not saved yet)");
-  return new Response(bin, { headers: { "content-type": img.mimeType ?? img.mime_type ?? "image/png", "cache-control": "no-store" } });
+  return res;
 };
 aicover.post("/", (c) => limited(c, "cover", makeCover));
 
