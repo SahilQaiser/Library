@@ -23,6 +23,8 @@ import { useHighlights } from "../lib/useHighlights";
 import { useWakeLock } from "../lib/wakeLock";
 import { makePin, paintPin, parsePin, wordAt, type PlaceMarker } from "../lib/placeMarker";
 import HighlightUI from "../components/HighlightUI";
+import SnapCrop, { type SnapPage } from "../components/SnapCrop";
+import QuoteShare from "../components/QuoteShare";
 import { PREFS_CHANGED, setPref } from "../lib/prefs";
 
 interface TocItem { label: string; href: string; subitems?: TocItem[] }
@@ -662,6 +664,25 @@ export default function Reader() {
   const marks = useMemo(() => applyBookmarks(serverMarks ?? [], outbox, id), [serverMarks, outbox, id]);
   const reloadMarks = () => qc.invalidateQueries({ queryKey: ["bookmarks", id] });
   const isPdf = format === "pdf";
+  // "Snap a quote": for PDF pages that are pictures (no text to select), cut a passage out of the page and turn it into a card
+  const [snapPages, setSnapPages] = useState<SnapPage[] | null>(null);
+  const [snapShot, setSnapShot] = useState<{ crop: ImageBitmap; where?: string } | null>(null);
+  const startSnap = async () => {
+    const view = viewRef.current;
+    const shown = ((view?.renderer?.getContents?.() ?? []) as { doc: Document; index: number }[])
+      .map((c) => ({ c, fe: c.doc?.defaultView?.frameElement as HTMLElement | null, canvas: c.doc?.querySelector("#canvas canvas") as HTMLCanvasElement | null }))
+      .filter((x) => x.fe && x.fe.offsetWidth > 0 && getComputedStyle(x.fe).display !== "none" && x.canvas && x.canvas.width > 0)
+      .sort((a, b) => a.fe!.getBoundingClientRect().left - b.fe!.getBoundingClientRect().left);
+    if (!shown.length) { setToast("The page isn't ready yet. Try again in a moment."); return; }
+    try {
+      const pages = await Promise.all(shown.map(async (x) => ({
+        label: shown.length > 1 ? `Page ${x.c.index + 1}` : info.page?.replace(/^≈ /, "") ?? "This page",
+        bitmap: await createImageBitmap(x.canvas!),
+      })));
+      setSnapPages(pages);
+    } catch { setToast("Couldn't take a picture of the page."); }
+  };
+  const closeSnap = () => { setSnapPages((p) => { p?.forEach((x) => x.bitmap.close()); return null; }); };
   const pageWord = isPdf ? "Page" : "≈ Page";
   const here = marks.filter((m) => isPdf && m.page && cur.current?.page ? m.page === cur.current.page : m.locator === cur.current?.locator || Math.abs(m.percent - percent) <= (cur.current?.tol ?? 0.004));
   const isMarked = here.length > 0;
@@ -839,6 +860,7 @@ export default function Reader() {
         {!isGuest && <button className={btn} onClick={() => nav(`/book/${id}`)} aria-label="Back to book" title="Back to the book page"><RIcon name="back" /></button>}
         <span dir="auto" className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{title}</span>
         <button className={`${btn} ${isMarked ? "text-sky-400" : ""}`} onClick={toggleBookmark} disabled={state !== "ready"} aria-label={isMarked ? "Remove bookmark" : "Add bookmark"}title={isMarked ? "Remove bookmark" : "Add bookmark"}><RIcon name="bookmark" filled={isMarked} /></button>
+        {isPdf && <button className={btn} onClick={() => void startSnap()} disabled={state !== "ready"} aria-label="Snap a quote from this page" title="Snap a quote from this page"><RIcon name="snap" /></button>}
         <button className={btn} onClick={() => { setTab("search"); setPanel("toc"); }} disabled={state !== "ready"} aria-label="Search in book" title="Search in book (/)"><RIcon name="search" /></button>
         <button className={btn} onClick={() => { setTab("toc"); setPanel(panel === "toc" ? null : "toc"); }} aria-label="Contents and bookmarks" title="Contents and bookmarks (T)"><RIcon name="contents" /></button>
         <button className={btn} onClick={() => setPanel(panel === "settings" ? null : "settings")} aria-label="Display settings" title="Display settings (D)"><span aria-hidden className="font-serif text-[17px] leading-5">A<span className="text-xs">a</span></span></button>
@@ -957,6 +979,9 @@ export default function Reader() {
       )}
 
       <HighlightUI hl={hl} theme={t} panelOpen={!!panel} source={{ title, authors, where: [info.chapter, info.page?.replace(/^≈ /, "")].filter(Boolean).join(" · ") || undefined }} />
+
+      {snapPages && <SnapCrop pages={snapPages} onClose={closeSnap} onDone={(crop, where) => { setSnapShot({ crop, where }); closeSnap(); }} />}
+      {snapShot && <QuoteShare snap={snapShot.crop} quote={{ text: "", title, authors, where: snapShot.where }} onClose={() => { snapShot.crop.close(); setSnapShot(null); }} />}
 
       {/* panels */}
       {panel && <div className={`absolute inset-0 z-30 ${panel === "settings" ? "" : "bg-black/40"}`} onClick={() => setPanel(null)} />}
