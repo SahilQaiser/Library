@@ -53,7 +53,7 @@ export default function Bundle() {
             </Link>
           )}
           <div className="[&_.btn-ghost]:w-full"><ListPicker bundleRef={bundle.ref} title={bundle.title} /></div>
-          <div className="[&_.btn-ghost]:w-full"><ShareButton title={bundle.title} byline={`${bundle.count} ${bundle.count === 1 ? "volume" : "volumes"}`} path={bundleHref(bundle.ref)} restricted={!!bundle.visibility && bundle.visibility !== "public"} /></div>
+          <div className="[&_.btn-ghost]:w-full"><ShareButton title={bundle.title} byline={`${bundle.count} ${bundle.count === 1 ? "volume" : "volumes"}`} path={bundleHref(bundle.ref)} cover={volumes[0]?.hasCover ? `/covers/${volumes[0].id}${volumes[0].coverV ? `?v=${volumes[0].coverV}` : ""}` : undefined} restricted={!!bundle.visibility && bundle.visibility !== "public"} /></div>
           <DownloadZip title={bundle.title} books={volumes} />
           {bundle.editable && !editing && <button className="btn-ghost w-full" onClick={() => setParams({ edit: "1" })}>Edit bundle</button>}
         </div>

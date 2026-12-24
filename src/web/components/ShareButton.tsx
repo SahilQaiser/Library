@@ -1,14 +1,33 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Sheet from "./Sheet";
 
 /** Share a book or bundle: the phone's own share sheet where there is one (WhatsApp, Telegram, Messages…), otherwise a short list of choices. */
-export default function ShareButton({ title, byline, path, restricted = false }: { title: string; byline?: string; path: string; restricted?: boolean }) {
+export default function ShareButton({ title, byline, path, cover, restricted = false }: { title: string; byline?: string; path: string; cover?: string; restricted?: boolean }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const url = `${location.origin}${path}`;
   const text = `${title}${byline ? ` · ${byline}` : ""}`; // plain text on purpose: some share targets mangle emoji
   const message = `${text}\n${url}`;
   const enc = encodeURIComponent;
+
+  // The cover goes along with the link when this device can share pictures. It is fetched ahead of the tap,
+  // because some phones only allow sharing straight after a tap and would refuse if we waited for the download then.
+  const coverFile = useRef<File | null>(null);
+  useEffect(() => {
+    coverFile.current = null;
+    if (!cover || typeof navigator.canShare !== "function") return;
+    let dead = false;
+    void fetch(cover).then(async (r) => {
+      const type = r.headers.get("content-type")?.split(";")[0] ?? "";
+      if (!r.ok || !/^image\//.test(type)) return;
+      const blob = await r.blob();
+      const f = new File([blob], `${title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 40) || "cover"}.${type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg"}`, { type });
+      if (!dead && navigator.canShare({ files: [f] })) coverFile.current = f;
+    }).catch(() => { /* share without the cover */ });
+    return () => { dead = true; };
+  }, [cover, title]);
+  /** What to hand to the phone's share sheet. With a picture, the link goes in the text: many apps drop a separate link when a file is attached. */
+  const payload = (): ShareData => coverFile.current ? { title, text: message, files: [coverFile.current] } : { title, text, url };
 
   const copy = async () => {
     try { await navigator.clipboard.writeText(url); }
@@ -25,7 +44,7 @@ export default function ShareButton({ title, byline, path, restricted = false }:
   const click = async () => {
     // on a phone, go straight to its share sheet; everywhere else (or if it fails) show the choices
     if (typeof navigator.share === "function" && matchMedia("(pointer: coarse)").matches) {
-      try { await navigator.share({ title, text, url }); return; }
+      try { await navigator.share(payload()); return; }
       catch (e) { if ((e as Error)?.name === "AbortError") return; }
     }
     setOpen(true);
@@ -45,7 +64,7 @@ export default function ShareButton({ title, byline, path, restricted = false }:
           {restricted && <p className="mb-2 rounded-md bg-sunken px-3 py-2 text-xs text-muted">Only people who are allowed to see this will be able to open it.</p>}
           <div className="-mx-1 space-y-0.5">
             {typeof navigator.share === "function" && (
-              <button className={choice} onClick={() => { setOpen(false); void navigator.share({ title, text, url }).catch(() => {}); }}><span aria-hidden>📤</span>Share with another app…</button>
+              <button className={choice} onClick={() => { setOpen(false); void navigator.share(payload()).catch(() => {}); }}><span aria-hidden>📤</span>Share with another app…</button>
             )}
             <button className={choice} onClick={() => go(`https://wa.me/?text=${enc(message)}`)}><span aria-hidden>💬</span>WhatsApp</button>
             <button className={choice} onClick={() => go(`https://t.me/share/url?url=${enc(url)}&text=${enc(text)}`)}><span aria-hidden>✈️</span>Telegram</button>
