@@ -675,10 +675,14 @@ export default function Reader() {
       .sort((a, b) => a.fe!.getBoundingClientRect().left - b.fe!.getBoundingClientRect().left);
     if (!shown.length) { setToast("The page isn't ready yet. Try again in a moment."); return; }
     try {
-      const pages = await Promise.all(shown.map(async (x) => ({
-        label: shown.length > 1 ? `Page ${x.c.index + 1}` : info.page?.replace(/^≈ /, "") ?? "This page",
-        bitmap: await createImageBitmap(x.canvas!),
-      })));
+      const pages = await Promise.all(shown.map(async (x, i) => {
+        // the page number: the view's own index if it gave one, else the one we tracked for this page document
+        const idx = Number.isFinite(x.c.index) ? x.c.index : [...pinDocs.current].find(([, d]) => d === x.c.doc)?.[0];
+        return {
+          label: shown.length > 1 ? (idx !== undefined && !splitRef.current ? `Page ${idx + 1}` : i === 0 ? "Left page" : "Right page") : info.page?.replace(/^≈ /, "") ?? "This page",
+          bitmap: await createImageBitmap(x.canvas!),
+        };
+      }));
       setSnapPages(pages);
     } catch { setToast("Couldn't take a picture of the page."); }
   };
