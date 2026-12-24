@@ -8,6 +8,7 @@ const PATHS = {
   prev: "M15 18l-6-6 6-6",
   next: "M9 18l6-6-6-6",
   close: "M6 6l12 12M18 6L6 18",
+  snap: "M6 2v14a2 2 0 002 2h14M2 6h14a2 2 0 012 2v14",
 } as const;
 export type ReaderIconName = keyof typeof PATHS;
 

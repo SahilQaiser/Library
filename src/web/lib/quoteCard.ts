@@ -60,6 +60,7 @@ export const CARD_SHAPES: CardShape[] = [
 /** What a person can change on top of a design. Anything left out follows the design. */
 export interface Tweaks {
   font?: FontId; footerFont?: FontId; sizeMul?: number; align?: "start" | "center"; bg?: string; fg?: string;
+  snap?: ImageBitmap | null; snapInvert?: boolean; // a cut-out of a scanned page, shown instead of the quote text (light panel, or dark with the page inverted)
   photo?: ImageBitmap | null; photoX?: number; photoY?: number; dim?: number; // a photo from their own device behind the quote, darkened by `dim` (0..1)
 }
 
@@ -140,7 +141,8 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
   }
 
   // the big opening mark
-  const showMark = style.mark !== false;
+  const snap = tw.snap ?? null;
+  const showMark = style.mark !== false && !snap;
   if (showMark) { ctx.fillStyle = accent; ctx.font = `bold 220px ${FONTS[0]!.css}`; ctx.fillText("“", x, 300 + shape.safeTop); }
 
   // the quote: the biggest size that fits, shrinking for long passages
@@ -178,6 +180,27 @@ export async function drawQuoteCard(info: QuoteInfo, style: CardStyle, shape: Ca
     let last = lines[fit - 1]!;
     while (last.length > 1 && ctx.measureText(last + "…").width > max) last = last.slice(0, -1);
     lines[fit - 1] = last.trimEnd() + "…";
+  }
+  if (snap) { // a scanned passage: the cut-out sits on a panel, as large as fits
+    const ip = 28, k = Math.min(2, (max - ip * 2) / snap.width, (maxH - ip * 2) / snap.height);
+    const w = Math.max(1, Math.round(snap.width * k)), h = Math.max(1, Math.round(snap.height * k));
+    const pw = w + ip * 2, ph = h + ip * 2, px = (CARD_W - pw) / 2, py = top + Math.max(0, (maxH - ph) / 2);
+    const inv = !!tw.snapInvert;
+    const pic = document.createElement("canvas"); pic.width = w; pic.height = h;
+    const pc = pic.getContext("2d");
+    if (pc) {
+      pc.imageSmoothingQuality = "high"; pc.drawImage(snap, 0, 0, w, h);
+      if (inv) { pc.globalCompositeOperation = "difference"; pc.fillStyle = "#ffffff"; pc.fillRect(0, 0, w, h); } // white page, black ink, flipped
+    }
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,.28)"; ctx.shadowBlur = 36; ctx.shadowOffsetY = 12;
+    ctx.fillStyle = inv ? "#050505" : "#faf7f0";
+    ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 22); ctx.fill();
+    ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 22); ctx.clip();
+    if (!inv) ctx.globalCompositeOperation = "multiply"; // the page's own paper tone melts into the panel
+    ctx.drawImage(pic, px + ip, py + ip);
+    ctx.restore();
   }
   ctx.fillStyle = fg;
   let y = top + Math.max(0, (maxH - lines.length * lh) / 2) + size; // short quotes sit in the middle of the space

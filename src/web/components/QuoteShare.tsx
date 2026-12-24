@@ -55,7 +55,8 @@ const firstColour = (b: string | [string, string]) => (Array.isArray(b) ? b[0] :
 const MAX_PHOTO = 2200;
 
 /** Turn a passage into a picture (quote, book, author, place in the book) to share or save. Made on this device. */
-export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo; onClose: () => void }) {
+export default function QuoteShare({ quote: given, snap, onClose }: { quote: QuoteInfo; snap?: ImageBitmap; onClose: () => void }) {
+  const [invert, setInvert] = useState(false); // scanned passage: dark panel with the page flipped
   const libraryName = useLibraryName() || "Library";
   const [speakerText, setSpeakerText] = useState("");
   const [speaker, setSpeaker] = useState("");
@@ -115,8 +116,8 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
   useEffect(() => () => { photo?.close(); }, [photo]);
 
   // colours are redrawn a moment after the last change, not on every step of a colour picker
-  const [settled, setSettled] = useState<Tweaks>({ ...own, photo });
-  useEffect(() => { const h = window.setTimeout(() => setSettled({ ...own, font: fontGone ? undefined : own.font, footerFont: footGone ? undefined : own.footerFont, photo }), 180); return () => clearTimeout(h); }, [own, photo, fontGone, footGone]);
+  const [settled, setSettled] = useState<Tweaks>({ ...own, photo, snap, snapInvert: invert });
+  useEffect(() => { const h = window.setTimeout(() => setSettled({ ...own, font: fontGone ? undefined : own.font, footerFont: footGone ? undefined : own.footerFont, photo, snap, snapInvert: invert }), 180); return () => clearTimeout(h); }, [own, photo, fontGone, footGone, snap, invert]);
 
   const [blob, setBlob] = useState<Blob | null>(null);
   const [url, setUrl] = useState("");
@@ -175,14 +176,14 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
   const mainFont: FontId = own.font && !fontGone ? own.font : style.font ?? "serif";
   const footFont: FontId = own.footerFont && !footGone ? own.footerFont : mainFont;
   const story = shape.id === "story";
-  const STEPS = ["Your quote", "Design and size", "Text", "Share"] as const;
+  const STEPS = (snap ? ["Your snap", "Design and size", "Footer", "Share"] : ["Your quote", "Design and size", "Text", "Share"]) as readonly string[];
   const last = STEPS.length - 1;
-  const canNext = step === 0 ? text.replace(/\s+/g, "").length > 0 : true;
+  const canNext = step === 0 && !snap ? text.replace(/\s+/g, "").length > 0 : true;
   const saveBtn = <button key="save" className={story || (!canShare && !canCopy) ? "btn flex-1" : "btn-ghost flex-1"} disabled={!blob} onClick={() => save()}>{justDid === "save" ? "Saved ✓" : "Save"}</button>;
   const shareBtn = canShare && <button key="share" className={story ? "btn-ghost flex-1" : "btn flex-1"} disabled={!blob} onClick={() => void share()}>Share</button>;
   const copyBtn = canCopy && <button key="copy" className={canShare || story ? "btn-ghost flex-1" : "btn flex-1"} disabled={!blob} onClick={() => void copy()}>{justDid === "copy" ? "Copied ✓" : "Copy"}</button>;
 
-  const pic = url ? <img src={url} alt={`Quote card: “${quote.text}”${quote.speaker ? `, said by ${quote.speaker}` : ""}, ${quote.title}`} className={`mx-auto w-auto max-w-full rounded-lg border border-line shadow-sm transition-opacity ${busy ? "opacity-50" : ""}`}
+  const pic = url ? <img src={url} alt={snap ? `Quote card: a snapshot of the page, ${quote.title}` : `Quote card: “${quote.text}”${quote.speaker ? `, said by ${quote.speaker}` : ""}, ${quote.title}`} className={`mx-auto w-auto max-w-full rounded-lg border border-line shadow-sm transition-opacity ${busy ? "opacity-50" : ""}`}
     style={{ maxHeight: step === last ? "min(50dvh, 460px)" : "min(24dvh, 240px)" }} /> : null;
   const preview = failed ? <p role="alert" className="py-10 text-center text-sm text-red-700 dark:text-red-400">Couldn’t make the picture on this device.</p>
     : pic ? <div>
@@ -219,9 +220,15 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
       </div>
 
       <div className="space-y-4 pt-1">
-        <h3 ref={heading} tabIndex={-1} className={`font-serif text-base font-bold outline-none ${step === last ? "sr-only" : ""}`}>{["Choose your quote", "Choose a design and size", "Choose the text style", "Share your picture"][step]}</h3>
+        <h3 ref={heading} tabIndex={-1} className={`font-serif text-base font-bold outline-none ${step === last ? "sr-only" : ""}`}>{[snap ? "Check your snap" : "Choose your quote", "Choose a design and size", snap ? "Choose the footer" : "Choose the text style", "Share your picture"][step]}</h3>
 
-        {step === 0 && <>
+        {step === 0 && snap && (
+          <div className="space-y-3 text-sm">
+            <p className="text-muted">The passage is cut out of the page and placed on the card. It stays on this device.</p>
+            <Chip on={invert} onClick={() => setInvert((v) => !v)}>Invert: light print on a dark panel</Chip>
+          </div>
+        )}
+        {step === 0 && !snap && <>
           <label className="block text-sm"><span className="text-muted">Edit or trim the passage. Keep only the part you want.</span>
             <textarea ref={area} className="input mt-1 min-h-[9rem] resize-y" value={text} maxLength={1500} onChange={(e) => setText(e.target.value)}
               onSelect={(e) => setHasSel(e.currentTarget.selectionEnd > e.currentTarget.selectionStart)} onBlur={() => setHasSel(false)} /></label>
@@ -269,6 +276,7 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
 
         {step === 2 && (
           <div className="space-y-3 text-sm">
+            {!snap && <>
             <Segmented label="Font" value={mainFont} onChange={(v) => change({ font: v })}
               options={[...FONTS.map((f) => ({ v: f.id as FontId, name: f.name, css: f.css })),
                 ...customFonts.map((f) => ({ v: `${CUSTOM_PREFIX}${f.id}` as FontId, name: f.name, css: customFamily(`${CUSTOM_PREFIX}${f.id}`) }))]} />
@@ -278,6 +286,7 @@ export default function QuoteShare({ quote: given, onClose }: { quote: QuoteInfo
               options={[{ v: undefined, name: "Default" }, { v: "start" as const, name: "⇤ Side" }, { v: "center" as const, name: "↔ Centre" }]} />
             <label className="flex items-center gap-2 text-muted">Text colour <input type="color" aria-label="Text colour" className="h-11 w-14 rounded border border-line bg-transparent" value={own.fg ?? "#111111"} onChange={(e) => change({ fg: e.target.value })} />
               {own.fg && <button className="text-link underline" onClick={() => change({ fg: undefined })}>Use the design’s</button>}</label>
+            </>}
             <div className="space-y-3 border-t border-line pt-3">
               <p className="font-semibold">Footer</p>
               <p className="text-muted">The book, author and page shown at the bottom.</p>
