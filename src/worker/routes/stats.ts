@@ -131,6 +131,15 @@ stats.get("/year", async (c) => {
 
 // ---- the year as an AI poster (any member; a shared daily cap an admin sets, and a small daily limit per person) ----
 const YEAR_PIC_PER_PERSON = 3;
+// The looks a member can pick from (the page sends one of these names, never text of its own)
+const YEAR_STYLES: Record<string, string> = {
+  cozy: "a warm, cozy reading nook at golden hour: a deep armchair, stacked books, a steaming cup, a lamp, a window onto a dusky sky. Painterly, rich textures, amber and deep teal palette.",
+  watercolor: "loose, luminous watercolour on textured paper: books and leaves and flowers blooming from an open book, soft colour washes bleeding at the edges, delicate ink linework.",
+  retro: "a mid-century modern travel-poster look: bold flat shapes, an open book as a landscape with a rising sun, a limited palette of four or five colours, subtle print grain.",
+  papercut: "a layered paper-craft diorama: books, hills and stars cut from coloured paper in several layers, soft shadows between the layers that give real depth, a tactile handmade feel.",
+  night: "a dreamy night sky: pages lifting off an open book and turning into stars and constellations, deep indigo and violet with touches of gold, a sense of wonder.",
+  minimal: "bold minimalist graphic design: simple geometric shapes forming books and a bookshelf, two or three strong colours on a clean background, big confident typography.",
+};
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 stats.get("/year-picture/status", async (c) => {
@@ -165,11 +174,13 @@ stats.post("/year-picture", (c) => limited(c, "year", async () => {
     ...(top ? [`Most read: ${top}`] : []),
     ...(monthIdx >= 0 && monthIdx < 12 ? [`Busiest month: ${MONTH_NAMES[monthIdx]}`] : []),
   ];
+  const style = YEAR_STYLES[String(b.style)] ?? YEAR_STYLES.cozy!; // a fixed list: the page never sends words of its own
   const prompt = [
-    `Design a beautiful poster celebrating one person's year of reading, portrait orientation, 4:5.`,
-    `Warm, bookish, modern illustration: books, a reading nook, soft light, rich but calm colours. Not photorealistic, no people's faces.`,
-    `Show exactly these lines of text, each spelled exactly as written, large and easy to read, with the year as the biggest line: ${lines.map((l) => `"${l}"`).join(", ")}.`,
-    `No other text, no logos, no watermarks, no borders, no mock-up; the picture is the flat poster only.`,
+    `Create a stunning, share-worthy poster celebrating one person's year of reading, in the spirit of a polished "year in review" card. Portrait 4:5.`,
+    `Art direction: ${style}`,
+    `Composition: one strong focal illustration with real depth and detail (foreground, middle, background), a confident colour palette, and a clear visual hierarchy. Generous margins. Not photorealistic, no faces.`,
+    `Typography: set this text like a professional designer, with elegant lettering that suits the style. The year is the largest element. The big numbers are bold and highlighted, their labels smaller and quieter. Every line stays inside the picture on a calm area with strong contrast so it is easy to read. Each line is spelled exactly as written: ${lines.map((l) => `"${l}"`).join(", ")}.`,
+    `Do not add any other words, numbers, logos, watermarks, borders or mock-ups. The result is the flat finished poster only.`,
   ].join(" ");
   return geminiImage(c, prompt, "4:5", "Gemini didn’t return a picture (it may have declined this one). Try again.");
 }, { id: c.get("user").id, perDay: YEAR_PIC_PER_PERSON }));
