@@ -49,9 +49,19 @@ const UA = { "user-agent": "library-app/1.0 (self-hosted ebook library)", accept
 const timeout = () => AbortSignal.timeout(7000);
 const clean = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 const longText = (v: unknown, n: number) => String(v ?? "").replace(/\r/g, "").replace(/<[^>]*>/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, n);
-/** Books per author name, worked out in one pass over the books (each book's author list is unpacked once, not once per author). */
-const counts = (visible: string) => `WITH counts AS (SELECT trim(j.value) AS nm, COUNT(DISTINCT b.id) AS n FROM books b, json_each(b.authors) j
-  WHERE b.status = 'ready' AND ${visible} GROUP BY nm COLLATE NOCASE)`;
+/**
+ * Books per author name (case-insensitive), worked out in one pass over the books and matched to the authors here, in code.
+ * Joining the two in SQL made the database re-read the whole grouped count once for every author (about 30,000 rows for
+ * 200 authors, against about 1,400 this way).
+ */
+async function bookCounts(db: D1Database, visible: string, args: unknown[]): Promise<Map<string, number>> {
+  const { results } = await db.prepare(
+    `SELECT trim(j.value) AS nm, COUNT(DISTINCT b.id) AS n FROM books b, json_each(b.authors) j WHERE b.status = 'ready' AND ${visible} GROUP BY nm COLLATE NOCASE`,
+  ).bind(...args).all<{ nm: string | null; n: number }>();
+  const out = new Map<string, number>();
+  for (const r of results) if (r.nm) out.set(ci(r.nm), (out.get(ci(r.nm)) ?? 0) + r.n);
+  return out;
+}
 const match = "EXISTS (SELECT 1 FROM json_each(b.authors) j WHERE trim(j.value) = a.name COLLATE NOCASE)";
 
 const shape = (r: any) => ({
@@ -62,18 +72,19 @@ const shape = (r: any) => ({
 /** Everyone with a book the viewer can see. */
 authors.get("/", (c) => cachedJson(c, async () => {
   const acc = canSeeSql(c.get("user"), "b");
-  const { results } = await c.env.DB.prepare(
-    `${counts(acc.sql)}
-     SELECT a.id, a.name, a.photo_key, a.photo_v, (a.bio IS NOT NULL AND a.bio != '') AS has_bio, COALESCE(c.n, 0) AS books
-       FROM authors a LEFT JOIN counts c ON c.nm = a.name COLLATE NOCASE ORDER BY a.name COLLATE NOCASE`,
-  ).bind(...acc.args).all<any>();
-  return { authors: results.filter((r) => r.books > 0).map((r) => ({ id: r.id, name: r.name, books: r.books, hasPhoto: !!r.photo_key, photoV: Number(r.photo_v ?? 0), hasBio: !!r.has_bio })) };
+  const [n, { results }] = await Promise.all([
+    bookCounts(c.env.DB, acc.sql, acc.args),
+    c.env.DB.prepare(`SELECT a.id, a.name, a.photo_key, a.photo_v, (a.bio IS NOT NULL AND a.bio != '') AS has_bio FROM authors a ORDER BY a.name COLLATE NOCASE`).all<any>(),
+  ]);
+  return { authors: results.map((r) => ({ id: r.id, name: r.name, books: n.get(ci(r.name)) ?? 0, hasPhoto: !!r.photo_key, photoV: Number(r.photo_v ?? 0), hasBio: !!r.has_bio })).filter((r) => r.books > 0) };
 }, undefined, { shared: true }));
 
 authors.get("/duplicates/suggest", requireAdmin, async (c) => {
-  const { results } = await c.env.DB.prepare(
-    `${counts("1 = 1")} SELECT a.id, a.name, COALESCE(c.n, 0) AS books FROM authors a LEFT JOIN counts c ON c.nm = a.name COLLATE NOCASE`,
-  ).all<{ id: string; name: string; books: number }>();
+  const [n, { results: rows }] = await Promise.all([
+    bookCounts(c.env.DB, "1 = 1", []),
+    c.env.DB.prepare("SELECT a.id, a.name FROM authors a").all<{ id: string; name: string }>(),
+  ]);
+  const results = rows.map((r) => ({ ...r, books: n.get(ci(r.name)) ?? 0 }));
   const groups = new Map<string, { id: string; name: string; books: number }[]>();
   for (const r of results) { if (r.books === 0) continue; const k = sameKey(r.name); if (!k) continue; (groups.get(k) ?? groups.set(k, []).get(k)!).push(r); }
   return c.json({ groups: [...groups.values()].filter((g) => g.length > 1).map((g) => g.sort((x, y) => y.books - x.books || x.name.localeCompare(y.name))) });
