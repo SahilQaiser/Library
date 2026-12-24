@@ -13,8 +13,13 @@ export const isPremium = (u: AuthUser) => u.role === "admin" || u.premium;
  */
 export function canSeeSql(user: AuthUser, alias = "b"): { sql: string; args: unknown[] } {
   if (user.role === "admin") return { sql: "1 = 1", args: [] };
-  // a guest sees the one book they were given, whatever its visibility, and nothing else
-  if (user.guest) return { sql: `${alias}.id = ?`, args: [user.guest.bookId] };
+  // a guest sees the one book they were given, whatever its visibility, and nothing else...
+  // ...unless the link lets them browse: then also the published public books (seeing a book is not opening it; see auth/guest.ts)
+  if (user.guest) {
+    return user.guest.browse
+      ? { sql: `(${alias}.id = ? OR (${alias}.approved = 1 AND ${alias}.visibility = 'public'))`, args: [user.guest.bookId] }
+      : { sql: `${alias}.id = ?`, args: [user.guest.bookId] };
+  }
   return {
     // a book still waiting for an admin's approval is visible only to the person who uploaded it
     sql: `((${alias}.approved = 1 OR ${alias}.uploaded_by = ?) AND (${alias}.visibility = 'public'

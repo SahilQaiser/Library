@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, type Book, type BundleLink } from "../lib/api";
 import { forgetQueuedProgress } from "../lib/offline";
 import { useAuth } from "../lib/auth";
+import { stripHtml, languageName } from "../lib/bookText";
 import Cover from "../components/Cover";
 import ListPicker, { type ListInfo } from "../components/ListPicker";
 import ManageBook, { type ManageTab } from "../components/ManageBook";
@@ -22,18 +23,6 @@ import { item as menuItem } from "../components/NavIcon";
 import BookStrip from "../components/BookStrip";
 import { bundleHref } from "../components/BundleCard";
 
-// Descriptions often arrive as HTML: keep the paragraph and line breaks, drop everything else
-const stripHtml = (h: string) => {
-  const spaced = h.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|h[1-6]|blockquote)>/gi, "\n\n");
-  const text = new DOMParser().parseFromString(spaced, "text/html").body.textContent ?? "";
-  return text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-};
-/** "ur" or "ur-PK" as a name ("Urdu"); a value that already is a name, or a code we can't name, is shown as it is. */
-const languageName = (code: string | null) => {
-  if (!code) return null;
-  if (!/^[a-z]{2,3}([-_][a-z0-9]+)?$/i.test(code.trim())) return code;
-  try { return new Intl.DisplayNames(["en"], { type: "language" }).of(code.trim().replace("_", "-")) ?? code; } catch { return code; }
-};
 const WANT = "Want to Read";
 
 export default function BookDetail() {

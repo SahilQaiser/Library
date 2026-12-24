@@ -1569,6 +1569,75 @@ test("guest sharing: switch, links, a guest reads one book and nothing else, tra
   await db.prepare("DELETE FROM guest_links").run();
 });
 
+test("guest sharing: a link that allows browsing shows the public library but opens only the shared book", async () => {
+  const body = `zxbrowse-${Math.random()}`;
+  const id = (await (await send("admin", "POST", "/api/books", { sha256: sha(body), format: "epub", sizeBytes: body.length, title: "Zxbrowse Secret", authors: ["B. Rowse"], visibility: "private" })).json()).id;
+  await get("admin", `/api/books/${id}/file`, { method: "PUT", body });
+  await send("admin", "POST", `/api/books/${id}/commit`, { visibility: "private" });
+  await send("admin", "PUT", "/api/guest/admin", { enabled: true });
+  const mkLink = async (extra) => (await (await send("admin", "POST", "/api/guest/links", { bookId: id, ...extra })).json());
+  const open = async (token) => (await mf.dispatchFetch("http://localhost/api/guest/open", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) })).headers.get("set-cookie").split(";")[0];
+  const as = (cookie, path, init = {}) => mf.dispatchFetch(`http://localhost${path}`, { ...init, headers: { cookie, ...(init.headers ?? {}) } });
+
+  const plain = await mkLink({});
+  const browse = await mkLink({ browse: true });
+  assert.equal((await db.prepare("SELECT browse FROM guest_links WHERE id = ?").bind(plain.id).first()).browse, 0, "off unless asked for");
+  assert.equal((await db.prepare("SELECT browse FROM guest_links WHERE id = ?").bind(browse.id).first()).browse, 1);
+  assert.equal((await send("admin", "POST", "/api/guest/links", { bookId: id, browse: "yes" })).status, 201);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM guest_links WHERE book_id = ? AND browse = 1").bind(id).first()).n, 1, "only a real true turns it on");
+  const listed = (await (await get("admin", `/api/guest/links?bookId=${id}`)).json()).links;
+  assert.equal(listed.find((l) => l.id === browse.id).browse, true);
+
+  // a guest without browsing still sees nothing else
+  const g0 = await open(plain.token);
+  assert.equal((await (await as(g0, "/api/auth/me")).json()).user.guest.browse, false);
+  assert.equal((await as(g0, "/api/books")).status, 403);
+  assert.equal((await as(g0, `/api/books/${BOOKS.pub.id}`)).status, 403);
+  assert.equal((await as(g0, `/covers/${BOOKS.pub.id}`)).status, 403);
+
+  // a browsing guest: the public library and the shared book, nothing restricted
+  const g = await open(browse.token);
+  assert.equal((await (await as(g, "/api/auth/me")).json()).user.guest.browse, true);
+  const list = await as(g, "/api/books");
+  assert.equal(list.status, 200);
+  const ids = (await list.json()).books.map((b) => b.id);
+  assert.ok(ids.includes(BOOKS.pub.id) && ids.includes(id), "public books, and the shared book even though it is private");
+  for (const b of [BOOKS.prem, BOOKS.priv, BOOKS.draft]) assert.ok(!ids.includes(b.id), `${b.id} must stay hidden`);
+  await assertNoLeak(await as(g, "/api/books?q=Zxpremium"), BOOKS.prem, BOOKS.priv);
+  await assertNoLeak(await as(g, "/api/books/languages"), BOOKS.prem, BOOKS.priv);
+  await assertNoLeak(await as(g, "/api/categories"), BOOKS.prem, BOOKS.priv);
+  assert.equal((await as(g, `/api/books/${BOOKS.pub.id}`)).status, 200, "details of a public book");
+  assert.equal((await as(g, `/api/books/${id}`)).status, 200, "details of the shared book");
+  for (const b of [BOOKS.prem, BOOKS.priv, BOOKS.draft]) assert.equal((await as(g, `/api/books/${b.id}`)).status, 404, `details of ${b.id}`);
+  await db.prepare("UPDATE books SET cover_key = ? WHERE id IN (?,?)").bind(`covers/${BOOKS.pub.id}.webp`, BOOKS.pub.id, BOOKS.prem.id).run(); // earlier tests may have cleared the covers
+  await db.prepare("UPDATE books SET cover_key = ? WHERE id = ?").bind(`covers/${BOOKS.prem.id}.webp`, BOOKS.prem.id).run();
+  assert.equal((await as(g, `/covers/${BOOKS.pub.id}`)).status, 200, "a public cover");
+  assert.equal((await as(g, `/covers/${BOOKS.prem.id}`)).status, 404, "a premium cover stays hidden");
+  await db.prepare("UPDATE books SET cover_key = NULL WHERE id IN (?,?)").bind(BOOKS.pub.id, BOOKS.prem.id).run();
+
+  // seeing is not opening: only the shared book's file, whatever the route
+  // (refused twice over: the guest allowlist says 403, and the file route itself would say 404)
+  for (const init of [{}, { headers: { range: "bytes=0-1" } }]) {
+    const f = await as(g, `/files/${BOOKS.pub.id}`, init);
+    assert.ok([403, 404].includes(f.status), `a public book can't be opened (${f.status})`);
+    assert.notEqual(await f.text(), "hello", "none of its content");
+  }
+  assert.equal(await (await as(g, `/files/${id}`)).text(), body, "the shared book opens");
+  assert.equal((await as(g, `/api/progress/${BOOKS.pub.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ locator: "x", percent: 0.1 }) })).status, 403);
+
+  // still nothing about people or the member's own features
+  for (const p of ["/api/lists", "/api/authors", "/api/bundles", "/api/books/new", "/api/books/discover", "/api/stats", "/api/admin/users", `/api/books?uploader=${USERS.uploader.id}`, "/api/books?rating=4", "/api/books?recommended=1", "/api/search"]) {
+    const r = await as(g, p);
+    assert.ok([403, 404].includes(r.status), `${p} -> ${r.status}`);
+  }
+  assert.equal((await as(g, "/api/books", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status, 403);
+  assert.equal((await as(g, `/api/books/${BOOKS.pub.id}`, { method: "DELETE" })).status, 403);
+
+  await send("admin", "DELETE", `/api/books/${id}`);
+  await db.prepare("DELETE FROM guest_links").run();
+  await send("admin", "PUT", "/api/guest/admin", { enabled: false });
+});
+
 test("guest sharing: finished links can be removed, cleared together, and tidy themselves after 30 days", async () => {
   await send("admin", "PUT", "/api/guest/admin", { enabled: true });
   const body = `zxgc-${Math.random()}`;

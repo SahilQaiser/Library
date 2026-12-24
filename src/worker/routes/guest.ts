@@ -6,7 +6,8 @@ import { requireAdmin, requireReady } from "../auth/middleware";
 import { canSeeBook } from "../access";
 import { logActivity } from "../activity";
 
-// Guest sharing (experimental). A link lets one person read ONE book with no account. Opening it makes a throw-away guest
+// Guest sharing (experimental). A link lets one person read ONE book with no account (and, if the link says so, browse the
+// public library without being able to open any other book). Opening it makes a throw-away guest
 // (a hidden "user" whose session the access rules confine to that book, see auth/guest.ts). Everything is traceable and
 // removable: each guest session is listed with its device and place, and ending it deletes the guest and what it saved.
 export const guest = new Hono<AppEnv>();
@@ -89,7 +90,7 @@ async function mayManage(c: C, bookId: string): Promise<{ id: string; title: str
 
 async function linkRows(c: C, where: string, args: unknown[]) {
   const links = (await c.env.DB.prepare(
-    `SELECT g.id, g.book_id, b.title AS book_title, g.note, g.max_sessions, g.opens, g.last_opened_at, g.created_at, g.expires_at, g.revoked_at,
+    `SELECT g.id, g.book_id, b.title AS book_title, g.note, g.browse, g.max_sessions, g.opens, g.last_opened_at, g.created_at, g.expires_at, g.revoked_at,
             COALESCE(NULLIF(cu.name, ''), cu.email) AS created_by
        FROM guest_links g JOIN books b ON b.id = g.book_id LEFT JOIN users cu ON cu.id = g.created_by
       WHERE ${where} ORDER BY g.created_at DESC LIMIT 100`,
@@ -104,7 +105,7 @@ async function linkRows(c: C, where: string, args: unknown[]) {
   ).bind(...links.map((l) => l.id), now()).all<any>()).results;
   const t = now();
   return links.map((l) => ({
-    id: l.id, bookId: l.book_id, bookTitle: l.book_title, note: l.note, maxSessions: l.max_sessions, opens: l.opens, lastOpenedAt: l.last_opened_at,
+    id: l.id, bookId: l.book_id, bookTitle: l.book_title, note: l.note, browse: !!l.browse, maxSessions: l.max_sessions, opens: l.opens, lastOpenedAt: l.last_opened_at,
     createdAt: l.created_at, expiresAt: l.expires_at, createdBy: l.created_by,
     status: l.revoked_at ? "revoked" : l.expires_at <= t ? "expired" : "active",
     sessions: l.revoked_at || l.expires_at <= t ? [] : sess.filter((s) => s.link_id === l.id).map((s) => ({
@@ -117,7 +118,7 @@ async function linkRows(c: C, where: string, args: unknown[]) {
 /** Make a link for one book. The address is shown once: only a hash of it is kept. */
 guest.post("/links", async (c) => {
   if (!(await enabled(c.env.DB))) return c.json({ error: "Guest sharing is switched off." }, 403);
-  const b = await c.req.json<{ bookId?: string; note?: string; days?: number; maxSessions?: number }>().catch(() => ({}) as any);
+  const b = await c.req.json<{ bookId?: string; note?: string; days?: number; maxSessions?: number; browse?: boolean }>().catch(() => ({}) as any);
   const book = await mayManage(c, String(b.bookId ?? ""));
   if (!book) return c.json({ error: "Not found" }, 404);
   const full = await c.env.DB.prepare("SELECT approved FROM books WHERE id = ?").bind(book.id).first<{ approved: number }>();
@@ -127,9 +128,10 @@ guest.post("/links", async (c) => {
   const raw = crypto.getRandomValues(new Uint8Array(32));
   const token = btoa(String.fromCharCode(...raw)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const id = crypto.randomUUID(), t = now();
-  await c.env.DB.prepare("INSERT INTO guest_links (id, token_hash, book_id, created_by, note, max_sessions, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?)")
-    .bind(id, await sha256Hex(token), book.id, c.get("user").id, clip(b.note, 120) || null, devices, t, t + days * 86400).run();
-  void logActivity(c, "guest.link", { type: "book", id: book.id, label: book.title }, `made a guest link (${days} days, ${devices} devices)`);
+  const browse = b.browse === true ? 1 : 0; // only an explicit yes: the guest may also look around the public library (never open another book)
+  await c.env.DB.prepare("INSERT INTO guest_links (id, token_hash, book_id, created_by, note, browse, max_sessions, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?)")
+    .bind(id, await sha256Hex(token), book.id, c.get("user").id, clip(b.note, 120) || null, browse, devices, t, t + days * 86400).run();
+  void logActivity(c, "guest.link", { type: "book", id: book.id, label: book.title }, `made a guest link (${days} days, ${devices} devices${browse ? ", may browse the library" : ""})`);
   return c.json({ id, token, url: `${new URL(c.req.url).origin}/g/${token}`, expiresAt: t + days * 86400 }, 201);
 });
 
