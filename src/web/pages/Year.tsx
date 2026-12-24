@@ -12,6 +12,7 @@ interface BookRow { id: string; title: string; authors: string[]; hasCover: bool
 interface Data { year: number; years: number[]; prev: { seconds: number; pages: number; finished: number }; days: Day[]; books: (BookRow & { seconds: number; pages: number })[]; finished: (BookRow & { at: number })[] }
 
 const MIN_ACTIVE = 60; // seconds that make a day count towards a streak (same as useStats)
+const AI_STYLES: [string, string][] = [["cozy", "Cozy reading nook"], ["watercolor", "Watercolour"], ["retro", "Retro poster"], ["papercut", "Paper-cut"], ["night", "Night sky"], ["minimal", "Bold minimal"]];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const hours = (s: number) => (s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(s >= 36000 ? 0 : 1)} h`);
 
@@ -57,6 +58,7 @@ export default function Year() {
   const [picMsg, setPicMsg] = useState<{ ok: boolean; text: string }>({ ok: true, text: "" });
   const [ai, setAi] = useState<{ url: string; blob: Blob } | null>(null); // the AI poster, if one has been made (the plain picture stays underneath)
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiStyle, setAiStyle] = useState("cozy");
   const aiStatus = useQuery({ queryKey: ["year-picture-status"], queryFn: () => api<{ enabled: boolean; left: number; perDay: number }>("/api/stats/year-picture/status"), enabled: picOpen });
   useEffect(() => () => { if (ai) URL.revokeObjectURL(ai.url); }, [ai]);
   useEffect(() => { setAi(null); }, [year, picOpen]); // a poster belongs to the year it was made for
@@ -104,7 +106,7 @@ export default function Year() {
     try {
       const res = await fetch("/api/stats/year-picture", {
         method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin",
-        body: JSON.stringify({ year, finished: d.finished.length, minutes: Math.round(m.seconds / 60), pages: m.pages, streak: m.streak, busiest: m.busiest ? MONTHS.indexOf(m.busiest) : null, topBookId: showTop ? d.books[0]?.id ?? null : null }),
+        body: JSON.stringify({ year, finished: d.finished.length, minutes: Math.round(m.seconds / 60), pages: m.pages, streak: m.streak, busiest: m.busiest ? MONTHS.indexOf(m.busiest) : null, topBookId: showTop ? d.books[0]?.id ?? null : null, style: aiStyle }),
       });
       if (!res.ok) throw new ApiError(res.status, ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "Couldn’t make the AI picture. Please try again.");
       const blob = await res.blob();
@@ -244,6 +246,7 @@ export default function Year() {
               {aiStatus.data?.enabled && (
                 <div className="space-y-1 border-t border-line pt-3">
                   <div className="flex flex-wrap items-center gap-2">
+                    <select className="input !w-auto" aria-label="Style of the AI picture" value={aiStyle} disabled={aiBusy} onChange={(e) => setAiStyle(e.target.value)}>{AI_STYLES.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
                     <button className="btn-ghost" disabled={aiBusy || stale || aiStatus.data.left < 1} onClick={() => void makeAi()}>{aiBusy ? "Drawing… this can take a minute" : ai ? "Try another with AI" : "Make it with AI"}</button>
                     {ai && <button className="btn-ghost" disabled={aiBusy} onClick={() => setAi(null)}>Back to the simple picture</button>}
                   </div>
