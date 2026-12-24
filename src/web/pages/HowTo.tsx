@@ -3,8 +3,10 @@ import { HOWTOS } from "../lib/howto";
 import SnapQuoteDemo from "../components/SnapQuoteDemo";
 import TextQuoteDemo from "../components/TextQuoteDemo";
 import YearPictureDemo from "../components/YearPictureDemo";
+import GuestShareDemo from "../components/GuestShareDemo";
+import OfflineGuide from "../components/OfflineGuide";
 
-const GUIDES: Record<string, () => React.ReactElement> = { "snap-quote": SnapQuoteDemo, "text-quote": TextQuoteDemo, "year-picture": YearPictureDemo };
+const GUIDES: Record<string, () => React.ReactElement> = { "snap-quote": SnapQuoteDemo, "text-quote": TextQuoteDemo, "year-picture": YearPictureDemo, "guest-share": GuestShareDemo, "read-offline": OfflineGuide };
 
 /** The how-to guides: a list, and one page per guide. */
 export default function HowTo() {
