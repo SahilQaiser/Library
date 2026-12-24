@@ -23,6 +23,7 @@ import Popular from "./pages/Popular";
 import Year from "./pages/Year";
 import Approvals from "./pages/Approvals";
 import Requests from "./pages/Requests";
+import HowTo from "./pages/HowTo";
 import Offline from "./pages/Offline";
 import Settings from "./pages/Settings";
 import Sessions from "./pages/Sessions";
@@ -87,6 +88,8 @@ export default function App() {
             <Route path="/notes" element={<Notes />} />
             <Route path="/year" element={<Year />} />
             <Route path="/requests" element={<Requests />} />
+            <Route path="/help" element={<HowTo />} />
+            <Route path="/help/:id" element={<HowTo />} />
             <Route element={<Protected uploader />}>
               <Route path="/upload" element={<Upload />} />
             </Route>

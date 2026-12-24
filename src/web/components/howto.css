@@ -1,0 +1,62 @@
+.hd-root { --ink:#1f1b16; --paper:#faf7f0; --accent:#b45309; --sky:#0ea5e9; }
+.hd-phone { width:290px; height:560px; border-radius:34px; background:#111; padding:10px; box-shadow:0 18px 50px rgba(0,0,0,.28); position:relative; }
+  .hd-screen { width:100%; height:100%; border-radius:26px; overflow:hidden; position:relative; background:#e9e2d2; }
+  /* the reader */
+  .hd-bar { position:absolute; left:0; right:0; top:0; height:44px; background:#1c1c1ee6; color:#fff; display:flex; align-items:center; gap:6px; padding:0 10px; font-size:11px; z-index:3; }
+  .hd-bar .hd-t { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; opacity:.9; }
+  .hd-ic { width:28px; height:28px; border-radius:8px; display:grid; place-items:center; position:relative; }
+  .hd-ic svg { width:17px; height:17px; stroke:#fff; fill:none; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  .hd-ic.hot::after { content:""; position:absolute; inset:-4px; border-radius:11px; border:2px solid var(--sky); opacity:0; }
+  .hd-s1 .hd-ic.hot::after { animation:hd-ping 1s ease-out 2; opacity:1; }
+  @keyframes hd-ping { 0%{transform:scale(.7);opacity:1} 100%{transform:scale(1.5);opacity:0} }
+  .hd-page { position:absolute; left:18px; right:18px; top:62px; bottom:28px; background:#f4ecd8; border-radius:4px; box-shadow:0 2px 10px rgba(0,0,0,.2); padding:18px 16px; overflow:hidden; }
+  .hd-ln { height:7px; border-radius:4px; background:#3b3328; opacity:.78; margin:0 0 11px auto; }
+  .hd-ln.hl { opacity:.95; }
+  .hd-gap { height:18px; }
+  /* the crop screen */
+  .hd-crop { position:absolute; inset:0; background:#000e; opacity:0; pointer-events:none; transition:opacity .35s; z-index:4; }
+  .hd-s2 .hd-crop, .hd-s3 .hd-crop { opacity:1; }
+  .hd-crop .hd-top { height:40px; display:flex; align-items:center; justify-content:space-between; padding:0 10px; color:#fff; font-size:11px; }
+  .hd-crop .hd-top b { background:#ffffff26; padding:5px 10px; border-radius:7px; font-weight:500; }
+  .hd-crop .hd-top b.next { background:var(--sky); opacity:.4; transition:opacity .3s; }
+  .hd-s3 .hd-crop .hd-top b.next { opacity:1; }
+  .hd-crop .hd-pg { position:absolute; left:26px; right:26px; top:50px; bottom:40px; background:#f4ecd8; border-radius:3px; padding:16px 14px; }
+  .hd-box { position:absolute; border:2px solid var(--sky); box-shadow:0 0 0 999px rgba(0,0,0,.55); left:20%; top:34%; width:0; height:0; }
+  .hd-s2 .hd-box { animation:hd-draw 2.6s ease-in-out forwards; }
+  .hd-s3 .hd-box { width:62%; height:19%; }
+  @keyframes hd-draw { 0%{width:0;height:0} 100%{width:62%;height:19%} }
+  .hd-dot { position:absolute; width:12px; height:12px; border-radius:50%; background:var(--sky); border:2px solid #fff; opacity:0; }
+  .hd-s3 .hd-dot { opacity:1; }
+  .hd-finger { position:absolute; width:26px; height:26px; border-radius:50%; background:#fff8; border:2px solid #fff; left:18%; top:33%; opacity:0; z-index:6; }
+  .hd-s2 .hd-finger { opacity:1; animation:hd-drag 2.6s ease-in-out forwards; }
+  @keyframes hd-drag { 0%{left:18%;top:33%} 100%{left:80%;top:51%} }
+  .hd-hint { position:absolute; left:0; right:0; bottom:10px; text-align:center; color:#fff; font-size:10.5px; opacity:.8; }
+  /* the card sheet */
+  .hd-sheet { position:absolute; left:0; right:0; bottom:0; height:92%; background:#fff; border-radius:18px 18px 0 0; transform:translateY(100%); transition:transform .45s; z-index:5; padding:12px 14px; }
+  .hd-s4 .hd-sheet, .hd-s5 .hd-sheet, .hd-s6 .hd-sheet { transform:none; }
+  .hd-sheet h4 { margin:0 0 8px; font-size:12px; }
+  .hd-steps { display:flex; gap:3px; margin-bottom:8px; } .hd-steps i { flex:1; height:3px; border-radius:2px; background:#ddd; } .hd-steps i.on { background:var(--accent); }
+  .hd-card { width:150px; height:187px; margin:0 auto; border-radius:7px; background:var(--paper); box-shadow:0 3px 12px rgba(0,0,0,.2); position:relative; overflow:hidden; transition:background .4s; }
+  .hd-card .hd-panel { position:absolute; left:11px; right:11px; top:46px; height:62px; border-radius:7px; background:var(--paper); box-shadow:0 4px 10px rgba(0,0,0,.25); padding:8px 8px; transition:background .4s; border:1px solid #0001; }
+  .hd-card .hd-panel .hd-ln { margin-bottom:6px; height:4px; transition:background .4s; }
+  .hd-card .hd-foot { position:absolute; left:11px; bottom:14px; }
+  .hd-card .hd-foot .hd-b { height:3px; width:22px; background:var(--accent); margin-bottom:5px; }
+  .hd-card .hd-foot .hd-a { height:6px; width:70px; background:#1f1b16; border-radius:3px; margin-bottom:4px; }
+  .hd-card .hd-foot .hd-c { height:4px; width:48px; background:#8a8078; border-radius:3px; }
+  .hd-s5 .hd-panel, .hd-s6 .hd-panel { background:#050505; } .hd-s5 .hd-panel .hd-ln, .hd-s6 .hd-panel .hd-ln { background:#e8e4da !important; opacity:.9 !important; }
+  .hd-tog { margin:12px auto 0; display:flex; align-items:center; gap:7px; width:max-content; border:1.5px solid #ccc; border-radius:999px; padding:6px 12px; font-size:11px; transition:all .3s; }
+  .hd-s5 .hd-tog, .hd-s6 .hd-tog { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .hd-btns { position:absolute; left:14px; right:14px; bottom:14px; display:flex; gap:7px; }
+  .hd-btns span { flex:1; text-align:center; padding:9px 0; border-radius:9px; font-size:11px; border:1.5px solid #ccc; }
+  .hd-btns span:first-child { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .hd-s6 .hd-btns span:first-child { animation:hd-tap 1.2s ease-in-out 2; }
+  @keyframes hd-tap { 50% { transform:scale(.93); } }
+  .hd-toast { position:absolute; left:50%; transform:translateX(-50%); bottom:62px; background:#222; color:#fff; font-size:11px; padding:7px 12px; border-radius:999px; opacity:0; transition:opacity .3s; white-space:nowrap; }
+  .hd-s6 .hd-toast { opacity:1; }
+  /* caption */
+  .hd-cap { min-height:76px; max-width:330px; text-align:center; }
+  .hd-cap b { display:block; font-size:1.02rem; margin-bottom:3px; }
+  .hd-cap span { color:#5c544a; font-size:.93rem; line-height:1.4; }
+  .hd-dots { display:flex; gap:8px; } .hd-dots button { width:11px; height:11px; border-radius:50%; border:0; background:#cfc6b4; padding:0; cursor:pointer; } .hd-dots button[aria-current=true] { background:var(--accent); transform:scale(1.25); }
+  .hd-ctl { display:flex; gap:10px; } .hd-ctl button { font:inherit; font-size:.9rem; border:1.5px solid #cfc6b4; background:#fff; padding:7px 14px; border-radius:999px; cursor:pointer; }
+  @media (prefers-reduced-motion: reduce) { * { animation-duration:.01s !important; transition-duration:.01s !important; } }

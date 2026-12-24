@@ -23,6 +23,7 @@ export default function AccountItems({ close = () => {} }: { close?: () => void 
   const now = THEMES.find((t) => t.id === theme) ?? THEMES[0]!;
   return (
     <>
+      <Link to="/help" className={item} onClick={() => close()}><Ic d="M12 17v.01M9.5 9a2.5 2.5 0 115 0c0 1.7-2.5 2-2.5 4M12 22a10 10 0 100-20 10 10 0 000 20z" />How-to guides</Link>
       {user && lockEnabled(user.id) && <button className={item} onClick={() => { close(); lockNow(); }}><Ic d="M5 11h14v10H5zM8 11V7a4 4 0 018 0v4" />Lock now</button>}
       <button className={item} onClick={async () => { close(); const n = await askPrompt(`Name your library (up to ${MAX_LIBRARY_NAME} characters). It shows next to the logo, only for you. Leave empty to go back to “Library”.`, libraryName); if (n !== null) setLibraryName(n); }}><Ic d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />{libraryName ? "Rename your library" : "Name your library"}</button>
       <div className="flex items-center justify-between gap-3 px-5 py-2.5 text-base sm:px-4 sm:py-2 sm:text-sm">
