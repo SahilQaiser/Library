@@ -52,7 +52,7 @@ export default function Year() {
   const [hover, setHover] = useState<number | null>(null);
   const [allBooks, setAllBooks] = useState(false);
   const libraryName = useLibraryName();
-  const [picOpen, setPicOpen] = useState(false);
+  const picOpen = true; // the picture is part of the page, not behind a button
   const [showTop, setShowTop] = useState(true);
   const [pic, setPic] = useState<{ url: string; blob: Blob } | null>(null);
   const [picMsg, setPicMsg] = useState<{ ok: boolean; text: string }>({ ok: true, text: "" });
@@ -171,6 +171,32 @@ export default function Year() {
       )}
       {d && !empty && (
         <div className={`space-y-6 ${stale ? "opacity-50" : ""}`} aria-busy={stale}>
+          <section className="card space-y-3 p-4" aria-label="Your year as a picture">
+            <h2 className="font-serif text-lg font-bold">{year === now ? `Your ${year} so far` : `Your ${year}`}</h2>
+            <div className="mx-auto w-full max-w-xs">
+              {cur ? <img src={cur.url} alt={`Your ${year} in reading: ${d.finished.length} book${d.finished.length === 1 ? "" : "s"} finished, ${hours(m.seconds)} read.`} className="w-full rounded-md border border-line" />
+                : <div className="aspect-[1080/1350] w-full animate-pulse rounded-md bg-sunken" aria-hidden />}
+            </div>
+            {ai && saved && madeAt && <p className="text-center text-xs text-muted">Last generated {new Date(madeAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>}
+            {d.books[0] && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[var(--c-accent)]" checked={showTop} onChange={(e) => setShowTop(e.target.checked)} />Show my most-read book on it</label>}
+            <div className="flex flex-wrap gap-2">
+              {canShare && <button className="btn" disabled={!cur} onClick={() => void share()}>Share</button>}
+              <button className={canShare ? "btn-ghost" : "btn"} disabled={!cur} onClick={download}>Save picture</button>
+            </div>
+            {aiStatus.data?.enabled && (
+              <div className="space-y-1 border-t border-line pt-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <select className="input !w-auto" aria-label="Style of the AI picture" value={aiStyle} disabled={aiBusy} onChange={(e) => setAiStyle(e.target.value)}>{AI_STYLES.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
+                  <button className="btn-ghost" disabled={aiBusy || stale || aiStatus.data.left < 1} onClick={() => void makeAi()}>{aiBusy ? "Drawing… this can take a minute" : ai ? "Try another with AI" : "Make it with AI"}</button>
+                  {ai && <button className="btn-ghost" disabled={aiBusy} onClick={() => setAi(null)}>Show the simple picture</button>}
+                  {saved && <button className="btn-ghost" disabled={aiBusy} onClick={() => void removeSaved()}>Remove saved picture</button>}
+                </div>
+                <p className="text-xs text-muted">{aiStatus.data.left < 1 ? `You’ve used today’s ${aiStatus.data.perDay} AI pictures, or the library’s AI limit for today is used up. The simple picture still works.` : `Drawn by Google’s Gemini from your year’s numbers${showTop && d.books[0] ? " and the name of your most-read book" : ""}. ${aiStatus.data.left} ${aiStatus.data.left === 1 ? "try" : "tries"} left today.`}</p>
+              </div>
+            )}
+            <p role="status" className={picMsg.text && picMsg.ok ? "text-sm text-muted" : "sr-only"}>{picMsg.ok ? picMsg.text : ""}</p>
+            {!picMsg.ok && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{picMsg.text}</p>}
+          </section>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {tile("Books finished", String(d.finished.length), vs(d.finished.length, d.prev.finished, String))}
             {tile("Time read", hours(m.seconds), [`${m.activeDays} reading day${m.activeDays === 1 ? "" : "s"}`, vs(m.seconds, d.prev.seconds, hours)].filter(Boolean).join(" · "))}
@@ -239,39 +265,6 @@ export default function Year() {
                   </li>
                 ))}
               </ul>
-            </section>
-          )}
-          {!picOpen ? (
-            <button className="btn" disabled={stale} onClick={() => { setPicOpen(true); setPicMsg({ ok: true, text: "" }); }}>Make a picture to share</button>
-          ) : (
-            <section className="card space-y-3 p-4" aria-label="Your year as a picture">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="font-serif text-lg font-bold">Your picture</h2>
-                <button className="btn-ghost !py-1.5" onClick={() => { setPicOpen(false); setPic(null); }}>Close</button>
-              </div>
-              <div className="mx-auto w-full max-w-xs">
-                {cur ? <img src={cur.url} alt={`Your ${year} in reading: ${d.finished.length} book${d.finished.length === 1 ? "" : "s"} finished, ${hours(m.seconds)} read.`} className="w-full rounded-md border border-line" />
-                  : <div className="aspect-[1080/1350] w-full animate-pulse rounded-md bg-sunken" aria-hidden />}
-              </div>
-              {ai && saved && madeAt && <p className="text-center text-xs text-muted">Last generated {new Date(madeAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>}
-              {d.books[0] && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[var(--c-accent)]" checked={showTop} onChange={(e) => setShowTop(e.target.checked)} />Show my most-read book on it</label>}
-              <div className="flex flex-wrap gap-2">
-                {canShare && <button className="btn" disabled={!cur} onClick={() => void share()}>Share</button>}
-                <button className={canShare ? "btn-ghost" : "btn"} disabled={!cur} onClick={download}>Save picture</button>
-              </div>
-              {aiStatus.data?.enabled && (
-                <div className="space-y-1 border-t border-line pt-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select className="input !w-auto" aria-label="Style of the AI picture" value={aiStyle} disabled={aiBusy} onChange={(e) => setAiStyle(e.target.value)}>{AI_STYLES.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
-                    <button className="btn-ghost" disabled={aiBusy || stale || aiStatus.data.left < 1} onClick={() => void makeAi()}>{aiBusy ? "Drawing… this can take a minute" : ai ? "Try another with AI" : "Make it with AI"}</button>
-                    {ai && <button className="btn-ghost" disabled={aiBusy} onClick={() => setAi(null)}>Show the simple picture</button>}
-                    {saved && <button className="btn-ghost" disabled={aiBusy} onClick={() => void removeSaved()}>Remove saved picture</button>}
-                  </div>
-                  <p className="text-xs text-muted">{aiStatus.data.left < 1 ? `You’ve used today’s ${aiStatus.data.perDay} AI pictures, or the library’s AI limit for today is used up. The simple picture still works.` : `Drawn by Google’s Gemini from your year’s numbers${showTop && d.books[0] ? " and the name of your most-read book" : ""}. ${aiStatus.data.left} ${aiStatus.data.left === 1 ? "try" : "tries"} left today.`}</p>
-                </div>
-              )}
-              <p role="status" className={picMsg.text && picMsg.ok ? "text-sm text-muted" : "sr-only"}>{picMsg.ok ? picMsg.text : ""}</p>
-              {!picMsg.ok && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{picMsg.text}</p>}
             </section>
           )}
         </div>
