@@ -83,7 +83,7 @@ npm run deploy                              # type-check, build, generate the se
 npm run create-admin -- --email you@example.com --remote
 ```
 
-Then open the `*.workers.dev` URL and sign in. Add users under **Admin → Manage users** (they get a temporary password and must change it at first login).
+Then open https://books.ofshahjee.qzz.io (the `*.workers.dev` URL redirects there) and sign in. Add users under **Admin → Manage users** (they get a temporary password and must change it at first login).
 
 **Updating:** run `npm run db:migrate:remote` first if the new version added a file under `migrations/`, then `npm run deploy`. Open the site twice after a deploy so the new version of the app takes over from the cached one.
 
