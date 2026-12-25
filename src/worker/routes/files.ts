@@ -5,7 +5,9 @@ import { canSeeSql } from "../access";
 import { edgeFile } from "../cache";
 
 export const files = new Hono<AppEnv>();
-files.use("*", requireReady);
+// only these two paths: the router is mounted at "/", and the app shell and page files must stay open to signed-out visitors
+files.use("/files/*", requireReady);
+files.use("/covers/*", requireReady);
 
 /** Streams a book from R2 with Range + ETag support (so large PDFs and seeking work). */
 files.get("/files/:id", async (c) => {
