@@ -8,6 +8,8 @@ interface Themes { themes: { id: string; label: string; blurb: string }[]; sizes
 interface Result { html: string; size: string; theme: string }
 
 const ACCEPT = ".txt,.md,.markdown,.pdf,.png,.jpg,.jpeg,.webp,.heic,.heif,text/plain,application/pdf,image/*";
+const PROMPT_KEY = "toolkit.pdf.prompt"; // the last extra instructions, kept on this device
+const savedPrompt = () => { try { return localStorage.getItem(PROMPT_KEY) ?? ""; } catch { return ""; } };
 const mb = (n: number) => (n / 1048576).toFixed(1);
 
 /** Admin toolkit: a file + a theme in, a finished book out. Gemini lays the book out; the browser saves it as a PDF. */
@@ -20,7 +22,8 @@ export default function PdfMaker() {
   const [style, setStyle] = useState("");
   const [size, setSize] = useState("A4");
   const [keep, setKeep] = useState(true);
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(savedPrompt);
+  const changePrompt = (v: string) => { setPrompt(v); try { if (v) localStorage.setItem(PROMPT_KEY, v); else localStorage.removeItem(PROMPT_KEY); } catch { /* storage blocked: it just isn't remembered */ } };
   const frame = useRef<HTMLIFrameElement>(null);
 
   const run = useMutation({
@@ -90,8 +93,8 @@ export default function PdfMaker() {
         </div>
 
         <div>
-          <label htmlFor="pm-prompt" className="mb-1 block text-sm font-medium">Extra instructions (optional)</label>
-          <textarea id="pm-prompt" className="input min-h-24" maxLength={2000} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="e.g. put each poem on its own page; add a dedication page; use a larger font" />
+          <label htmlFor="pm-prompt" className="mb-1 block text-sm font-medium">Extra instructions (optional, remembered on this device)</label>
+          <textarea id="pm-prompt" className="input min-h-24" maxLength={2000} value={prompt} onChange={(e) => changePrompt(e.target.value)} placeholder="e.g. put each poem on its own page; add a dedication page; use a larger font" />
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
