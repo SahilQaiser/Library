@@ -1,6 +1,6 @@
 # Project memories (for future agents)
 
-Self-hosted ebook library ("Library"). Cloudflare Workers + D1 + R2. Live at https://library.lakutmakut1.workers.dev. GitHub: SahilQaiser/Library. See README.md for the feature list.
+Self-hosted ebook library ("Library"). Cloudflare Workers + D1 + R2. Live at https://books.ofshahjee.qzz.io (the old library.lakutmakut1.workers.dev redirects there). GitHub: SahilQaiser/Library. See README.md for the feature list.
 
 ## Stack
 - Worker: Hono 5 (`src/worker/`, routes in `src/worker/routes/`), D1 with numbered migrations (`migrations/0001`–`0023`), R2 bucket `library-books`.
