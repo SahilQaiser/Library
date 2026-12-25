@@ -149,7 +149,7 @@ stats.get("/year-picture/status", async (c) => {
 
 /**
  * Draws the year as a poster with Gemini. The browser sends only numbers (and the id of a book to name), never text of its own,
- * so this can't be used to ask for any other picture. Nothing is saved: the picture goes back to the page to keep or discard.
+ * so this can't be used to ask for any other picture. The poster is kept (one per person per year, a new one replaces it) so it can be opened or shared later.
  */
 stats.post("/year-picture", (c) => limited(c, "year", async () => {
   const user = c.get("user");
@@ -182,8 +182,36 @@ stats.post("/year-picture", (c) => limited(c, "year", async () => {
     `Typography: set this text like a professional designer, with elegant lettering that suits the style. The year is the largest element. The big numbers are bold and highlighted, their labels smaller and quieter. Every line stays inside the picture on a calm area with strong contrast so it is easy to read. Each line is spelled exactly as written: ${lines.map((l) => `"${l}"`).join(", ")}.`,
     `Do not add any other words, numbers, logos, watermarks, borders or mock-ups. The result is the flat finished poster only.`,
   ].join(" ");
-  return geminiImage(c, prompt, "4:5", "Gemini didn’t return a picture (it may have declined this one). Try again.");
+  const res = await geminiImage(c, prompt, "4:5", "Gemini didn’t return a picture (it may have declined this one). Try again.");
+  if (!res.ok) return res;
+  const bytes = await res.clone().arrayBuffer();
+  const mime = res.headers.get("content-type") === "image/jpeg" ? "image/jpeg" : "image/png";
+  const key = `year-pics/${user.id}-${year}-${crypto.randomUUID().slice(0, 8)}`;
+  const old = await c.env.DB.prepare("SELECT key FROM year_pictures WHERE user_id = ? AND year = ?").bind(user.id, year).first<{ key: string }>();
+  await c.env.BUCKET.put(key, bytes, { httpMetadata: { contentType: mime } });
+  await c.env.DB.prepare("INSERT INTO year_pictures (user_id, year, key, mime, created_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id, year) DO UPDATE SET key = excluded.key, mime = excluded.mime, created_at = excluded.created_at")
+    .bind(user.id, year, key, mime, Math.floor(Date.now() / 1000)).run();
+  if (old) c.executionCtx.waitUntil(c.env.BUCKET.delete(old.key).catch(() => {}));
+  return res;
 }, { id: c.get("user").id, perDay: YEAR_PIC_PER_PERSON }));
+
+/** My saved poster for a year (404 if I haven't made one). Only ever my own. */
+stats.get("/year-picture/:year{[0-9]{4}}", async (c) => {
+  const r = await c.env.DB.prepare("SELECT key, mime FROM year_pictures WHERE user_id = ? AND year = ?").bind(c.get("user").id, Number(c.req.param("year"))).first<{ key: string; mime: string }>();
+  const obj = r ? await c.env.BUCKET.get(r.key) : null;
+  if (!r || !obj) return c.body(null, 404);
+  return new Response(obj.body, { headers: { "content-type": r.mime, "cache-control": "private, no-cache", "x-content-type-options": "nosniff" } });
+});
+
+stats.delete("/year-picture/:year{[0-9]{4}}", async (c) => {
+  const user = c.get("user"), year = Number(c.req.param("year"));
+  const r = await c.env.DB.prepare("SELECT key FROM year_pictures WHERE user_id = ? AND year = ?").bind(user.id, year).first<{ key: string }>();
+  if (r) {
+    await c.env.DB.prepare("DELETE FROM year_pictures WHERE user_id = ? AND year = ?").bind(user.id, year).run();
+    c.executionCtx.waitUntil(c.env.BUCKET.delete(r.key).catch(() => {}));
+  }
+  return c.json({ ok: true });
+});
 
 /** My reading goal for a year: books to finish, and/or minutes to read a day. */
 stats.get("/goal", async (c) => {

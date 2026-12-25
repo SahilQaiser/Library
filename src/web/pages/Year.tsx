@@ -62,6 +62,20 @@ export default function Year() {
   const aiStatus = useQuery({ queryKey: ["year-picture-status"], queryFn: () => api<{ enabled: boolean; left: number; perDay: number }>("/api/stats/year-picture/status"), enabled: picOpen });
   useEffect(() => () => { if (ai) URL.revokeObjectURL(ai.url); }, [ai]);
   useEffect(() => { setAi(null); }, [year, picOpen]); // a poster belongs to the year it was made for
+  const [saved, setSaved] = useState(false); // the poster on show is the one kept on the server
+  useEffect(() => { // open the poster made earlier for this year, if there is one
+    setSaved(false);
+    if (!picOpen) return;
+    let gone = false;
+    fetch(`/api/stats/year-picture/${year}`, { credentials: "same-origin" })
+      .then(async (r) => { if (!r.ok || gone) return; const blob = await r.blob(); if (!gone) { setAi({ blob, url: URL.createObjectURL(blob) }); setSaved(true); } })
+      .catch(() => {});
+    return () => { gone = true; };
+  }, [year, picOpen]);
+  const removeSaved = async () => {
+    try { await api(`/api/stats/year-picture/${year}`, { method: "DELETE" }); setAi(null); setSaved(false); setPicMsg({ ok: true, text: "Removed the saved picture." }); }
+    catch { setPicMsg({ ok: false, text: "Couldn’t remove it. Please try again." }); }
+  };
   const m = useMemo(() => {
     const days = q.data?.days ?? [];
     const sum = (f: (d: Day) => number) => days.reduce((a, d) => a + f(d), 0);
@@ -110,8 +124,8 @@ export default function Year() {
       });
       if (!res.ok) throw new ApiError(res.status, ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "Couldn’t make the AI picture. Please try again.");
       const blob = await res.blob();
-      setAi({ blob, url: URL.createObjectURL(blob) });
-      setPicMsg({ ok: true, text: "Made with AI. Check the words before you share: it can slip on spelling or numbers." });
+      setAi({ blob, url: URL.createObjectURL(blob) }); setSaved(true);
+      setPicMsg({ ok: true, text: "Made with AI and saved here, so you can come back to it. Check the words before you share: it can slip on spelling or numbers." });
     } catch (e) { setPicMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn’t make the AI picture. Please try again." }); }
     finally { setAiBusy(false); void aiStatus.refetch(); }
   };
@@ -248,7 +262,8 @@ export default function Year() {
                   <div className="flex flex-wrap items-center gap-2">
                     <select className="input !w-auto" aria-label="Style of the AI picture" value={aiStyle} disabled={aiBusy} onChange={(e) => setAiStyle(e.target.value)}>{AI_STYLES.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
                     <button className="btn-ghost" disabled={aiBusy || stale || aiStatus.data.left < 1} onClick={() => void makeAi()}>{aiBusy ? "Drawing… this can take a minute" : ai ? "Try another with AI" : "Make it with AI"}</button>
-                    {ai && <button className="btn-ghost" disabled={aiBusy} onClick={() => setAi(null)}>Back to the simple picture</button>}
+                    {ai && <button className="btn-ghost" disabled={aiBusy} onClick={() => setAi(null)}>Show the simple picture</button>}
+                    {saved && <button className="btn-ghost" disabled={aiBusy} onClick={() => void removeSaved()}>Remove saved picture</button>}
                   </div>
                   <p className="text-xs text-muted">{aiStatus.data.left < 1 ? `You’ve used today’s ${aiStatus.data.perDay} AI pictures, or the library’s AI limit for today is used up. The simple picture still works.` : `Drawn by Google’s Gemini from your year’s numbers${showTop && d.books[0] ? " and the name of your most-read book" : ""}. ${aiStatus.data.left} ${aiStatus.data.left === 1 ? "try" : "tries"} left today.`}</p>
                 </div>
