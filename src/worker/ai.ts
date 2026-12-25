@@ -58,6 +58,13 @@ export async function limited(c: Context<AppEnv>, kind: Kind, run: (c: Context<A
   return res;
 }
 
+/** How many year pictures each member may make a day (an admin sets it in Settings). */
+export const YEAR_PERSON = { key: "ai.person.year", def: 3 };
+export async function yearPerPerson(db: D1Database) {
+  const r = await db.prepare("SELECT value FROM app_flags WHERE key = ?").bind(YEAR_PERSON.key).first<{ value: string }>();
+  return num(r?.value, YEAR_PERSON.def);
+}
+
 /** How many of this person's tries are left today. */
 export async function personLeft(db: D1Database, kind: Kind, userId: string, perDay: number) {
   const row = await db.prepare("SELECT value FROM app_flags WHERE key = ?").bind(`ai.user.${kind}.${userId}.${day()}`).first<{ value: string }>();

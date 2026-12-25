@@ -3,7 +3,7 @@ import type { AppEnv } from "../env";
 import { requireAdmin, requireReady } from "../auth/middleware";
 import { now } from "../auth/session";
 import { logActivity } from "../activity";
-import { clip, geminiImage, KINDS_CAP, limited, usage } from "../ai";
+import { clip, geminiImage, KINDS_CAP, limited, usage, yearPerPerson, YEAR_PERSON } from "../ai";
 
 // Admin-only: draw a book cover with Google Gemini. The key stays here (wrangler secret GEMINI_API_KEY); the browser
 // gets the picture back to preview, and only a cover the admin chooses is saved, through the normal cover upload.
@@ -12,11 +12,17 @@ aicover.use("*", requireReady, requireAdmin);
 
 aicover.get("/status", async (c) => {
   const [cover, describe, year] = await Promise.all([usage(c.env.DB, "cover"), usage(c.env.DB, "describe"), usage(c.env.DB, "year")]);
-  return c.json({ enabled: !!c.env.GEMINI_API_KEY, cover, describe, year });
+  return c.json({ enabled: !!c.env.GEMINI_API_KEY, cover, describe, year, yearPerPerson: await yearPerPerson(c.env.DB) });
 });
 
 aicover.put("/limits", async (c) => {
-  const b = await c.req.json<{ cover?: number; describe?: number; year?: number }>().catch(() => ({}) as any);
+  const b = await c.req.json<{ cover?: number; describe?: number; year?: number; yearPerPerson?: number }>().catch(() => ({}) as any);
+  const pp = b.yearPerPerson;
+  if (pp !== undefined) {
+    if (!Number.isInteger(pp) || pp < 0 || pp > 100) return c.json({ error: "Enter a whole number from 0 to 100 for each member's daily limit." }, 400);
+    await c.env.DB.prepare("INSERT INTO app_flags (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+      .bind(YEAR_PERSON.key, String(pp), now()).run();
+  }
   for (const kind of ["cover", "describe", "year"] as const) {
     const v = b[kind];
     if (v === undefined) continue;
@@ -24,7 +30,7 @@ aicover.put("/limits", async (c) => {
     await c.env.DB.prepare("INSERT INTO app_flags (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
       .bind(KINDS_CAP[kind].key, String(v), now()).run();
   }
-  void logActivity(c, "ai.limits", { type: "setting", id: "ai.limits", label: "AI daily limits" }, `covers ${b.cover ?? "unchanged"}, descriptions ${b.describe ?? "unchanged"}, year pictures ${b.year ?? "unchanged"}`);
+  void logActivity(c, "ai.limits", { type: "setting", id: "ai.limits", label: "AI daily limits" }, `covers ${b.cover ?? "unchanged"}, descriptions ${b.describe ?? "unchanged"}, year pictures ${b.year ?? "unchanged"}, per member ${pp ?? "unchanged"}`);
   return c.json({ ok: true });
 });
 

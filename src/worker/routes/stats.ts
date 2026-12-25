@@ -3,7 +3,7 @@ import type { AppEnv } from "../env";
 import { requireReady } from "../auth/middleware";
 import { canSeeBook, canSeeSql } from "../access";
 import { volumeSlots } from "../../web/lib/volumes";
-import { geminiImage, limited, personLeft, usage } from "../ai";
+import { geminiImage, limited, personLeft, usage, yearPerPerson } from "../ai";
 
 // Reading stats: how long you actively read, per day and per book. Only ever your own numbers.
 export const stats = new Hono<AppEnv>();
@@ -130,7 +130,6 @@ stats.get("/year", async (c) => {
 });
 
 // ---- the year as an AI poster (any member; a shared daily cap an admin sets, and a small daily limit per person) ----
-const YEAR_PIC_PER_PERSON = 3;
 // The looks a member can pick from (the page sends one of these names, never text of its own)
 const YEAR_STYLES: Record<string, string> = {
   cozy: "a warm, cozy reading nook at golden hour: a deep armchair, stacked books, a steaming cup, a lamp, a window onto a dusky sky. Painterly, rich textures, amber and deep teal palette.",
@@ -143,15 +142,16 @@ const YEAR_STYLES: Record<string, string> = {
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 stats.get("/year-picture/status", async (c) => {
-  const [all, left] = await Promise.all([usage(c.env.DB, "year"), personLeft(c.env.DB, "year", c.get("user").id, YEAR_PIC_PER_PERSON)]);
-  return c.json({ enabled: !!c.env.GEMINI_API_KEY && all.cap > 0, left: all.used >= all.cap ? 0 : left, perDay: YEAR_PIC_PER_PERSON });
+  const perDay = await yearPerPerson(c.env.DB);
+  const [all, left] = await Promise.all([usage(c.env.DB, "year"), personLeft(c.env.DB, "year", c.get("user").id, perDay)]);
+  return c.json({ enabled: !!c.env.GEMINI_API_KEY && all.cap > 0, left: all.used >= all.cap ? 0 : left, perDay });
 });
 
 /**
  * Draws the year as a poster with Gemini. The browser sends only numbers (and the id of a book to name), never text of its own,
  * so this can't be used to ask for any other picture. The poster is kept (one per person per year, a new one replaces it) so it can be opened or shared later.
  */
-stats.post("/year-picture", (c) => limited(c, "year", async () => {
+stats.post("/year-picture", async (c) => limited(c, "year", async () => {
   const user = c.get("user");
   const b = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
   const int = (v: unknown, max: number) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.min(Math.floor(Number(v)), max) : null);
@@ -193,7 +193,7 @@ stats.post("/year-picture", (c) => limited(c, "year", async () => {
     .bind(user.id, year, key, mime, Math.floor(Date.now() / 1000)).run();
   if (old) c.executionCtx.waitUntil(c.env.BUCKET.delete(old.key).catch(() => {}));
   return res;
-}, { id: c.get("user").id, perDay: YEAR_PIC_PER_PERSON }));
+}, { id: c.get("user").id, perDay: await yearPerPerson(c.env.DB) }));
 
 /** My saved poster for a year (404 if I haven't made one). Only ever my own. */
 stats.get("/year-picture/:year{[0-9]{4}}", async (c) => {
