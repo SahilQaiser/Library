@@ -197,10 +197,10 @@ stats.post("/year-picture", (c) => limited(c, "year", async () => {
 
 /** My saved poster for a year (404 if I haven't made one). Only ever my own. */
 stats.get("/year-picture/:year{[0-9]{4}}", async (c) => {
-  const r = await c.env.DB.prepare("SELECT key, mime FROM year_pictures WHERE user_id = ? AND year = ?").bind(c.get("user").id, Number(c.req.param("year"))).first<{ key: string; mime: string }>();
+  const r = await c.env.DB.prepare("SELECT key, mime, created_at FROM year_pictures WHERE user_id = ? AND year = ?").bind(c.get("user").id, Number(c.req.param("year"))).first<{ key: string; mime: string; created_at: number }>();
   const obj = r ? await c.env.BUCKET.get(r.key) : null;
   if (!r || !obj) return c.body(null, 404);
-  return new Response(obj.body, { headers: { "content-type": r.mime, "cache-control": "private, no-cache", "x-content-type-options": "nosniff" } });
+  return new Response(obj.body, { headers: { "content-type": r.mime, "cache-control": "private, no-cache", "x-content-type-options": "nosniff", "x-made-at": String(r.created_at) } });
 });
 
 stats.delete("/year-picture/:year{[0-9]{4}}", async (c) => {

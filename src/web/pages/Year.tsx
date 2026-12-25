@@ -62,13 +62,14 @@ export default function Year() {
   const aiStatus = useQuery({ queryKey: ["year-picture-status"], queryFn: () => api<{ enabled: boolean; left: number; perDay: number }>("/api/stats/year-picture/status"), enabled: picOpen });
   useEffect(() => () => { if (ai) URL.revokeObjectURL(ai.url); }, [ai]);
   useEffect(() => { setAi(null); }, [year, picOpen]); // a poster belongs to the year it was made for
+  const [madeAt, setMadeAt] = useState<number | null>(null); // when the saved poster was made (ms)
   const [saved, setSaved] = useState(false); // the poster on show is the one kept on the server
   useEffect(() => { // open the poster made earlier for this year, if there is one
     setSaved(false);
     if (!picOpen) return;
     let gone = false;
     fetch(`/api/stats/year-picture/${year}`, { credentials: "same-origin" })
-      .then(async (r) => { if (!r.ok || gone) return; const blob = await r.blob(); if (!gone) { setAi({ blob, url: URL.createObjectURL(blob) }); setSaved(true); } })
+      .then(async (r) => { if (!r.ok || gone) return; const blob = await r.blob(); if (!gone) { setAi({ blob, url: URL.createObjectURL(blob) }); setSaved(true); setMadeAt(Number(r.headers.get("x-made-at")) * 1000 || null); } })
       .catch(() => {});
     return () => { gone = true; };
   }, [year, picOpen]);
@@ -124,7 +125,7 @@ export default function Year() {
       });
       if (!res.ok) throw new ApiError(res.status, ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "Couldn’t make the AI picture. Please try again.");
       const blob = await res.blob();
-      setAi({ blob, url: URL.createObjectURL(blob) }); setSaved(true);
+      setAi({ blob, url: URL.createObjectURL(blob) }); setSaved(true); setMadeAt(Date.now());
       setPicMsg({ ok: true, text: "Made with AI and saved here, so you can come back to it. Check the words before you share: it can slip on spelling or numbers." });
     } catch (e) { setPicMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn’t make the AI picture. Please try again." }); }
     finally { setAiBusy(false); void aiStatus.refetch(); }
@@ -252,6 +253,7 @@ export default function Year() {
                 {cur ? <img src={cur.url} alt={`Your ${year} in reading: ${d.finished.length} book${d.finished.length === 1 ? "" : "s"} finished, ${hours(m.seconds)} read.`} className="w-full rounded-md border border-line" />
                   : <div className="aspect-[1080/1350] w-full animate-pulse rounded-md bg-sunken" aria-hidden />}
               </div>
+              {ai && saved && madeAt && <p className="text-center text-xs text-muted">Last generated {new Date(madeAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>}
               {d.books[0] && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[var(--c-accent)]" checked={showTop} onChange={(e) => setShowTop(e.target.checked)} />Show my most-read book on it</label>}
               <div className="flex flex-wrap gap-2">
                 {canShare && <button className="btn" disabled={!cur} onClick={() => void share()}>Share</button>}
