@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { now } from "../auth/session";
 import { requireAdmin, requireReady } from "../auth/middleware";
+import { edgeFile } from "../cache";
 
 // Fonts for the quote pictures. An admin uploads TrueType or OpenType files; everyone signed in can use them.
 export const fonts = new Hono<AppEnv>();
@@ -63,10 +64,14 @@ fonts.get("/:id/:weight", async (c) => {
   if (!WEIGHT.test(weight)) return c.json({ error: "Not found" }, 404);
   const f = await c.env.DB.prepare("SELECT regular_key, bold_key FROM quote_fonts WHERE id = ?").bind(id).first<{ regular_key: string | null; bold_key: string | null }>();
   const key = weight === "bold" ? f?.bold_key : f?.regular_key;
-  const obj = key ? await c.env.BUCKET.get(key) : null;
-  if (!obj) return c.json({ error: "Not found" }, 404);
-  // the address carries ?v=, so a replaced file is a new address and the old one can be kept for good
-  return new Response(obj.body, { headers: { "content-type": obj.httpMetadata?.contentType ?? "font/ttf", "cache-control": "private, max-age=31536000, immutable" } });
+  if (!key) return c.json({ error: "Not found" }, 404);
+  // the storage key carries the version, so a replaced file is a new key and the old one can be kept for good
+  const res = await edgeFile(c, key, async () => {
+    const obj = await c.env.BUCKET.get(key);
+    if (!obj) return null;
+    return new Response(obj.body, { headers: { "content-type": obj.httpMetadata?.contentType ?? "font/ttf", "cache-control": "private, max-age=31536000, immutable" } });
+  });
+  return res ?? c.json({ error: "Not found" }, 404);
 });
 
 fonts.delete("/:id", requireAdmin, async (c) => {

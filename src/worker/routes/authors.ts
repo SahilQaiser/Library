@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { now } from "../auth/session";
-import { cachedJson } from "../cache";
+import { cachedJson, edgeFile } from "../cache";
 import { requireAdmin, requireReady } from "../auth/middleware";
 import { canSeeSql } from "../access";
 import { changeDetail, logActivity, type Change } from "../activity";
@@ -106,13 +106,17 @@ authors.get("/:id", async (c) => {
 authors.get("/:id/photo", async (c) => {
   const r = await c.env.DB.prepare("SELECT photo_key FROM authors WHERE id = ?").bind(c.req.param("id")).first<{ photo_key: string | null }>();
   if (!r?.photo_key) return c.body(null, 404);
-  const obj = await c.env.BUCKET.get(r.photo_key);
-  if (!obj) return c.body(null, 404);
-  const h = new Headers();
-  obj.writeHttpMetadata(h);
-  h.set("cache-control", "private, max-age=31536000, immutable");
-  h.set("x-content-type-options", "nosniff");
-  return new Response(obj.body, { headers: h });
+  const key = r.photo_key; // versioned: a new photo is a new key, so the edge copy never goes stale
+  const res = await edgeFile(c, key, async () => {
+    const obj = await c.env.BUCKET.get(key);
+    if (!obj) return null;
+    const h = new Headers();
+    obj.writeHttpMetadata(h);
+    h.set("cache-control", "private, max-age=31536000, immutable");
+    h.set("x-content-type-options", "nosniff");
+    return new Response(obj.body, { headers: h });
+  });
+  return res ?? c.body(null, 404);
 });
 
 // ---- admin: fetch details from outside ----
