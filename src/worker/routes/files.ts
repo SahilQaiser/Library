@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { requireReady } from "../auth/middleware";
 import { canSeeSql } from "../access";
+import { edgeFile } from "../cache";
 
 export const files = new Hono<AppEnv>();
 files.use("*", requireReady);
@@ -47,12 +48,16 @@ files.get("/covers/:id", async (c) => {
   const row = await c.env.DB.prepare(`SELECT cover_key FROM books WHERE id = ? AND status = 'ready' AND ${acc.sql}`)
     .bind(c.req.param("id"), ...acc.args).first<{ cover_key: string | null }>();
   if (!row?.cover_key) return c.body(null, 404);
-  const obj = await c.env.BUCKET.get(row.cover_key);
-  if (!obj) return c.body(null, 404);
-  const h = new Headers();
-  obj.writeHttpMetadata(h);
-  h.set("etag", obj.httpEtag);
-  h.set("cache-control", "private, max-age=31536000, immutable");
-  h.set("x-content-type-options", "nosniff");
-  return new Response(obj.body, { headers: h });
+  const coverKey = row.cover_key;
+  const res = await edgeFile(c, coverKey, async () => {
+    const obj = await c.env.BUCKET.get(coverKey);
+    if (!obj) return null;
+    const h = new Headers();
+    obj.writeHttpMetadata(h);
+    h.set("etag", obj.httpEtag);
+    h.set("cache-control", "private, max-age=31536000, immutable");
+    h.set("x-content-type-options", "nosniff");
+    return new Response(obj.body, { headers: h });
+  });
+  return res ?? c.body(null, 404);
 });
