@@ -19,5 +19,6 @@ export const ADMIN_LINKS: (NavLinkDef & { badge?: "approvals" })[] = [
   { to: "/admin/popular", label: "What people read", d: "M3 3v18h18M7 15l4-4 3 3 5-6" },
   { to: "/admin/approvals", label: "Approvals", badge: "approvals", d: "M9 12l2 2 4-4M21 12a9 9 0 11-18 0 9 9 0 0118 0z" },
   { to: "/admin/health", label: "Library health", d: "M20.8 4.6a5.5 5.5 0 00-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 00-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 000-7.8z" },
+  { to: "/admin/toolkit", label: "Toolkit", blurb: "Fix and create books, with AI", d: "M14.7 6.3a4 4 0 005.4 5.4L21 12.6a2 2 0 010 2.8l-5.6 5.6a2 2 0 01-2.8 0L3 11.4V3h8.4l3.3 3.3zM7.5 7.5h.01" },
   { to: "/admin/storage", label: "Storage", d: "M3 5c0-1.1 4-2 9-2s9 .9 9 2-4 2-9 2-9-.9-9-2zm0 0v14c0 1.1 4 2 9 2s9-.9 9-2V5M3 12c0 1.1 4 2 9 2s9-.9 9-2" },
 ];

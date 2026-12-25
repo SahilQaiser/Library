@@ -15,6 +15,8 @@ import Users from "./pages/Users";
 import Members from "./pages/Members";
 import Storage from "./pages/Storage";
 import Duplicates from "./pages/Duplicates";
+import Toolkit from "./pages/Toolkit";
+import PdfMaker from "./pages/PdfMaker";
 import Notes from "./pages/Notes";
 import Health from "./pages/Health";
 import Join from "./pages/Join";
@@ -111,6 +113,8 @@ export default function App() {
               <Route path="/admin/duplicates" element={<Duplicates />} />
               <Route path="/admin/categories" element={<Categories />} />
               <Route path="/admin/activity" element={<Activity />} />
+              <Route path="/admin/toolkit" element={<Toolkit />} />
+              <Route path="/admin/toolkit/pdf" element={<PdfMaker />} />
             </Route>
           </Route>
         </Route>

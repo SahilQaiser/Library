@@ -11,26 +11,26 @@ export const aicover = new Hono<AppEnv>();
 aicover.use("*", requireReady, requireAdmin);
 
 aicover.get("/status", async (c) => {
-  const [cover, describe, year] = await Promise.all([usage(c.env.DB, "cover"), usage(c.env.DB, "describe"), usage(c.env.DB, "year")]);
-  return c.json({ enabled: !!c.env.GEMINI_API_KEY, cover, describe, year, yearPerPerson: await yearPerPerson(c.env.DB) });
+  const [cover, describe, year, toolkit] = await Promise.all([usage(c.env.DB, "cover"), usage(c.env.DB, "describe"), usage(c.env.DB, "year"), usage(c.env.DB, "toolkit")]);
+  return c.json({ enabled: !!c.env.GEMINI_API_KEY, cover, describe, year, toolkit, yearPerPerson: await yearPerPerson(c.env.DB) });
 });
 
 aicover.put("/limits", async (c) => {
-  const b = await c.req.json<{ cover?: number; describe?: number; year?: number; yearPerPerson?: number }>().catch(() => ({}) as any);
+  const b = await c.req.json<{ cover?: number; describe?: number; year?: number; toolkit?: number; yearPerPerson?: number }>().catch(() => ({}) as any);
   const pp = b.yearPerPerson;
   if (pp !== undefined) {
     if (!Number.isInteger(pp) || pp < 0 || pp > 100) return c.json({ error: "Enter a whole number from 0 to 100 for each member's daily limit." }, 400);
     await c.env.DB.prepare("INSERT INTO app_flags (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
       .bind(YEAR_PERSON.key, String(pp), now()).run();
   }
-  for (const kind of ["cover", "describe", "year"] as const) {
+  for (const kind of ["cover", "describe", "year", "toolkit"] as const) {
     const v = b[kind];
     if (v === undefined) continue;
     if (!Number.isInteger(v) || v < 0 || v > 100000) return c.json({ error: "Enter a whole number from 0 to 100000." }, 400);
     await c.env.DB.prepare("INSERT INTO app_flags (key, value, updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
       .bind(KINDS_CAP[kind].key, String(v), now()).run();
   }
-  void logActivity(c, "ai.limits", { type: "setting", id: "ai.limits", label: "AI daily limits" }, `covers ${b.cover ?? "unchanged"}, descriptions ${b.describe ?? "unchanged"}, year pictures ${b.year ?? "unchanged"}, per member ${pp ?? "unchanged"}`);
+  void logActivity(c, "ai.limits", { type: "setting", id: "ai.limits", label: "AI daily limits" }, `covers ${b.cover ?? "unchanged"}, descriptions ${b.describe ?? "unchanged"}, year pictures ${b.year ?? "unchanged"}, toolkit runs ${b.toolkit ?? "unchanged"}, per member ${pp ?? "unchanged"}`);
   return c.json({ ok: true });
 });
 

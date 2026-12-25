@@ -11,6 +11,7 @@ export const KINDS_CAP = {
   cover: { key: "ai.cap.cover", def: 30, noun: "covers" },
   describe: { key: "ai.cap.describe", def: 200, noun: "descriptions" },
   year: { key: "ai.cap.year", def: 60, noun: "year pictures" },
+  toolkit: { key: "ai.cap.toolkit", def: 40, noun: "toolkit runs" },
 } as const;
 export type Kind = keyof typeof KINDS_CAP;
 const day = () => new Date().toISOString().slice(0, 10);
