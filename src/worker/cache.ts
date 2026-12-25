@@ -19,7 +19,7 @@ const MAX_ENTRIES = 60;
 const MAX_AGE_MS = 10 * 60_000; // a safety net: nothing is served for longer than this, even if a bump were ever missed
 const store = new Map<string, { v: string; at: number; body: string }>();
 
-function edgeCache(): Cache | null {
+export function edgeCache(): Cache | null {
   try { return (caches as unknown as { default?: Cache }).default ?? null; } catch { return null; }
 }
 
@@ -79,4 +79,32 @@ export function forgetUser(userId: string) {
 export async function bumpBooks(db: D1Database) {
   await db.prepare("INSERT INTO app_flags (key, value, updated_at) VALUES ('books.v', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
     .bind(crypto.randomUUID(), Math.floor(Date.now() / 1000)).run();
+}
+
+/**
+ * Keeps a stored file's answer (a cover, a link-preview picture) in the Cache API under `key`, which must name immutable
+ * content (a cover's storage key changes whenever the cover does). The caller has ALREADY checked this person may see it:
+ * this only saves the storage read and any image work, never the access check. The headers the caller set are kept aside
+ * and put back on the way out, because the Cache API will not keep a `private` response.
+ */
+export async function edgeFile(c: Context<AppEnv>, key: string, make: () => Promise<Response | null>): Promise<Response | null> {
+  const edge = edgeCache();
+  if (!edge) return make();
+  const req = new Request(`https://files.internal/${encodeURIComponent(key)}`);
+  const got = await edge.match(req).catch(() => undefined);
+  if (got) {
+    const h = new Headers(got.headers);
+    h.set("cache-control", h.get("x-cc") ?? "private, max-age=3600");
+    h.delete("x-cc");
+    h.set("x-cache", "edge");
+    return new Response(got.body, { headers: h });
+  }
+  const res = await make();
+  if (!res || !res.ok) return res;
+  const h = new Headers(res.headers);
+  h.set("x-cc", h.get("cache-control") ?? "");
+  h.set("cache-control", "public, max-age=86400");
+  const put = edge.put(req, new Response(res.clone().body, { headers: h })).catch(() => {});
+  try { c.executionCtx.waitUntil(put); } catch { /* no execution context (tests) */ }
+  return res;
 }

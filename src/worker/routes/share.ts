@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { loadSession } from "../auth/session";
+import { edgeFile } from "../cache";
 
 // Shared links: opening a book or bundle address still needs an account, but chat apps (WhatsApp, Telegram…) read a small preview
 // from the page: title, description and cover. Only books that everybody can see (visibility "public", published, approved) ever get one.
@@ -86,22 +87,26 @@ share.get("/preview/:file", async (c) => {
   const id = c.req.param("file").replace(/\.jpe?g$/i, "");
   const r = await c.env.DB.prepare(`SELECT cover_key FROM books WHERE id = ? AND ${PUBLIC}`).bind(id).first<{ cover_key: string | null }>();
   if (!r?.cover_key) return c.body(null, 404);
-  const obj = await c.env.BUCKET.get(r.cover_key);
-  if (!obj) return c.body(null, 404);
-  const headers = { "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" };
-  if (c.env.IMAGES) {
-    try {
-      const out = await c.env.IMAGES.input(obj.body).transform({ width: 600, fit: "scale-down" }).output({ format: "image/jpeg", quality: 82 });
-      return new Response(out.image(), { headers: { ...headers, "content-type": "image/jpeg" } });
-    } catch (e) { console.error("preview image", e); /* fall back to the cover as it is */ }
-    const again = await c.env.BUCKET.get(r.cover_key); // the first read was used up
-    if (!again) return c.body(null, 404);
-    const h = new Headers(headers); again.writeHttpMetadata(h);
-    return new Response(again.body, { headers: h });
-  }
-  const h = new Headers(headers);
-  obj.writeHttpMetadata(h);
-  return new Response(obj.body, { headers: h });
+  const coverKey = r.cover_key;
+  const res = await edgeFile(c, `preview:${coverKey}`, async () => {
+    const obj = await c.env.BUCKET.get(coverKey);
+    if (!obj) return null;
+    const headers = { "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" };
+    if (c.env.IMAGES) {
+      try {
+        const out = await c.env.IMAGES.input(obj.body).transform({ width: 600, fit: "scale-down" }).output({ format: "image/jpeg", quality: 82 });
+        return new Response(out.image(), { headers: { ...headers, "content-type": "image/jpeg" } });
+      } catch (e) { console.error("preview image", e); /* fall back to the cover as it is */ }
+      const again = await c.env.BUCKET.get(coverKey); // the first read was used up
+      if (!again) return null;
+      const h = new Headers(headers); again.writeHttpMetadata(h);
+      return new Response(again.body, { headers: h });
+    }
+    const h = new Headers(headers);
+    obj.writeHttpMetadata(h);
+    return new Response(obj.body, { headers: h });
+  });
+  return res ?? c.body(null, 404);
 });
 
 /**
@@ -112,12 +117,16 @@ share.get("/covers/:id", async (c, next) => {
   if (await loadSession(c)) return next();
   const r = await c.env.DB.prepare(`SELECT cover_key FROM books WHERE id = ? AND ${PUBLIC}`).bind(c.req.param("id")).first<{ cover_key: string | null }>();
   if (!r?.cover_key) return c.json({ error: "Unauthorized" }, 401);
-  const obj = await c.env.BUCKET.get(r.cover_key);
-  if (!obj) return c.body(null, 404);
-  const h = new Headers();
-  obj.writeHttpMetadata(h);
-  h.set("etag", obj.httpEtag);
-  h.set("cache-control", "public, max-age=3600");
-  h.set("x-content-type-options", "nosniff");
-  return new Response(obj.body, { headers: h });
+  const coverKey = r.cover_key;
+  const res = await edgeFile(c, `public:${coverKey}`, async () => {
+    const obj = await c.env.BUCKET.get(coverKey);
+    if (!obj) return null;
+    const h = new Headers();
+    obj.writeHttpMetadata(h);
+    h.set("etag", obj.httpEtag);
+    h.set("cache-control", "public, max-age=3600");
+    h.set("x-content-type-options", "nosniff");
+    return new Response(obj.body, { headers: h });
+  });
+  return res ?? c.body(null, 404);
 });

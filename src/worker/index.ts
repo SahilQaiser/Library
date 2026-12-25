@@ -33,6 +33,16 @@ import { bumpBooks, forgetUser } from "./cache";
 
 const app = new Hono<AppEnv>();
 
+// The old *.workers.dev address (still switched on in wrangler.jsonc) sends everyone to the custom domain, same path and query.
+const HOME = "books.ofshahjee.qzz.io";
+app.use("*", async (c, next) => {
+  const url = new URL(c.req.url);
+  if (!url.hostname.endsWith(".workers.dev")) return next();
+  url.protocol = "https:";
+  url.host = HOME;
+  return c.redirect(url.toString(), 308);
+});
+
 app.use("*", async (c, next) => {
   await next();
   c.res.headers.set("x-content-type-options", "nosniff");
