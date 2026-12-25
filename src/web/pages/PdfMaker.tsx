@@ -9,6 +9,9 @@ interface Result { html: string; size: string; theme: string }
 
 const ACCEPT = ".txt,.md,.markdown,.pdf,.png,.jpg,.jpeg,.webp,.heic,.heif,text/plain,application/pdf,image/*";
 const PROMPT_KEY = "toolkit.pdf.prompt"; // the last extra instructions, kept on this device
+const THEME_KEY = "toolkit.pdf.theme", SIZE_KEY = "toolkit.pdf.size";
+const remember = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage blocked: it just isn't remembered */ } };
+const recall = (k: string, d: string) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
 const savedPrompt = () => { try { return localStorage.getItem(PROMPT_KEY) ?? ""; } catch { return ""; } };
 const mb = (n: number) => (n / 1048576).toFixed(1);
 
@@ -18,9 +21,9 @@ export default function PdfMaker() {
   const themes = useQuery({ queryKey: ["toolkit-themes"], queryFn: () => api<Themes>("/api/toolkit/themes"), staleTime: Infinity });
   const status = useQuery({ queryKey: ["ai-cover-status"], queryFn: () => api<AiStatus>("/api/ai-cover/status"), staleTime: 60_000 });
   const [file, setFile] = useState<File | null>(null);
-  const [theme, setTheme] = useState("classic");
+  const [theme, setTheme] = useState(() => recall(THEME_KEY, "classic"));
   const [style, setStyle] = useState("");
-  const [size, setSize] = useState("A4");
+  const [size, setSize] = useState(() => recall(SIZE_KEY, "A4"));
   const [keep, setKeep] = useState(true);
   const [prompt, setPrompt] = useState(savedPrompt);
   const changePrompt = (v: string) => { setPrompt(v); try { if (v) localStorage.setItem(PROMPT_KEY, v); else localStorage.removeItem(PROMPT_KEY); } catch { /* storage blocked: it just isn't remembered */ } };
@@ -68,7 +71,7 @@ export default function PdfMaker() {
           <div className="grid gap-2 sm:grid-cols-2">
             {(themes.data?.themes ?? []).map((t) => (
               <label key={t.id} className={`cursor-pointer rounded-md border p-3 text-sm ${theme === t.id ? "border-link bg-sunken" : "border-line"}`}>
-                <input type="radio" name="theme" className="mr-2" checked={theme === t.id} onChange={() => setTheme(t.id)} />
+                <input type="radio" name="theme" className="mr-2" checked={theme === t.id} onChange={() => { setTheme(t.id); remember(THEME_KEY, t.id); }} />
                 <span className="font-medium">{t.label}</span>
                 <span className="mt-0.5 block text-xs text-muted">{t.blurb}</span>
               </label>
@@ -85,7 +88,7 @@ export default function PdfMaker() {
         <div className="flex flex-wrap gap-4">
           <div>
             <label htmlFor="pm-size" className="mb-1 block text-sm font-medium">Paper size</label>
-            <select id="pm-size" className="input !w-40" value={size} onChange={(e) => setSize(e.target.value)}>
+            <select id="pm-size" className="input !w-40" value={size} onChange={(e) => { setSize(e.target.value); remember(SIZE_KEY, e.target.value); }}>
               {(themes.data?.sizes ?? ["A4"]).map((s) => <option key={s} value={s}>{s === "Trade" ? "Trade (6 × 9 in)" : s}</option>)}
             </select>
           </div>
