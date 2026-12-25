@@ -10,6 +10,7 @@ export interface Env {
   GEMINI_API_KEY?: string; // admin-only AI covers (wrangler secret put GEMINI_API_KEY)
   GEMINI_IMAGE_MODEL?: string; // optional: override the image model
   GEMINI_TEXT_MODEL?: string; // optional: override the model that writes descriptions
+  GEMINI_TOOLKIT_MODEL?: string; // optional: override the model the admin toolkit uses to lay out PDFs
   R2_QUOTA_GB?: string;
   D1_QUOTA_MB?: string;
 }
