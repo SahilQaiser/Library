@@ -1,0 +1,8 @@
+{
+  "name": "book-maker",
+  "private": true,
+  "type": "module",
+  "description": "Local tool: screenshots or text in, a typeset classic-novel PDF out. No AI, no API.",
+  "scripts": { "ocr": "node cli.mjs ocr", "build": "node cli.mjs build" },
+  "dependencies": { "sharp": "^0.34.0", "tesseract.js": "^7.0.0" }
+}
