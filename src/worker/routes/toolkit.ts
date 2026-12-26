@@ -121,3 +121,56 @@ const makePdf = async (c: Context<AppEnv>): Promise<Response> => {
   return c.json({ html, size, theme: theme?.label ?? "Custom" });
 };
 toolkit.post("/pdf", (c) => limited(c, "toolkit", makePdf));
+
+// ---- Transcription (text out only): screenshots, scans or a PDF in, the book's plain text out. The layout is done in the browser, free. ----
+const OCR_MODEL = "gemini-flash-lite-latest";
+const OCR_RULES = `Transcribe the book text in the attached images or pages, in the order given, exactly as written.
+- Output the text only: no commentary, no code fences.
+- Put a blank line between paragraphs. Never put a blank line inside a paragraph.
+- Keep every word and punctuation mark. Do not correct, translate, summarise or add anything. Keep straight quotes as they appear.
+- Ignore everything that is not the book's text: app buttons and menus, status bars, page numbers, headers and footers, watermarks, and the small grey numbers or bubbles beside paragraphs (comment counts).
+- A chapter heading goes on its own line, as written (for example: Chapter 12).
+- A scene break (a line of dashes, stars or an ornament) is written as a line containing only ---
+- Mark italic words with single asterisks, like *this*, only when they are clearly italic.
+- If a paragraph is cut off at the top or bottom edge of an image, it continues in the neighbouring image: join the two halves into one paragraph.
+- If a part is unreadable, write [unreadable] there.`;
+
+const transcribe = async (c: Context<AppEnv>): Promise<Response> => {
+  const key = c.env.GEMINI_API_KEY;
+  if (!key) return c.json({ error: "Gemini isn’t set up. Add the GEMINI_API_KEY secret." }, 503);
+  const form = await c.req.formData().catch(() => null);
+  const files = (form?.getAll("file") ?? []).filter((f): f is File => f instanceof File && f.size > 0);
+  if (!files.length) return c.json({ error: "Choose at least one image or PDF." }, 400);
+  if (files.length > 12) return c.json({ error: "Too many pictures in one go (the limit is 12)." }, 400);
+  if (files.reduce((n, f) => n + f.size, 0) > MAX_BYTES) return c.json({ error: `Those files are too big together (the limit is ${MAX_BYTES / 1048576} MB per run).` }, 413);
+  const parts: Record<string, unknown>[] = [{ text: OCR_RULES }];
+  for (const f of files) {
+    const ext = f.name.split(".").pop()?.toLowerCase() ?? "";
+    const mime = f.type === "application/pdf" || ext === "pdf" ? "application/pdf" : IMAGE.has(f.type) ? f.type : IMG_BY_EXT[ext];
+    if (!mime) return c.json({ error: `“${clip(f.name, 60)}” isn’t a PDF or a PNG, JPEG, WebP or HEIC picture.` }, 415);
+    parts.push({ inlineData: { mimeType: mime, data: b64(await f.arrayBuffer()) } });
+  }
+  const model = c.env.GEMINI_TEXT_MODEL || OCR_MODEL;
+  let res: Response;
+  try {
+    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0, maxOutputTokens: 32768 } }),
+      signal: AbortSignal.timeout(150_000),
+    });
+  } catch { return c.json({ error: "Gemini took too long or couldn’t be reached. Try again with fewer pictures." }, 504); }
+  const data: any = await res.json().catch(() => null);
+  if (!res.ok) {
+    console.error("gemini ocr error", res.status, JSON.stringify(data?.error ?? data)?.slice(0, 500));
+    return c.json({ error: res.status === 429 ? "Gemini’s limit was reached. Try again later." : `Gemini refused the request (${res.status}). ${clip(data?.error?.message, 160)}`.trim() }, 502);
+  }
+  const cand = data?.candidates?.[0];
+  if (data?.promptFeedback?.blockReason || !cand) return c.json({ error: "Gemini declined to read these pictures. Try again, or send them in smaller groups." }, 502);
+  if (cand.finishReason === "MAX_TOKENS") return c.json({ error: "That was too much text for one run and it got cut off. Send fewer pictures at a time." }, 502);
+  const text = ((cand.content?.parts ?? []) as any[]).map((p) => (typeof p.text === "string" ? p.text : "")).join("").replace(/^```[a-z]*\n?|\n?```$/g, "").trim();
+  if (!text) return c.json({ error: "Gemini found no text in those pictures." }, 502);
+  void logActivity(c, "toolkit.ocr", { type: "setting", id: null, label: clip(files[0]!.name, 120) }, `read ${files.length} picture${files.length === 1 ? "" : "s"} into text with Gemini`);
+  return c.json({ text });
+};
+toolkit.post("/ocr", (c) => limited(c, "toolkit", transcribe));

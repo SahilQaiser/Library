@@ -52,7 +52,7 @@ app.use("*", originCheck);
 // Write endpoints take JSON only. A plain HTML form can't send application/json, so forged form posts
 // (text/plain, urlencoded, multipart) are refused even if everything else were bypassed. The two raw-file
 // upload routes (book files and covers, author photos) are the only exceptions.
-const RAW_UPLOAD = /^\/api\/(books\/[^/]+\/(file|cover|replace\/file)|authors\/[^/]+\/photo|fonts\/[^/]+\/(regular|bold)|toolkit\/pdf)$/;
+const RAW_UPLOAD = /^\/api\/(books\/[^/]+\/(file|cover|replace\/file)|authors\/[^/]+\/photo|fonts\/[^/]+\/(regular|bold)|toolkit\/(pdf|ocr))$/;
 // Anything that can change what the cached library reads show (books, categories, authors, ratings, access, approvals,
 // members' premium status) starts a new "books version", so those reads are made fresh the next time.
 const CHANGES_LIBRARY = /^\/api\/(books|bundles|categories|authors|ratings|admin|invite|ai-cover)(\/|$)/;
