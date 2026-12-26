@@ -1,7 +1,8 @@
 import { Link } from "react-router-dom";
 
 const TOOLS = [
-  { to: "/admin/toolkit/pdf", title: "Make a PDF with AI", blurb: "Give it a text file, a PDF or a picture of pages, choose a theme, and Gemini lays it out as a finished book you can save as a PDF." },
+  { to: "/admin/toolkit/book", title: "Make a book PDF", blurb: "Screenshots, scans, a PDF or text in; a typeset classic-novel PDF out. AI only reads pictures into text, the layout is ours, so it is cheap and always looks the same." },
+  { to: "/admin/toolkit/pdf", title: "Custom layout with AI", blurb: "Uses many more AI tokens. Give it a text file, a PDF or a picture of pages, choose a theme, and Gemini lays it out as a finished book you can save as a PDF." },
 ];
 
 /** Admin toolkit: tools for fixing and creating books. More will be added here. */
