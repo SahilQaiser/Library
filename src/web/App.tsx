@@ -18,6 +18,7 @@ import Duplicates from "./pages/Duplicates";
 import Toolkit from "./pages/Toolkit";
 import PdfMaker from "./pages/PdfMaker";
 import BookMaker from "./pages/BookMaker";
+import ChapterBook from "./pages/ChapterBook";
 import Notes from "./pages/Notes";
 import Health from "./pages/Health";
 import Join from "./pages/Join";
@@ -117,6 +118,7 @@ export default function App() {
               <Route path="/admin/toolkit" element={<Toolkit />} />
               <Route path="/admin/toolkit/pdf" element={<PdfMaker />} />
               <Route path="/admin/toolkit/book" element={<BookMaker />} />
+              <Route path="/admin/toolkit/chapters" element={<ChapterBook />} />
             </Route>
           </Route>
         </Route>
