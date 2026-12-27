@@ -34,3 +34,9 @@ test("markdown is flattened and the result parses as chapters", () => {
   const b = parseBook(chaptersToText([{ name: "1.md", text: "# Rain\n\nHi." }, { name: "2.md", text: "Bye." }]).text);
   assert.equal(b.filter((x) => x.t === "heading").length, 2);
 });
+
+test("a multi-digit chapter number is not cut into a title", () => {
+  assert.deepEqual(splitTitle("Chapter 10\n\nIt fell."), { title: "", body: "It fell." });
+  assert.deepEqual(splitTitle("Chapter 123: The Rain\n\nIt fell."), { title: "The Rain", body: "It fell." });
+  assert.deepEqual(splitTitle("# Chapter 11\n\nIt fell."), { title: "", body: "It fell." });
+});

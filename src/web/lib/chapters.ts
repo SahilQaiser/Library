@@ -30,7 +30,7 @@ export function splitTitle(text: string): { title: string; body: string } {
   const md = first.match(/^#{1,3}\s*(.+)$/);
   let head = md ? md[1]!.trim() : /^chapter\b/i.test(first) && first.length <= 70 ? first : "";
   if (!head) return { title: "", body: text.trim() };
-  head = head.replace(/^chapter\s+\S+?\s*(?:[:.\-–—]\s*)?/i, "").trim(); // drop "Chapter 12:" and keep "The Rain"
+  head = head.replace(/^chapter\s+[^\s:.\-–—]+\s*(?:[:.\-–—]\s*)?/i, "").trim(); // drop "Chapter 12:" and keep "The Rain"
   return { title: head.replace(/^[:.\-–—\s]+/, ""), body: lines.slice(1).join("\n").trim() };
 }
 
