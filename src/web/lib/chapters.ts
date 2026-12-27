@@ -2,7 +2,7 @@
 // The result goes through the same typesetter as the rest of the book maker, so it comes out as one properly formatted PDF.
 
 export interface ChapterFile { name: string; text: string }
-export interface ChapterInfo { file: string; number: string; title: string; words: number; guessed: boolean }
+export interface ChapterInfo { file: string; number: string; title: string; pov: string; words: number; guessed: boolean }
 
 /** The first number in the file name ("chapter12.md", "012-rain.txt", "Ch 3.md"); null when there isn't one. */
 export function numberFromName(name: string): string | null {
@@ -49,7 +49,7 @@ export function chaptersToText(files: ChapterFile[]): { text: string; chapters: 
     used.add(number);
     const { title, body } = splitTitle(flattenMarkdown(f.text));
     parts.push(`Chapter ${number}${title ? `: ${title}` : ""}\n\n${body}`);
-    chapters.push({ file: f.name, number, title, words: (body.match(/\S+/g) ?? []).length, guessed });
+    chapters.push({ file: f.name, number, title, pov: body.split(/\n[ \t]*\n/, 1)[0]!.trim().match(/^[A-Z][A-Z'’\-]*(?: [A-Z][A-Z'’\-]*){0,2}$/)?.[0] ?? "", words: (body.match(/\S+/g) ?? []).length, guessed });
   }
   return { text: parts.join("\n\n"), chapters };
 }
