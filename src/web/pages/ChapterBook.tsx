@@ -55,7 +55,7 @@ export default function ChapterBook() {
             {book.chapters.map((c) => (
               <li key={c.file} className="flex flex-wrap items-baseline gap-x-3 py-1.5">
                 <b className="w-24 shrink-0">Chapter {c.number}</b>
-                <span className="min-w-0 flex-1 truncate">{c.title || <span className="text-muted">no title</span>}</span>
+                <span className="min-w-0 flex-1 truncate">{c.title || c.pov ? <>{c.title}{c.title && c.pov ? " · " : ""}{c.pov && <span className="text-muted">told by {c.pov.charAt(0) + c.pov.slice(1).toLowerCase()}</span>}</> : <span className="text-muted">no title</span>}</span>
                 <span className="text-xs text-muted">{c.file} · {c.words.toLocaleString()} words{c.guessed ? " · number not in file name" : ""}</span>
               </li>
             ))}

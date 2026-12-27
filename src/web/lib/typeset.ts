@@ -5,7 +5,7 @@ export const PAGE_SIZES = { A4: "A4", A5: "A5", Letter: "letter", Trade: "6in 9i
 export type PageSize = keyof typeof PAGE_SIZES;
 
 export type Block =
-  | { t: "heading"; kicker: string; name: string }
+  | { t: "heading"; kicker: string; name: string; pov?: string }
   | { t: "break" }
   | { t: "p"; text: string; cap: boolean; open: boolean }; // cap: drop cap (chapter opening); open: no first-line indent
 
@@ -20,6 +20,8 @@ export function smarten(s: string): string {
 
 const BREAK = /^(?:[-–—*_=~•·]\s*){3,}$|^❦+$/;
 const CHAPTER = /^chapter\s+(\S.{0,58})$/i;
+/** "CELESTE": a short all-capitals line right under a chapter heading names whose point of view the chapter is told from. */
+const POV = /^[A-Z][A-Z'’\-]*(?: [A-Z][A-Z'’\-]*){0,2}$/;
 const NAMED = /^(prologue|epilogue|preface|foreword|afterword|introduction|acknowledg(?:e)?ments|part\s+\S.{0,40})$/i;
 
 /** Splits the text into chapter headings, scene breaks and paragraphs. */
@@ -30,6 +32,8 @@ export function parseBook(text: string): Block[] {
   for (const raw of text.replace(/\r\n?/g, "\n").split(/\n[ \t]*\n/)) {
     const para = raw.split("\n").map((l) => l.trim()).filter(Boolean).join(" ").trim();
     if (!para) continue;
+    const last = blocks[blocks.length - 1];
+    if (fresh && last?.t === "heading" && !last.pov && POV.test(para) && para.length <= 30) { last.pov = para; continue; }
     const md = para.match(/^#{1,3}\s*(.+)$/);
     const head = md ? md[1]!.trim() : para.length <= 70 && (CHAPTER.test(para) || NAMED.test(para)) ? para : null;
     if (head) {
@@ -64,7 +68,7 @@ export function buildBookHtml(o: BookOptions): string {
   for (const b of blocks) {
     if (b.t === "heading") {
       close(); open = true;
-      body.push(`<section class="chapter"><header>${b.kicker ? `<div class="kicker">${esc(b.kicker)}</div>` : ""}<h2>${esc(smarten(b.name))}</h2><div class="orn">❦</div></header>`);
+      body.push(`<section class="chapter"><header>${b.kicker ? `<div class="kicker">${esc(b.kicker)}</div>` : ""}<h2>${esc(smarten(b.name))}</h2>${b.pov ? `<div class="pov">${esc(b.pov)}</div>` : ""}<div class="orn">❦</div></header>`);
     } else {
       if (!open) { body.push('<section class="chapter plain">'); open = true; }
       body.push(b.t === "break" ? '<div class="brk">❦</div>' : `<p class="${b.cap ? "cap" : b.open ? "open" : ""}">${inline(b.text)}</p>`);
@@ -89,6 +93,7 @@ body{margin:0}
 .chapter header{text-align:center;margin:1.5in 0 2.1em;break-after:avoid}
 .kicker{font-size:.75em;letter-spacing:.38em;text-transform:uppercase;color:#6b1f2f}
 .chapter h2{font-weight:400;font-size:1.9em;letter-spacing:.1em;margin:.25em 0 .1em;text-transform:uppercase;line-height:1.2}
+.pov{font-size:.8em;letter-spacing:.45em;text-transform:uppercase;margin:.9em 0 .5em;padding-left:.45em}
 .orn{color:#6b1f2f;font-size:1em}
 p{margin:0;text-indent:1.4em;text-align:justify;orphans:2;widows:2}
 p.open,p.cap{text-indent:0}
