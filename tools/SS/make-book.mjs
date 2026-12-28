@@ -19,7 +19,7 @@ const TITLE = meta.title || "Two Can Play", AUTHOR = meta.author || "Rosa Kane";
 const out = join(here, "out"); mkdirSync(out, { recursive: true });
 
 // ---- 1. Markdown -> plain book text (what tools/book-maker understands) ----
-const md = readFileSync(join(here, "two-can-play-full.md"), "utf8");
+const md = readFileSync(join(here, "two-can-play-full.md"), "utf8").replace(/\r\n?/g, "\n"); // an editor may save Windows line endings
 const MISSING = "[Text missing. Only the first paragraph of this chapter is available so far.]";
 const body = md.slice(md.search(/^## Chapter 1\n/m));
 const chapters = []; // { n, pov, paras: [{ text, missing }] }
