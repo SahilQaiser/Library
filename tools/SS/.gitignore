@@ -1,4 +1,6 @@
-# The book text, its metadata and the built PDF/EPUB stay on this computer. Only the script is committed.
+# The book text, its metadata and the built PDF/EPUB stay on this computer. Only the scripts are committed.
 *
 !.gitignore
 !make-book.mjs
+!proofread.mjs
+!apply-proofread.mjs
