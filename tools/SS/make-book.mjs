@@ -21,6 +21,8 @@ const out = join(here, "out"); mkdirSync(out, { recursive: true });
 // ---- 1. Markdown -> plain book text (what tools/book-maker understands) ----
 const md = readFileSync(join(here, "two-can-play-full.md"), "utf8").replace(/\r\n?/g, "\n"); // an editor may save Windows line endings
 const MISSING = "[Text missing. Only the first paragraph of this chapter is available so far.]";
+const CUTOFF = "[Text missing. The rest of this chapter is not available yet.]";
+const NOTSTORY = "[This chapter was an author's note to readers and is not part of the story.]";
 const body = md.slice(md.search(/^## Chapter 1\n/m));
 const chapters = []; // { n, pov, paras: [{ text, missing }] }
 const sp = body.split(/^## Chapter (\d+)\n/m);
@@ -29,7 +31,8 @@ for (let i = 1; i < sp.length; i += 2) {
   for (const raw of text.split(/\n\n+/)) {
     const p = raw.trim().replace(/\n/g, " ");
     if (!p || /^<!--[\s\S]*-->$/.test(p)) continue;
-    if (/^> \*\*\[MISSING TEXT\]\*\*/.test(p)) { ch.paras.push({ text: MISSING, missing: true }); continue; }
+    if (/^> \*\*\[NOT STORY\]\*\*/.test(p)) { ch.paras.push({ text: NOTSTORY, missing: true }); continue; }
+    if (/^> \*\*\[MISSING TEXT\]\*\*/.test(p)) { ch.paras.push({ text: /Only the first paragraph/.test(p) ? MISSING : CUTOFF, missing: true }); continue; }
     const pov = p.match(/^\*([A-Za-z]+)\*$/); if (pov && !ch.paras.length && !ch.pov) { ch.pov = pov[1].toUpperCase(); continue; }
     ch.paras.push({ text: p.replace(/<!--[\s\S]*?-->/g, "").trim(), missing: false });
   }
@@ -38,7 +41,7 @@ for (let i = 1; i < sp.length; i += 2) {
 const txt = chapters.map((c) => [`Chapter ${c.n}`, c.pov, ...c.paras.map((p) => (p.missing ? `*${p.text}*` : p.text))].filter(Boolean).join("\n\n")).join("\n\n");
 const txtPath = join(out, "two-can-play.txt"); writeFileSync(txtPath, txt + "\n");
 const real = chapters.filter((c) => !c.paras.some((p) => p.missing)).length;
-console.log(`${chapters.length} chapters (${real} with full text, ${chapters.length - real} with the free paragraph only).`);
+console.log(`${chapters.length} chapters (${real} with full text, ${chapters.length - real} with a gap marked).`);
 
 // ---- 2. PDF, through the existing book-maker ----
 if (!flags.has("--no-pdf")) {
