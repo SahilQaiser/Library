@@ -22,6 +22,7 @@ const out = join(here, "out"); mkdirSync(out, { recursive: true });
 const md = readFileSync(join(here, "two-can-play-full.md"), "utf8").replace(/\r\n?/g, "\n"); // an editor may save Windows line endings
 const MISSING = "[Text missing. Only the first paragraph of this chapter is available so far.]";
 const CUTOFF = "[Text missing. The rest of this chapter is not available yet.]";
+const DAMAGED = "[Some letters or words are missing in the text below.]";
 const NOTSTORY = "[This chapter was an author's note to readers and is not part of the story.]";
 const body = md.slice(md.search(/^## Chapter 1\n/m));
 const chapters = []; // { n, pov, paras: [{ text, missing }] }
@@ -31,6 +32,7 @@ for (let i = 1; i < sp.length; i += 2) {
   for (const raw of text.split(/\n\n+/)) {
     const p = raw.trim().replace(/\n/g, " ");
     if (!p || /^<!--[\s\S]*-->$/.test(p)) continue;
+    if (/^> \*\*\[DAMAGED TEXT\]\*\*/.test(p)) { ch.paras.push({ text: DAMAGED, missing: true }); continue; }
     if (/^> \*\*\[NOT STORY\]\*\*/.test(p)) { ch.paras.push({ text: NOTSTORY, missing: true }); continue; }
     if (/^> \*\*\[MISSING TEXT\]\*\*/.test(p)) { ch.paras.push({ text: /Only the first paragraph/.test(p) ? MISSING : CUTOFF, missing: true }); continue; }
     const pov = p.match(/^\*([A-Za-z]+)\*$/); if (pov && !ch.paras.length && !ch.pov) { ch.pov = pov[1].toUpperCase(); continue; }

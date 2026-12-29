@@ -15,7 +15,7 @@ if (!key) { console.error("Set GEMINI_API_KEY in the environment (it is never wr
 const only = (process.env.ONLY || "").split(",").filter(Boolean).map(Number);
 const FROM = +process.env.FROM || 65, BATCH = +process.env.BATCH || 4, CONC = +process.env.CONC || 5, MODEL = process.env.MODEL || "gemini-flash-latest";
 const out = join(here, "out"); mkdirSync(out, { recursive: true });
-const resultsPath = join(out, "proofread-results.json");
+const resultsPath = join(out, process.env.RESULTS || "proofread-results.json"); // RESULTS=name.json keeps a separate run apart
 
 const md = readFileSync(join(here, "two-can-play-full.md"), "utf8").replace(/\r\n?/g, "\n");
 const sp = md.split(/^## Chapter (\d+)\n/m);

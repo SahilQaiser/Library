@@ -9,9 +9,11 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const mdPath = join(here, "two-can-play-full.md"), resultsPath = join(here, "out", "proofread-results.json");
+const mdPath = join(here, "two-can-play-full.md"), resultsPath = join(here, "out", process.env.RESULTS || "proofread-results.json");
 if (!existsSync(resultsPath)) { console.error("No out/proofread-results.json yet. Run proofread.mjs first."); process.exit(1); }
 const dry = !!process.env.DRY;
+const tag = (process.env.RESULTS || "").replace(/^proofread-results/, "").replace(/\.json$/, ""); // "" for the default run, "-1-64" for RESULTS=proofread-results-1-64.json
+const skip = (process.env.SKIP || "").split("|").filter(Boolean).map((x) => { const i = x.indexOf(":"); return { chapter: +x.slice(0, i), text: x.slice(i + 1) }; }); // SKIP="8:around my stomach|14:silver heels" leaves those out
 const logPath = join(here, "out", "proofread-applied.json"), key = (f) => `${f.chapter}|${f.find}|${f.replace}`;
 const log = new Set(existsSync(logPath) ? JSON.parse(readFileSync(logPath, "utf8")) : []); // what an earlier run already applied
 const fixes = Object.values(JSON.parse(readFileSync(resultsPath, "utf8"))).flat();
@@ -23,6 +25,7 @@ const applied = [], rejected = {};
 const reject = (why, f) => (rejected[why] ??= []).push(f);
 for (const f of fixes) {
   const i = at[f.chapter];
+  if (skip.some((k) => k.chapter === f.chapter && typeof f.find === "string" && f.find.includes(k.text))) { reject("skipped by you (SKIP)", f); continue; }
   if (!i || typeof f.find !== "string" || typeof f.replace !== "string" || !f.find || f.find === f.replace) { reject("invalid", f); continue; }
   const body = sp[i], first = body.indexOf(f.find);
   if (log.has(key(f))) { reject("already applied", f); continue; } // running the script twice is harmless
@@ -37,10 +40,10 @@ console.log(`${dry ? "[dry run] " : ""}proposed ${fixes.length}, applied ${appli
 for (const [why, list] of Object.entries(rejected)) { console.log(`- ${why}: ${list.length}`); list.slice(0, 5).forEach((f) => console.log(`    ch ${f.chapter}: ${JSON.stringify(f.find).slice(0, 70)} -> ${JSON.stringify(f.replace).slice(0, 70)}`)); }
 if (dry || !applied.length) process.exit(0);
 mkdirSync(join(here, "out"), { recursive: true });
-copyFileSync(mdPath, join(here, "out", "two-can-play-full.before-proofread.md"));
+copyFileSync(mdPath, join(here, "out", `two-can-play-full.before-proofread${tag}.md`));
 let text = ""; for (let k = 0; k < sp.length; k++) text += k % 2 === 1 ? `## Chapter ${sp[k]}\n` : sp[k];
 writeFileSync(mdPath, text);
 writeFileSync(logPath, JSON.stringify([...log, ...applied.map(key)]));
-writeFileSync(join(here, "proofread-changes.tsv"), "chapter\tbefore\tafter\n" + applied.map((a) => `${a.chapter}\t${a.find.replace(/\s+/g, " ")}\t${a.replace.replace(/\s+/g, " ")}`).join("\n") + "\n");
-console.log("Changed two-can-play-full.md (copy before: out/two-can-play-full.before-proofread.md). The list of changes: tools/SS/proofread-changes.tsv");
+writeFileSync(join(here, `proofread-changes${tag}.tsv`), "chapter\tbefore\tafter\n" + applied.map((a) => `${a.chapter}\t${a.find.replace(/\s+/g, " ")}\t${a.replace.replace(/\s+/g, " ")}`).join("\n") + "\n");
+console.log(`Changed two-can-play-full.md (copy before: out/two-can-play-full.before-proofread${tag}.md). The list of changes: tools/SS/proofread-changes${tag}.tsv`);
 console.log("Rebuild the books with: node tools/SS/make-book.mjs");
