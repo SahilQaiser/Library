@@ -10,6 +10,8 @@ export interface Spot { kind: string; text: string }
 
 /** Straight quotes, three dots and plain dashes, so text from screenshots matches the rest of the book. */
 export const norm = (t: string) => t.replace(/[\u201C\u201D\u201E\u2033]/g, '"').replace(/[\u2018\u2019\u2032]/g, "'").replace(/\u2026/g, "...").replace(/[\u2013\u2014]/g, "-").replace(/\u00A0/g, " ");
+/** Curly quotes and apostrophes to straight ones (the book is kept with straight quotes; the typesetter makes them curly when it prints). */
+export const straightQuotes = (t: string) => t.replace(/[\u201C\u201D\u201E\u2033]/g, '"').replace(/[\u2018\u2019\u201A\u2032]/g, "'");
 const words = (t: string) => t.match(/\S+/g) ?? [];
 const wkey = (w: string) => w.toLowerCase().replace(/[^a-z0-9]/g, "");
 export const endsClean = (t: string) => /[.!?]["')\]]*$/.test(t.trim());

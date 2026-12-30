@@ -1,7 +1,7 @@
 // Fix a partial book: lining new text up with the end of a chapter, and the chapter labels that go with it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chapterMeta, mergeText, parseBookMd, buildBookMd, paragraphsOf, MARK_CUT, needsText } from "../src/web/lib/fixchapter.ts";
+import { chapterMeta, mergeText, parseBookMd, buildBookMd, paragraphsOf, MARK_CUT, needsText, straightQuotes } from "../src/web/lib/fixchapter.ts";
 
 const OURS = [
   "*Anna*",
@@ -109,4 +109,8 @@ test("a book file goes in as chapters and comes back out the same", () => {
 
 test("paragraphs from a screenshot are joined where the image split a sentence", () => {
   assert.deepEqual(paragraphsOf("He said it was\n\nover and done.\n\nNext one."), ["He said it was over and done.", "Next one."]);
+});
+
+test("curly quotes and apostrophes become straight, nothing else changes", () => {
+  assert.equal(straightQuotes("\u201CLet\u2019s go,\u201D she said. \u2018Now.\u2019 caf\u00E9 \u2014 ok\u2026"), "\"Let's go,\" she said. 'Now.' café — ok…");
 });
