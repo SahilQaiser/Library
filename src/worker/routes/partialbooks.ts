@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { logActivity } from "../activity";
 import { clip } from "../ai";
-import { chapterMeta } from "../../web/lib/fixchapter";
+import { chapterMeta, straightQuotes } from "../../web/lib/fixchapter";
 
 // Admin toolkit: "fix a partial book". Books we only have part of, kept one row per chapter so each request stays small
 // (the free plan allows about 10 ms of CPU and 50 queries per request). Reading screenshots is done by /api/toolkit/ocr;
@@ -71,7 +71,7 @@ partialBooks.put("/:id/chapters", async (c) => {
   if (list.length > PER_SAVE) return c.json({ error: `Save at most ${PER_SAVE} chapters at a time.` }, 400);
   const t = now(), stmts: D1PreparedStatement[] = [];
   for (const ch of list) {
-    const n = int(ch.n, -1), body = typeof ch.body === "string" ? ch.body.replace(/\r\n?/g, "\n").trim() : "";
+    const n = int(ch.n, -1), body = typeof ch.body === "string" ? straightQuotes(ch.body.replace(/\r\n?/g, "\n")).trim() : ""; // every save, hand edits included, keeps straight quotes
     if (n < 1 || n > 100_000) return c.json({ error: "A chapter number is not valid." }, 400);
     if (body.length > MAX_BODY) return c.json({ error: `Chapter ${n} is too long to save.` }, 413);
     const m = chapterMeta(body);
