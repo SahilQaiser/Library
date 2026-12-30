@@ -4,11 +4,13 @@ import { requireAdmin, requireReady } from "../auth/middleware";
 import { logActivity } from "../activity";
 import { clip, limited } from "../ai";
 import { cleanHtml, PAGE_SIZES, type PageSize } from "../toolkitHtml";
+import { partialBooks } from "./partialbooks";
 
 // Admin toolkit. First tool: turn a file (text, image, PDF) into a themed, print-ready book.
 // Gemini can't return a PDF file, so it lays the book out as HTML; the admin previews it and the browser prints it to PDF.
 export const toolkit = new Hono<AppEnv>();
 toolkit.use("*", requireReady, requireAdmin);
+toolkit.route("/books", partialBooks); // fix a partial book: chapters kept in the database, see partialbooks.ts
 
 const THEMES = [
   { id: "classic", label: "Classic book", blurb: "Serif text, chapter openers, generous margins, like a printed novel", style: "a classic printed novel: elegant serif body text (Georgia or 'Times New Roman'), justified paragraphs, drop caps or small-caps chapter openers, centred chapter titles with a thin ornament, generous margins" },
